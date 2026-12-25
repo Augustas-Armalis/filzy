@@ -38,13 +38,14 @@ describe("movie player helpers", () => {
       .toContain("sub=en");
   });
 
-  it("returns an exact curated search match immediately", async () => {
-    const fetchMock = vi.fn();
+  it("searches without a detail request for every result", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url) => ({
+      ok: true,
+      json: async () => ({ metas: url.includes("/movie/") ? [{ id: "tt1160419", type: "movie", name: "Dune", releaseInfo: "2021" }] : [] }),
+    }));
     vi.stubGlobal("fetch", fetchMock);
-    await expect(searchMedia("Inception")).resolves.toEqual([
-      expect.objectContaining({ id: "tt1375666", mediaType: "movie", title: "Inception" }),
-    ]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(searchMedia("dune")).resolves.toEqual([expect.objectContaining({ id: "tt1160419", year: 2021 })]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("parses identifiers and complete player URLs", () => {

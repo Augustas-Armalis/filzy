@@ -10,7 +10,7 @@ function cleanYear(value) {
   return year ? Number(year) : null;
 }
 
-function normalizeCinemetaMedia(item, fallbackType) {
+export function normalizeCinemetaMedia(item, fallbackType) {
   const id = item?.id || item?.imdb_id;
   if (!/^tt\d+$/.test(String(id || ""))) return null;
   const mediaType = (item.type || fallbackType) === "series" ? "tv" : "movie";
@@ -22,6 +22,8 @@ function normalizeCinemetaMedia(item, fallbackType) {
     detail: item.description || "",
     image: item.poster || "",
     background: item.background || "",
+    logo: item.logo || "",
+    released: item.released || "",
     runtime: item.runtime || "",
     rating: [item.imdbRating, item.rating].find((value) => value && value !== "N/A" && value !== "0") || "",
     ratingSource: "IMDb",
@@ -33,7 +35,7 @@ function normalizeCinemetaMedia(item, fallbackType) {
   };
 }
 
-function interleave(left, right, limit = Infinity) {
+export function interleave(left, right, limit = Infinity) {
   const combined = [];
   const length = Math.max(left.length, right.length);
   for (let index = 0; index < length && combined.length < limit; index += 1) {
@@ -43,36 +45,11 @@ function interleave(left, right, limit = Infinity) {
   return combined;
 }
 
-async function fetchCinemeta(path, signal) {
+export async function fetchCinemeta(path, signal) {
   const response = await fetch(`${CINEMETA_ORIGIN}${path}`, { signal });
   if (!response.ok) throw new Error("The live catalog is unavailable right now.");
   const data = await response.json();
   return Array.isArray(data) ? data : data.metas || [];
-}
-
-export async function fetchCatalogPage({ page = 0, pageSize = 24, signal } = {}) {
-  const perType = Math.max(6, Math.ceil(pageSize / 2));
-  const skip = Math.max(0, page) * perType;
-  const suffix = skip > 0 ? `/skip=${skip}.json` : ".json";
-  const [movies, series] = await Promise.all([
-    fetchCinemeta(`/catalog/movie/top${suffix}`, signal),
-    fetchCinemeta(`/catalog/series/top${suffix}`, signal),
-  ]);
-  const catalog = interleave(
-    movies.map((item) => normalizeCinemetaMedia(item, "movie")).filter(Boolean).slice(0, perType),
-    series.map((item) => normalizeCinemetaMedia(item, "series")).filter(Boolean).slice(0, perType),
-    pageSize,
-  );
-  return Promise.all(catalog.map(async (media) => {
-    if (media.rating) return media;
-    try {
-      const details = await fetchMediaDetails(media, { signal });
-      return details.rating ? { ...media, rating: details.rating, ratingSource: "IMDb" } : media;
-    } catch (error) {
-      if (error?.name === "AbortError") throw error;
-      return media;
-    }
-  }));
 }
 
 export async function fetchMediaDetails(media, { signal } = {}) {
@@ -349,13 +326,6 @@ export async function searchMedia(query, { signal, mediaType = "all" } = {}) {
 
   const term = String(query || "").trim();
   if (term.length < 2) return [];
-  const normalizedTerm = term.toLocaleLowerCase("en");
-  const curatedExact = FEATURED_MEDIA.filter((item) => (
-    (mediaType === "all" || item.mediaType === mediaType)
-    && item.title.toLocaleLowerCase("en") === normalizedTerm
-  ));
-  if (curatedExact.length) return curatedExact;
-
   const types = mediaType === "movie" ? ["movie"] : mediaType === "tv" ? ["series"] : ["movie", "series"];
   const encoded = encodeURIComponent(term);
   const settled = await Promise.allSettled(types.map((type) => (
@@ -365,18 +335,7 @@ export async function searchMedia(query, { signal, mediaType = "all" } = {}) {
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const groups = settled.filter((result) => result.status === "fulfilled").map((result) => result.value);
   const results = groups.length > 1 ? interleave(groups[0], groups[1], 16) : groups[0] || [];
-  if (results.length) {
-    return Promise.all(results.map(async (media) => {
-      if (media.rating) return media;
-      try {
-        const details = await fetchMediaDetails(media, { signal });
-        return details.rating ? { ...media, rating: details.rating, ratingSource: "IMDb" } : media;
-      } catch (error) {
-        if (error?.name === "AbortError") throw error;
-        return media;
-      }
-    }));
-  }
+  if (results.length) return results;
   return searchWikidata(term, { signal, mediaType });
 }
 

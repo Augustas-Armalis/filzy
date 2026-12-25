@@ -1,0 +1,204 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clapperboard, Film, House, Play, Search, Tv,
+} from "lucide-react";
+import { ImdbIcon, TomatoIcon } from "@/pages/movie/brandIcons";
+import { posterUrl } from "@/lib/movieCatalog";
+import { useTomatometer } from "@/lib/movieScores";
+import { cn } from "@/lib/cn";
+
+export const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true };
+
+export const VIEWS = [
+  { id: "all", label: "Home", Icon: House },
+  { id: "movie", label: "Films", Icon: Clapperboard },
+  { id: "tv", label: "Series", Icon: Tv },
+  { id: "list", label: "My list", Icon: Bookmark },
+];
+
+export function progressRatio(progress) {
+  const duration = Number(progress?.duration) || 0;
+  return duration > 0 ? Math.max(0, Math.min(1, (Number(progress?.watched) || 0) / duration)) : 0;
+}
+
+export function Scores({ media, className }) {
+  const tomatometer = useTomatometer(media.id);
+  const imdb = Number(media.rating) || 0;
+  if (!imdb && tomatometer == null) return null;
+  return (
+    <span className={cn("af-scores", className)}>
+      {imdb > 0 && (
+        <span role="img" aria-label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon />{imdb.toFixed(1)}</span>
+      )}
+      {tomatometer != null && (
+        <span role="img" className={cn(tomatometer < 60 && "is-low")} aria-label={`Rotten Tomatoes ${tomatometer} percent`}><TomatoIcon />{tomatometer}%</span>
+      )}
+    </span>
+  );
+}
+
+export function Artwork({ src, type, eager = false, sizes, srcSet, className }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  const Icon = type === "tv" ? Tv : Film;
+  if (!src || failed) return <div className={cn("af-art af-art--empty", className)}><Icon size={26} strokeWidth={1.25} aria-hidden="true" /></div>;
+  return (
+    <img
+      className={cn("af-art", className)}
+      src={src}
+      srcSet={srcSet}
+      sizes={sizes}
+      alt=""
+      loading={eager ? "eager" : "lazy"}
+      fetchPriority={eager ? "high" : "auto"}
+      decoding="async"
+      draggable="false"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export function Poster({ media, eager, sizes = "(max-width: 720px) 31vw, 210px" }) {
+  const small = posterUrl(media.image, "small");
+  const medium = posterUrl(media.image, "medium");
+  return <Artwork src={small} srcSet={small !== medium ? `${small} 300w, ${medium} 500w` : undefined} sizes={sizes} type={media.mediaType} eager={eager} />;
+}
+
+// Some title art is black and would vanish on this page, so it is drawn white.
+function isDark(image) {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 24;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, 64, 24);
+    const { data } = context.getImageData(0, 0, 64, 24);
+    let light = 0;
+    let weight = 0;
+    for (let index = 0; index < data.length; index += 4) {
+      const alpha = data[index + 3];
+      light += (data[index] * 0.21 + data[index + 1] * 0.72 + data[index + 2] * 0.07) * alpha;
+      weight += alpha;
+    }
+    return weight > 0 && light / weight < 48;
+  } catch {
+    return false;
+  }
+}
+
+export function TitleArt({ media, as: Tag = "h1", className }) {
+  const [dark, setDark] = useState(false);
+  // Reading the pixels needs CORS. A cached copy without it is still shown.
+  const [mode, setMode] = useState("cors");
+  useEffect(() => { setMode("cors"); setDark(false); }, [media.logo]);
+  const showLogo = media.logo && mode !== "failed";
+  return (
+    <Tag className={cn("af-title", showLogo && "has-logo", className)}>
+      {showLogo ? <img key={mode} className={cn(dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => setDark(isDark(event.currentTarget))} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
+    </Tag>
+  );
+}
+
+export function SaveButton({ saved, onToggle, title, compact = false }) {
+  const Icon = saved ? BookmarkCheck : Bookmark;
+  const label = saved ? `Remove ${title} from My list` : `Save ${title} to My list`;
+  return (
+    <button type="button" className={cn(compact ? "af-icon-button" : "af-button", saved && "is-on")} aria-pressed={saved} aria-label={label} title={saved ? "In My list" : "Save to My list"} onClick={onToggle}>
+      <Icon {...icon} />{!compact && <span>{saved ? "Saved" : "My list"}</span>}
+    </button>
+  );
+}
+
+function tilt(event) {
+  if (event.pointerType !== "mouse") return;
+  const node = event.currentTarget;
+  const rect = node.getBoundingClientRect();
+  node.style.setProperty("--rx", `${(0.5 - (event.clientY - rect.top) / rect.height) * 9}deg`);
+  node.style.setProperty("--ry", `${((event.clientX - rect.left) / rect.width - 0.5) * 9}deg`);
+}
+
+function settle(event) {
+  event.currentTarget.style.removeProperty("--rx");
+  event.currentTarget.style.removeProperty("--ry");
+}
+
+export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onPreview, eager, note }) {
+  const watched = progressRatio(progress);
+  const kind = media.mediaType === "tv" ? "Series" : "Film";
+  return (
+    <article className="af-card" onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
+      <div className="af-card__frame" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }}>
+        <button type="button" className="af-card__open" onClick={() => onSelect(media)} aria-label={`Play ${media.title}`}>
+          <Poster media={media} eager={eager} />
+          <span className="af-card__play" aria-hidden="true"><Play size={18} fill="currentColor" strokeWidth={0} /></span>
+          {watched > 0 && <span className="af-progress"><i style={{ transform: `scaleX(${watched})` }} /></span>}
+        </button>
+        {onToggleSave && <SaveButton compact saved={saved} title={media.title} onToggle={() => onToggleSave(media)} />}
+      </div>
+      <div className="af-card__copy">
+        <h3 title={media.title}>{media.title}</h3>
+        <p>{note !== "" && <span className="af-card__note">{note || [media.year, kind].filter(Boolean).join(" · ")}</span>}<Scores media={media} /></p>
+      </div>
+    </article>
+  );
+}
+
+export function Rail({ label, className, children }) {
+  const ref = useRef(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    const update = () => setEdges((current) => {
+      const next = { start: node.scrollLeft < 8, end: node.scrollLeft + node.clientWidth > node.scrollWidth - 8 };
+      return next.start === current.start && next.end === current.end ? current : next;
+    });
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => { node.removeEventListener("scroll", update); observer.disconnect(); };
+  }, [children]);
+  const move = (direction) => ref.current?.scrollBy({ left: direction * ref.current.clientWidth * 0.82, behavior: "smooth" });
+  return (
+    <div className={cn("af-rail", className)}>
+      <div ref={ref} className="af-rail__track" role="list" aria-label={label}>{children}</div>
+      <button type="button" className="af-rail__arrow is-left" hidden={edges.start} onClick={() => move(-1)} aria-label={`Scroll ${label} back`}><ChevronLeft {...icon} /></button>
+      <button type="button" className="af-rail__arrow is-right" hidden={edges.end} onClick={() => move(1)} aria-label={`Scroll ${label} forward`}><ChevronRight {...icon} /></button>
+    </div>
+  );
+}
+
+export function Header({ view, onView, onSearch, onHome, scrolled }) {
+  return (
+    <>
+    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true" />
+    <header className="af-header">
+      <div className="af-header__inner">
+        <button type="button" onClick={onHome} className="af-wordmark" aria-label="AFilm home">AFilm</button>
+        <nav aria-label="Browse" className="af-header__nav">
+          {VIEWS.map(({ id, label, Icon }) => (
+            <button key={id} type="button" onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}>
+              <Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </nav>
+        <button type="button" onClick={onSearch} className="af-header__search" aria-label="Search" aria-keyshortcuts="Meta+K Control+K">
+          <Search {...icon} /><span>Search</span><kbd>⌘K</kbd>
+        </button>
+      </div>
+    </header>
+    </>
+  );
+}
+
+export function Dock({ view, onView, onSearch }) {
+  return (
+    <nav className="af-dock" aria-label="Browse">
+      {VIEWS.map(({ id, label, Icon }) => (
+        <button key={id} type="button" onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}><Icon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span></button>
+      ))}
+      <button type="button" onClick={onSearch}><Search size={21} strokeWidth={1.75} aria-hidden="true" /><span>Search</span></button>
+    </nav>
+  );
+}

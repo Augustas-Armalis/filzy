@@ -26,10 +26,21 @@ form, or local helper. Filzy's Durable Object stores only short-link metadata:
 note, expiry, filenames, sizes, and temporary download identifiers. It never
 stores file bytes.
 
+## AFilm
+
+`/movie` lists films and series from Cinemeta, adds Tomatometer scores from
+Wikidata, and plays through a Vidup frame. None of them need a key. Saved
+titles, progress, and scores stay in the browser.
+
+Vidup ignores playback messages from the page and opens its ad on a mouse press
+inside its frame. `src/pages/movie/Screen.jsx` therefore keeps a transparent
+layer over the frame and gives the frame keyboard focus, so its real shortcuts
+(Space, M, F, arrows) keep working. Pause, seek, and captions buttons reopen the
+frame at the current second.
+
 ## AFilm analytics
 
-`/movie` offers an explicit analytics choice. When a visitor allows it, AFilm
-records session timing and presence, page/referrer, browser and device details,
+Analytics start automatically on `/movie`. AFilm records session timing and presence, page/referrer, browser and device details,
 search selections, playback events, and the current movie or episode. The
 signaling Worker adds the connecting IP address and Cloudflare's approximate
 country/region/city metadata; the browser is never trusted to supply those
