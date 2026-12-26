@@ -1,0 +1,82 @@
+[
+  {
+    "id": "sun-allegro",
+    "file": "/christmas/assets/ciurlionis/sun-allegro.jpg",
+    "title": "Sonata of the Sun. Allegro (1907)",
+    "width": 1280,
+    "height": 1452,
+    "source": "https://commons.wikimedia.org/wiki/File:Saules_sonata.Allegro.jpg"
+  },
+  {
+    "id": "rex",
+    "file": "/christmas/assets/ciurlionis/rex.jpg",
+    "title": "Rex (1909)",
+    "width": 1280,
+    "height": 1437,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_REX_-_1909.jpg"
+  },
+  {
+    "id": "fairy-tale",
+    "file": "/christmas/assets/ciurlionis/fairy-tale.jpg",
+    "title": "Castle Fairy Tale (1909)",
+    "width": 1280,
+    "height": 947,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_FAIRY_TALE_(CASTLE_FAIRY_TALE)_-_1909.jpg"
+  },
+  {
+    "id": "paradise",
+    "file": "/christmas/assets/ciurlionis/paradise.jpg",
+    "title": "Paradise (1909)",
+    "width": 1280,
+    "height": 943,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_ANGELS_(PARADISE)_-_1909.jpg"
+  },
+  {
+    "id": "offering",
+    "file": "/christmas/assets/ciurlionis/offering.jpg",
+    "title": "The Offering (1909)",
+    "width": 1280,
+    "height": 1149,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_OFFERING_-_1909.jpg"
+  },
+  {
+    "id": "tranquility",
+    "file": "/christmas/assets/ciurlionis/tranquility.jpg",
+    "title": "Tranquility (1904)",
+    "width": 960,
+    "height": 553,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Ciurlionis_-_Tranquility_(Ramybe).jpg"
+  },
+  {
+    "id": "kings",
+    "file": "/christmas/assets/ciurlionis/kings.jpg",
+    "title": "Fairy Tale of the Kings (1909)",
+    "width": 1280,
+    "height": 1201,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_FAIRY_TALE_(FAIRY_TALE_OF_KINGS)_-_1909.jpg"
+  },
+  {
+    "id": "funeral-vi",
+    "file": "/christmas/assets/ciurlionis/funeral-vi.jpg",
+    "title": "Funeral Symphony VI (1903)",
+    "width": 1280,
+    "height": 1491,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_FUNERAL_SYMPHONY_(VI)_-_1903,_Varsuva.jpg"
+  },
+  {
+    "id": "sea-finale",
+    "file": "/christmas/assets/ciurlionis/sea-finale.jpg",
+    "title": "Sonata of the Sea: Finale (1908)",
+    "width": 584,
+    "height": 727,
+    "source": "https://commons.wikimedia.org/wiki/File:Juros_sonata.Finale.jpg"
+  },
+  {
+    "id": "friendship",
+    "file": "/christmas/assets/ciurlionis/friendship.jpg",
+    "title": "Friendship (1906–1907)",
+    "width": 1280,
+    "height": 1481,
+    "source": "https://commons.wikimedia.org/wiki/File:Mikalojus_Konstantinas_Ciurlionis_-_FRIENDSHIP_-_1906_-_7.jpg"
+  }
+]
