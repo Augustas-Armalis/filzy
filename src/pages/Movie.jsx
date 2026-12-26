@@ -157,6 +157,12 @@ function MovieExperience() {
   }, []);
   const known = useMemo(() => (active ? { ...library.find((item) => mediaKey(item) === mediaKey(active)), ...active, ...(/^(?:Movie|Show) (?:tt)?\d+$/.test(active.title || "") ? { title: library.find((item) => mediaKey(item) === mediaKey(active))?.title || "" } : {}) } : null), [active, library]);
 
+  useSeo({ title: "AFilm", description: "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.", path: "/movie", image: "https://filzy.site/branding/afilm-og.jpg", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
+  useEffect(() => {
+    const place = known?.mediaType === "tv" ? ` S${known.season || 1} E${known.episode || 1}` : known?.year ? ` (${known.year})` : "";
+    document.title = known?.title ? `${known.title}${place} | AFilm` : "AFilm | Filzy";
+  }, [known]);
+
   return (
     <div className="af" data-mode={active ? "watch" : "browse"}>
       <Header view={active ? "" : view} onView={changeView} onSearch={openSearch} onHome={() => changeView("all")} scrolled={scrolled} />
@@ -173,7 +179,7 @@ function MovieExperience() {
             </div>
           </>
         )}
-        <footer className="af-footer"><span className="af-wordmark">AFilm</span><p>Scores from IMDb and Rotten Tomatoes. Video is provided by Vidup.</p></footer>
+        <footer className="af-footer"><span className="af-wordmark">AFilm</span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
       </div>
       {known && <Watch key={mediaKey(known)} media={known} related={related} covered={searchOpen} watchlist={watchlist} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
       {!active && <Dock view={view} onView={changeView} onSearch={openSearch} />}
@@ -183,6 +189,5 @@ function MovieExperience() {
 }
 
 export default function Movie() {
-  useSeo({ title: "AFilm", description: "A private movie and series search with direct player access and progress stored on this device.", path: "/movie", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
   return <ReactLenis root options={{ autoRaf: true, lerp: 0.13, smoothWheel: true, allowNestedScroll: false }}><MovieExperience /></ReactLenis>;
 }

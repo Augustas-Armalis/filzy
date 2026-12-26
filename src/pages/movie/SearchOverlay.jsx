@@ -5,6 +5,7 @@ import { Clapperboard, CornerDownLeft, History, LayoutGrid, LoaderCircle, Play, 
 import { parseMediaInput, searchMedia } from "@/lib/movie";
 import { mediaKey, mergeSearch, posterUrl, rankMedia } from "@/lib/movieCatalog";
 import { loadRecentSearches, saveRecentSearch } from "@/lib/movieLibrary";
+import { EASE, rise, stagger } from "@/pages/movie/motion";
 import { icon, Poster, Scores } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
 
@@ -99,39 +100,39 @@ function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
   };
 
   return (
-    <motion.div className="af-search" data-lenis-prevent role="dialog" aria-modal="true" aria-label="Search films and series" onKeyDown={keys} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+    <motion.div className="af-search" data-lenis-prevent role="dialog" aria-modal="true" aria-label="Search films and series" onKeyDown={keys} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
       {current?.image && <img key={mediaKey(current)} className="af-search__glow" src={posterUrl(current.image, "small")} alt="" aria-hidden="true" />}
-      <div ref={panelRef} className="af-search__panel">
-        <div className="af-search__field">
+      <motion.div ref={panelRef} className="af-search__panel" variants={stagger} initial="hidden" animate="shown">
+        <motion.div variants={rise} className="af-search__field">
           {loading ? <LoaderCircle size={22} strokeWidth={1.75} className="af-spin" aria-hidden="true" /> : <Search size={22} strokeWidth={1.75} aria-hidden="true" />}
           <input ref={inputRef} name="movie-search" type="text" inputMode="search" enterKeyHint="go" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Films and series" aria-label="Search films and series" autoComplete="off" autoCorrect="off" spellCheck="false" role="combobox" aria-expanded="true" aria-controls="af-search-results" aria-activedescendant={current ? `af-result-${index}` : undefined} />
           {query && <button type="button" className="af-icon-button" onClick={() => { setQuery(""); inputRef.current?.focus(); }} aria-label="Clear search"><X {...icon} /></button>}
-        </div>
-        <div className="af-search__bar">
+        </motion.div>
+        <motion.div variants={rise} className="af-search__bar">
           <div className="af-chips" role="group" aria-label="Search in">
             {SCOPES.map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={type === id} onClick={() => { setType(id); inputRef.current?.focus(); }}><Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}</button>)}
           </div>
           <button type="button" className="af-search__close" onClick={onClose}>Close <kbd>esc</kbd></button>
-        </div>
+        </motion.div>
         <div className="af-search__results" id="af-search-results" role="listbox" aria-label="Results">
           {!term && recent.length > 0 && (
             <div className="af-search__recent" role="presentation"><History size={16} strokeWidth={1.75} aria-hidden="true" />{recent.map((item) => <button key={item} type="button" onClick={() => { setQuery(item); inputRef.current?.focus(); }}>{item}</button>)}</div>
           )}
           {!term && <p className="af-search__label"><TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />Popular right now</p>}
           {shown.map((media, itemIndex) => (
-            <button key={mediaKey(media)} id={`af-result-${itemIndex}`} type="button" role="option" aria-selected={itemIndex === index} tabIndex={-1} data-index={itemIndex} className={cn("af-result", itemIndex === index && "is-on")} onPointerMove={() => { if (itemIndex !== index) setHighlighted(itemIndex); }} onClick={() => choose(media)}>
+            <motion.button key={mediaKey(media)} initial={{ opacity: 0, y: 18, filter: "blur(8px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.45, ease: EASE, delay: Math.min(itemIndex, 9) * 0.035 }} id={`af-result-${itemIndex}`} type="button" role="option" aria-selected={itemIndex === index} tabIndex={-1} data-index={itemIndex} className={cn("af-result", itemIndex === index && "is-on")} onPointerMove={() => { if (itemIndex !== index) setHighlighted(itemIndex); }} onClick={() => choose(media)}>
               <Poster media={media} eager={itemIndex < 8} sizes="56px" />
               <span className="af-result__copy"><b>{media.title}</b><span>{media.mediaType === "tv" ? <Tv size={14} strokeWidth={1.75} aria-hidden="true" /> : <Clapperboard size={14} strokeWidth={1.75} aria-hidden="true" />}{[media.year, media.mediaType === "tv" ? "Series" : "Film", media.genres?.[0]].filter(Boolean).join(" · ")}</span></span>
               <Scores media={media} />
               <span className="af-result__go" aria-hidden="true">{itemIndex === index ? <><Play size={14} fill="currentColor" strokeWidth={0} /><CornerDownLeft size={14} strokeWidth={1.75} /></> : null}</span>
-            </button>
+            </motion.button>
           ))}
           {term && !shown.length && !loading && (term.length > 1 || remote.status === "error") && (
             <div className="af-empty"><Search size={28} strokeWidth={1.5} aria-hidden="true" /><p>{remote.status === "error" ? "Search didn't load. Check your connection and try again." : `Nothing found for “${term}”. Try fewer words, or paste an IMDb link ID.`}</p></div>
           )}
           {loading && !shown.length && Array.from({ length: 5 }, (_, item) => <div key={item} className="af-result af-result--loading" aria-hidden="true"><i /><span><b /><em /></span></div>)}
         </div>
-      </div>
+      </motion.div>
     </motion.div>
   );
 }

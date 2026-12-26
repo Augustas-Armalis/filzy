@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clapperboard, Film, House, Play, Search, Tv,
 } from "lucide-react";
-import { ImdbIcon, TomatoIcon } from "@/pages/movie/brandIcons";
+import { ImdbIcon, MetacriticIcon, SplatIcon, TomatoIcon } from "@/pages/movie/brandIcons";
 import { posterUrl } from "@/lib/movieCatalog";
-import { useTomatometer } from "@/lib/movieScores";
+import { useScores } from "@/lib/movieScores";
+import { EASE, useReveal } from "@/pages/movie/motion";
 import { cn } from "@/lib/cn";
 
 export const icon = { size: 18, strokeWidth: 1.75, "aria-hidden": true };
@@ -21,21 +23,31 @@ export function progressRatio(progress) {
   return duration > 0 ? Math.max(0, Math.min(1, (Number(progress?.watched) || 0) / duration)) : 0;
 }
 
+// Metacritic's own bands: green from 61, yellow from 40, red below.
+const metaBand = (score) => (score >= 61 ? "is-good" : score >= 40 ? "is-mixed" : "is-bad");
+
 export function Scores({ media, className }) {
-  const tomatometer = useTomatometer(media.id);
+  const { tomatometer, metascore } = useScores(media.id);
   const imdb = Number(media.rating) || 0;
-  if (!imdb && tomatometer == null) return null;
+  if (!imdb && tomatometer == null && metascore == null) return null;
+  const fresh = tomatometer >= 60;
   return (
     <span className={cn("af-scores", className)}>
       {imdb > 0 && (
-        <span role="img" aria-label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon />{imdb.toFixed(1)}</span>
+        <span role="img" title="IMDb" aria-label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon className="is-imdb" />{imdb.toFixed(1)}</span>
       )}
       {tomatometer != null && (
-        <span role="img" className={cn(tomatometer < 60 && "is-low")} aria-label={`Rotten Tomatoes ${tomatometer} percent`}><TomatoIcon />{tomatometer}%</span>
+        <span role="img" title={`Rotten Tomatoes, ${fresh ? "fresh" : "rotten"}`} aria-label={`Rotten Tomatoes ${tomatometer} percent, ${fresh ? "fresh" : "rotten"}`}>{fresh ? <TomatoIcon className="is-fresh" /> : <SplatIcon className="is-rotten" />}{tomatometer}%</span>
+      )}
+      {metascore != null && (
+        <span role="img" title="Metacritic" className="af-scores__meta" aria-label={`Metacritic ${metascore} out of 100`}><MetacriticIcon className={metaBand(metascore)} />{metascore}</span>
       )}
     </span>
   );
 }
+
+// Set on the node so a loaded picture never costs a render.
+const reveal = (node) => { if (node?.complete && node.naturalWidth) node.dataset.loaded = ""; };
 
 export function Artwork({ src, type, eager = false, sizes, srcSet, className }) {
   const [failed, setFailed] = useState(false);
@@ -44,6 +56,8 @@ export function Artwork({ src, type, eager = false, sizes, srcSet, className }) 
   if (!src || failed) return <div className={cn("af-art af-art--empty", className)}><Icon size={26} strokeWidth={1.25} aria-hidden="true" /></div>;
   return (
     <img
+      ref={reveal}
+      onLoad={(event) => reveal(event.currentTarget)}
       className={cn("af-art", className)}
       src={src}
       srcSet={srcSet}
@@ -90,11 +104,15 @@ export function TitleArt({ media, as: Tag = "h1", className }) {
   const [dark, setDark] = useState(false);
   // Reading the pixels needs CORS. A cached copy without it is still shown.
   const [mode, setMode] = useState("cors");
-  useEffect(() => { setMode("cors"); setDark(false); }, [media.logo]);
+  // Safari can load a cached logo before effects run, so this names the logo.
+  const [loaded, setLoaded] = useState("");
+  const ready = Boolean(media.logo) && loaded === media.logo;
+  useEffect(() => setMode("cors"), [media.logo]);
   const showLogo = media.logo && mode !== "failed";
   return (
-    <Tag className={cn("af-title", showLogo && "has-logo", className)}>
-      {showLogo ? <img key={mode} className={cn(dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => setDark(isDark(event.currentTarget))} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
+    <Tag className={cn("af-title", showLogo && "has-logo", showLogo && ready && "is-ready", className)}>
+      {showLogo && !ready && <span className="af-title__wait" aria-hidden="true">{media.title}</span>}
+      {showLogo ? <img key={mode} className={cn(ready && dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => { setDark(isDark(event.currentTarget)); setLoaded(media.logo); }} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
     </Tag>
   );
 }
@@ -104,7 +122,10 @@ export function SaveButton({ saved, onToggle, title, compact = false }) {
   const label = saved ? `Remove ${title} from My list` : `Save ${title} to My list`;
   return (
     <button type="button" className={cn(compact ? "af-icon-button" : "af-button", saved && "is-on")} aria-pressed={saved} aria-label={label} title={saved ? "In My list" : "Save to My list"} onClick={onToggle}>
-      <Icon {...icon} />{!compact && <span>{saved ? "Saved" : "My list"}</span>}
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span key={saved ? "saved" : "open"} className="af-swap" initial={{ opacity: 0, scale: 0.4, filter: "blur(4px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} exit={{ opacity: 0, scale: 0.4, filter: "blur(4px)" }} transition={{ duration: 0.28, ease: EASE }}><Icon {...icon} /></motion.span>
+      </AnimatePresence>
+      {!compact && <span>{saved ? "Saved" : "My list"}</span>}
     </button>
   );
 }
@@ -125,8 +146,9 @@ function settle(event) {
 export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onPreview, eager, note }) {
   const watched = progressRatio(progress);
   const kind = media.mediaType === "tv" ? "Series" : "Film";
+  const ref = useReveal();
   return (
-    <article className="af-card" onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
+    <article ref={ref} className="af-card" onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
       <div className="af-card__frame" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }}>
         <button type="button" className="af-card__open" onClick={() => onSelect(media)} aria-label={`Play ${media.title}`}>
           <Poster media={media} eager={eager} />
@@ -137,7 +159,8 @@ export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onP
       </div>
       <div className="af-card__copy">
         <h3 title={media.title}>{media.title}</h3>
-        <p>{note !== "" && <span className="af-card__note">{note || [media.year, kind].filter(Boolean).join(" · ")}</span>}<Scores media={media} /></p>
+        {note !== "" && <p className="af-card__note">{note || [media.year, kind].filter(Boolean).join(" · ")}</p>}
+        <Scores media={media} />
       </div>
     </article>
   );
@@ -179,6 +202,7 @@ export function Header({ view, onView, onSearch, onHome, scrolled }) {
         <nav aria-label="Browse" className="af-header__nav">
           {VIEWS.map(({ id, label, Icon }) => (
             <button key={id} type="button" onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}>
+              {view === id && <motion.i layoutId="af-nav" className="af-header__pill" transition={{ type: "spring", bounce: 0.16, duration: 0.5 }} />}
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}
             </button>
           ))}

@@ -1,0 +1,5 @@
+name = "filzy-afilm-share"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "filzy.site/movie*", zone_name = "filzy.site" }]

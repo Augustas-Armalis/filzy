@@ -35,6 +35,13 @@ export function useWatchlist() {
   return { items, has, toggle };
 }
 
+// Letterboxd's own importer (letterboxd.com/import) reads these columns.
+export function letterboxdCsv(items) {
+  const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const films = items.filter((item) => item.mediaType === "movie" && /^tt\d+$/.test(String(item.id)));
+  return ["imdbID,Title,Year", ...films.map((item) => [item.id, cell(item.title), item.year || ""].join(","))].join("\n");
+}
+
 export function loadRecentSearches() {
   return read(RECENT_KEY).filter((item) => typeof item === "string");
 }

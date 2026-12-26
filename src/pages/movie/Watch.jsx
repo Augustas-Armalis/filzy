@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Clapperboard, Clock, Play, Share2 } from "lucide-react";
 import { buildMovieShareUrl, fetchMediaDetails, saveMovieHistory } from "@/lib/movie";
 import { backdropUrl, mediaKey } from "@/lib/movieCatalog";
+import { motion } from "framer-motion";
+import { EASE, rise, stagger } from "@/pages/movie/motion";
+import { Reveal } from "@/pages/movie/Reveal";
+import { LetterboxdIcon } from "@/pages/movie/brandIcons";
 import { Artwork, icon, PosterCard, progressRatio, Rail, SaveButton, Scores, TitleArt } from "@/pages/movie/parts";
 import { Screen } from "@/pages/movie/Screen";
 import { cn } from "@/lib/cn";
@@ -23,14 +27,14 @@ function Trailer({ trailer, title }) {
   useEffect(() => setPlaying(false), [trailer.id]);
   return (
     <section className="af-section af-trailer" id="trailer">
-      <h2>Trailer</h2>
-      <div className="af-trailer__frame">
+      <Reveal as="h2">Trailer</Reveal>
+      <Reveal className="af-trailer__frame">
         {playing ? (
           <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailer.id)}?rel=0&autoplay=1`} title={`${title} trailer`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
         ) : (
           <button type="button" onClick={() => setPlaying(true)} aria-label={`Play the ${title} trailer`}><Artwork src={`https://i.ytimg.com/vi/${encodeURIComponent(trailer.id)}/hqdefault.jpg`} type="movie" /><span className="af-card__play" aria-hidden="true"><Play size={22} fill="currentColor" strokeWidth={0} /></span></button>
         )}
-      </div>
+      </Reveal>
     </section>
   );
 }
@@ -49,22 +53,22 @@ function Episodes({ media, episodes, onEpisode }) {
   const now = Date.now();
   return (
     <section className="af-section af-episodes" ref={list}>
-      <div className="af-section__head">
+      <Reveal className="af-section__head">
         <h2>Episodes</h2>
         <div className="af-chips" role="group" aria-label="Season">{seasons.map((number) => <button key={number} type="button" aria-pressed={season === number} onClick={() => setSeason(number)}>Season {number}</button>)}</div>
-      </div>
+      </Reveal>
       <Rail label="Episodes" className="af-rail--wide">
         {episodes.filter((item) => item.season === season).map((episode) => {
           const current = episode.season === (media.season || 1) && episode.episode === (media.episode || 1);
           const upcoming = Date.parse(episode.released || "") > now;
           return (
-            <div key={episode.id || episode.episode} role="listitem" className="af-episode">
+            <Reveal key={episode.id || episode.episode} role="listitem" className="af-episode">
               <button type="button" disabled={upcoming} aria-current={current} onClick={() => onEpisode(episode)}>
                 <span className="af-episode__art"><Artwork src={episode.image} type="tv" />{!upcoming && <span className="af-card__play" aria-hidden="true"><Play size={16} fill="currentColor" strokeWidth={0} /></span>}</span>
                 <b>{episode.episode}. {episode.title}</b>
                 <span>{upcoming ? `Out ${new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(new Date(episode.released))}` : episode.description}</span>
               </button>
-            </div>
+            </Reveal>
           );
         })}
       </Rail>
@@ -121,28 +125,29 @@ export function Watch({ media, related, covered, watchlist, cardProps, onSelect,
 
   return (
     <article className="af-watch">
-      <div className="af-light" aria-hidden="true"><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></div>
+      <motion.div className="af-light" aria-hidden="true" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 0.7, scale: 1 }} transition={{ duration: 1.4, ease: EASE }}><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></motion.div>
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
       <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} resumeAt={resumeAt} next={next} covered={covered} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
       <section className="af-about">
-        <div className="af-about__main">
-          <TitleArt media={{ ...details, title: details.title || media.title }} />
-          {current && <p className="af-about__episode">Season {media.season || 1}, episode {media.episode || 1}: {current.title}</p>}
-          <div className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</div>
-          <p className="af-about__text">{current?.description || details.detail}</p>
-          <div className="af-about__actions">
+        <motion.div className="af-about__main" variants={stagger} initial="hidden" animate="shown">
+          <motion.div variants={rise}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>
+          {current && <motion.p variants={rise} className="af-about__episode">Season {media.season || 1}, episode {media.episode || 1}: {current.title}</motion.p>}
+          <motion.div variants={rise} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
+          <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
+          <motion.div variants={rise} className="af-about__actions">
             <SaveButton saved={watchlist.has(media)} title={details.title || media.title} onToggle={() => watchlist.toggle({ ...details, id: media.id, mediaType: media.mediaType })} />
             {details.trailer?.id && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />Trailer</button>}
             <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>
-          </div>
-        </div>
-        {facts.length > 0 && <dl className="af-about__facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+            {media.mediaType === "movie" && /^tt\d+$/.test(media.id) && <a className="af-button" href={`https://letterboxd.com/imdb/${media.id}/`} target="_blank" rel="noreferrer" title="Log, rate or save it on Letterboxd"><LetterboxdIcon />Letterboxd</a>}
+          </motion.div>
+        </motion.div>
+        {facts.length > 0 && <dl className="af-about__facts">{facts.map(([label, value]) => <Reveal key={label}><dt>{label}</dt><dd>{value}</dd></Reveal>)}</dl>}
       </section>
       {media.mediaType === "tv" && <Episodes media={media} episodes={details.episodes || []} onEpisode={playEpisode} />}
       {related.length > 0 && (
-        <section className="af-section"><h2>More like this</h2><Rail label="More like this">{related.map((item) => <div key={mediaKey(item)} role="listitem"><PosterCard media={item} {...cardProps(item)} /></div>)}</Rail></section>
+        <section className="af-section"><Reveal as="h2">More like this</Reveal><Rail label="More like this">{related.map((item) => <div key={mediaKey(item)} role="listitem"><PosterCard media={item} {...cardProps(item)} /></div>)}</Rail></section>
       )}
       {details.trailer?.id && <Trailer trailer={details.trailer} title={details.title || media.title} />}
     </article>

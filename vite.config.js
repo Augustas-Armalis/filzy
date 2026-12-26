@@ -296,11 +296,15 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   html = replaceMeta(html, "property", "og:title", fullTitle(page));
   html = replaceMeta(html, "property", "og:description", page.description);
   html = replaceMeta(html, "property", "og:url", url);
-  html = replaceMeta(html, "property", "og:image", DEFAULT_SOCIAL_IMAGE);
+  html = replaceMeta(html, "property", "og:image", page.image ? absoluteUrl(page.image) : DEFAULT_SOCIAL_IMAGE);
+  if (page.image) {
+    html = replaceMeta(html, "property", "og:image:width", "1200");
+    html = replaceMeta(html, "property", "og:image:height", "630");
+  }
   html = replaceMeta(html, "property", "og:image:alt", page.heading);
   html = replaceMeta(html, "name", "twitter:title", fullTitle(page));
   html = replaceMeta(html, "name", "twitter:description", page.description);
-  html = replaceMeta(html, "name", "twitter:image", DEFAULT_SOCIAL_IMAGE);
+  html = replaceMeta(html, "name", "twitter:image", page.image ? absoluteUrl(page.image) : DEFAULT_SOCIAL_IMAGE);
   html = replaceMeta(html, "name", "twitter:image:alt", page.heading);
   if (page.type === "article") {
     html = replaceMeta(html, "property", "article:published_time", page.datePublished);
@@ -346,7 +350,8 @@ function seoStaticPages() {
           type: "website",
           title: "AFilm",
           heading: "AFilm",
-          description: "Search movies and TV series by title, IMDb ID, or TMDB ID and open them in a focused embedded player.",
+          description: "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.",
+          image: "/branding/afilm-og.jpg",
           intro: "A focused movie and TV search with direct player access and progress stored on this device.",
           relatedPaths: [],
         },

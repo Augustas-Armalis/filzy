@@ -28,15 +28,21 @@ stores file bytes.
 
 ## AFilm
 
-`/movie` lists films and series from Cinemeta, adds Tomatometer scores from
-Wikidata, and plays through a Vidup frame. None of them need a key. Saved
+`/movie` lists films and series from Cinemeta, adds Tomatometer and
+Metascore from Wikidata, and plays through a Vidup frame. None of them need a key. Saved
 titles, progress, and scores stay in the browser.
 
 Vidup ignores playback messages from the page and opens its ad on a mouse press
 inside its frame. `src/pages/movie/Screen.jsx` therefore keeps a transparent
 layer over the frame and gives the frame keyboard focus, so its real shortcuts
 (Space, M, F, arrows) keep working. Pause, seek, and captions buttons reopen the
-frame at the current second.
+frame at the current second. On iPhone every tap inside the frame opens an ad,
+so the layer stays on there too; Safari then keeps the film silent.
+
+Shared links get their own title, text and artwork from `workers/share`, which
+runs in front of `filzy.site/movie*` and rewrites the static HTML. Deploy it
+with `npx wrangler deploy` from that folder. My list exports a CSV that
+Letterboxd's importer reads; there is no Letterboxd API access.
 
 ## AFilm analytics
 
@@ -90,6 +96,7 @@ src/
   lib/                     conversion, compression, Beam, extraction, and SEO logic
   pages/                   Send, Convert, Compress, Extract, Receive, and Guides
 workers/
+  share/                   Link previews for AFilm titles
   signaling/               Beam coordination worker
   extractor/               narrow media streaming proxy
 vite.config.js             app build, local proxy, and static SEO page generation

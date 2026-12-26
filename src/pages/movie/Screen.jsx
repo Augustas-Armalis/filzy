@@ -15,17 +15,35 @@ import { cn } from "@/lib/cn";
   the arrows reach Vidup directly and act at once. Buttons that Vidup has no
   way to receive (pause, seek, captions) stop or reopen the frame at the
   current second.
+
+  Pressing F makes Vidup's own frame full screen. Browsers then ignore clicks
+  on everything else, except a modal dialog. So the overlay is a dialog that
+  opens on top of the frame, and the next key or click moves full screen to
+  the whole stage, where the guard and the shortcuts work as usual.
+
+  On iPhone and iPad every tap inside the frame opens another ad, and the ad
+  eats the tap, so the guard matters most there. The price is sound: Safari
+  only allows it after a tap inside the frame.
 */
 const SLOW_MS = 9000;
 const STALL_MS = 25_000;
 const BUFFER_MS = 60_000;
 const IDLE_MS = 2600;
 const NEXT_SECONDS = 10;
+const CONTROLS_KEY = "afilm-controls";
+const AD_KEY = "afilm-ad-seen";
+const AD_PAUSE = 3_600_000;
+
+const stored = (key) => { try { return window.localStorage.getItem(key); } catch { return null; } };
+const store = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* Storage is optional. */ } };
 
 function isAppleTouch() {
   return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
+const appleTouch = isAppleTouch();
+const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+const adIsDue = () => Date.now() - (Number(stored(AD_KEY)) || 0) > AD_PAUSE;
 const fullscreenNode = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
 export function Screen({ media, details, resumeAt, next, covered, onNext, onProgress, onTrack }) {
@@ -33,8 +51,8 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   const [phase, setPhase] = useState("loading");
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
   const [audible, setAudible] = useState(true);
-  // iPhone and iPad only allow sound after a tap inside the frame itself.
-  const [guarded, setGuarded] = useState(() => !isAppleTouch());
+  const [guarded, setGuarded] = useState(() => stored(CONTROLS_KEY) !== "vidup");
+  const [adDue, setAdDue] = useState(adIsDue);
   const [chrome, setChrome] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [immersive, setImmersive] = useState(false);
@@ -45,6 +63,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   const [slow, setSlow] = useState(false);
   const stage = useRef(null);
   const frame = useRef(null);
+  const overlay = useRef(null);
   const live = useRef({ time: resumeAt, duration: 0, phase: "loading" });
   const idle = useRef(0);
   const clickTimer = useRef(0);
@@ -54,7 +73,8 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   const lastReport = useRef(0);
   const announced = useRef(null);
   const filled = useRef(false);
-  const leaving = useRef(false);
+  const leaving = useRef(0);
+  const jammed = useRef(false);
   live.current.phase = phase;
 
   // Without a time Vidup returns to its own saved spot, so "from the start" is 1.
@@ -64,8 +84,8 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
 
   // Before the first frame, a Space press inside Vidup makes it mute itself and
   // start again. Until then the page answers the keys.
-  const focusFrame = useCallback(() => {
-    if (covered || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
+  const focusFrame = useCallback((force = false) => {
+    if (appleTouch || covered || (jammed.current && force !== true) || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
     frame.current.focus({ preventScroll: true });
   }, [covered]);
 
@@ -79,6 +99,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   const open = useCallback((time, patch = {}) => {
     const startAt = Math.max(0, Math.floor(time));
     live.current.time = startAt;
+    jammed.current = false;
     setClock((current) => ({ ...current, time: startAt }));
     setCountdown(null);
     setStarted(false);
@@ -105,9 +126,15 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   }, [open, wake]);
   const skip = useCallback((seconds) => seek((pendingSeek.current ?? live.current.time) + seconds), [seek]);
 
+  const leaveFullscreen = useCallback(() => {
+    // The frame and the stage can both be on the full screen stack.
+    leaving.current = Date.now();
+    return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  }, []);
+
   const toggleFullscreen = useCallback(async () => {
     if (immersive) { setImmersive(false); return; }
-    if (fullscreenNode()) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+    if (fullscreenNode()) { await leaveFullscreen(); return; }
     const node = stage.current;
     const request = node.requestFullscreen || node.webkitRequestFullscreen;
     try {
@@ -121,32 +148,59 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
     } catch {
       setImmersive(true);
     }
-  }, [immersive]);
+  }, [immersive, leaveFullscreen]);
 
   useEffect(() => {
+    const cover = overlay.current;
+    const lower = () => {
+      if (cover?.open) cover.close();
+    };
     const sync = () => {
       const node = fullscreenNode();
-      const leave = () => (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-      if (leaving.current && node) { leave(); return; }
-      leaving.current = false;
-      if (node && node === frame.current && filled.current) {
-        // F inside Vidup while the stage is already full means "exit".
-        leaving.current = true;
-        leave();
-        return;
-      }
+      if (node && Date.now() - leaving.current < 500) { leaveFullscreen(); return; }
+      const inFrame = Boolean(node) && node === frame.current;
+      // F inside Vidup while the stage is already full means "exit". Vidup's F
+      // stops answering after that, so the page keeps the keys from here on.
+      if (inFrame && filled.current) { jammed.current = true; frame.current.blur(); leaveFullscreen(); return; }
       filled.current = node === stage.current;
       if (node) setImmersive(false);
-      setFullscreen(node === stage.current);
-      // Vidup's own F key fills the screen with its frame, which would drop the
-      // click guard. Swap it for the whole stage so the controls come along.
-      if (node && node === frame.current && guarded) stage.current.requestFullscreen?.({ navigationUI: "hide" }).then(focusFrame).catch(() => {});
-      else focusFrame();
+      setFullscreen(filled.current || inFrame);
+      if (inFrame && guarded) {
+        if (!cover.open) cover.showModal();
+        cover.focus();
+        wake();
+        return;
+      }
+      lower();
+      focusFrame();
     };
     document.addEventListener("fullscreenchange", sync);
     document.addEventListener("webkitfullscreenchange", sync);
     return () => { document.removeEventListener("fullscreenchange", sync); document.removeEventListener("webkitfullscreenchange", sync); };
-  }, [focusFrame, guarded]);
+  }, [focusFrame, guarded, leaveFullscreen, wake]);
+
+  // Reopening the frame would end its full screen, so the first press on the
+  // overlay hands full screen to the stage, which stays.
+  const adoptFullscreen = useCallback(() => {
+    if (fullscreenNode() !== frame.current || !frame.current) return;
+    stage.current.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+  }, []);
+
+  const switchControls = useCallback((ours) => {
+    store(CONTROLS_KEY, ours ? "afilm" : "vidup");
+    setNotice("");
+    setGuarded(ours);
+    if (ours) { wake(); window.setTimeout(focusFrame, 0); }
+  }, [focusFrame, wake]);
+
+  // Vidup's ad takes the viewer to a new tab once an hour. After that the
+  // reminder has nothing left to say.
+  useEffect(() => {
+    if (guarded || !adDue) return undefined;
+    const away = () => { if (document.hidden && !appleTouch) { store(AD_KEY, String(Date.now())); setAdDue(false); } };
+    document.addEventListener("visibilitychange", away);
+    return () => document.removeEventListener("visibilitychange", away);
+  }, [adDue, guarded]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("af-immersive", immersive);
@@ -206,7 +260,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   useEffect(() => { if (phase === "playing" || phase === "paused") focusFrame(); }, [focusFrame, phase]);
   useEffect(() => {
     if (!notice || phase === "loading") return undefined;
-    const timer = window.setTimeout(() => setNotice(""), notice === "resumed" ? 9000 : 5000);
+    const timer = window.setTimeout(() => setNotice(""), notice === "resumed" || appleTouch ? 9000 : 5000);
     return () => window.clearTimeout(timer);
   }, [notice, phase === "loading"]);
   useEffect(() => {
@@ -224,9 +278,10 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
       const control = event.target instanceof HTMLElement && event.target.closest("input, textarea, select, button, a, [contenteditable='true']");
       if (event.code === "Escape" && immersive) { event.preventDefault(); setImmersive(false); return; }
       if (control && (event.code === "Space" || event.target.closest("input, textarea, select"))) return;
+      if (event.code !== "KeyF" && event.code !== "Escape") adoptFullscreen();
       const action = {
         Space: toggle, KeyK: toggle, KeyF: toggleFullscreen, KeyC: () => open(live.current.time, { captions: !source.captions }),
-        ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: () => { if (live.current.phase !== "loading") { setNotice("sound"); focusFrame(); } },
+        ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: () => { if (live.current.phase !== "loading") { setNotice("sound"); focusFrame(true); } },
       }[event.code];
       if (!action) return;
       event.preventDefault();
@@ -239,7 +294,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
     window.addEventListener("keydown", press);
     window.addEventListener("pointerup", release);
     return () => { window.removeEventListener("keydown", press); window.removeEventListener("pointerup", release); };
-  }, [covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen]);
+  }, [adoptFullscreen, covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen]);
 
   const act = (action) => (event) => { event.stopPropagation(); action(); wake(); if (event.detail > 0) window.setTimeout(focusFrame, 0); };
   const pressSurface = (event) => {
@@ -284,6 +339,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
             referrerPolicy="strict-origin-when-cross-origin"
           />
         )}
+        <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
         {guarded && <div className="af-stage__guard" onPointerUp={pressSurface} />}
         {(guarded || phase === "stalled") && phase !== "playing" && (
           <div className="af-stage__cover">
@@ -307,7 +363,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
               <div className="af-stage__rest">
                 <p className="af-stage__next">This one isn't loading</p>
                 <span>It may not be out yet, or the server is busy.</span>
-                <div className="af-stage__choices"><button type="button" className="af-button is-primary" onClick={act(() => open(live.current.time))}><RefreshCw {...icon} />Try again</button><button type="button" className="af-button" onClick={act(() => { setGuarded(false); setPhase("playing"); })}><SlidersHorizontal {...icon} />Change server</button></div>
+                <div className="af-stage__choices"><button type="button" className="af-button is-primary" onClick={act(() => open(live.current.time))}><RefreshCw {...icon} />Try again</button><button type="button" className="af-button" onClick={act(() => { switchControls(false); setPhase("playing"); })}><SlidersHorizontal {...icon} />Change server</button></div>
               </div>
             )}
           </div>
@@ -329,26 +385,26 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
               <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" title="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
               <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" title="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
               {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" title="Next episode"><SkipForward {...icon} size={20} /></button>}
-              <button type="button" className="af-chrome__sound" onClick={act(() => setNotice("sound"))} aria-label={`Sound is ${audible ? "on" : "off"}. Press M to change it`} title={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
+              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(() => { if (touchOnly && !appleTouch) open(live.current.time); else setNotice("sound"); })} aria-label={`Sound is ${audible ? "on" : "off"}. Press M to change it`} title={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" title={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
-              <button type="button" onClick={act(() => { setGuarded(false); setNotice(""); })} aria-label="Quality, servers and subtitles" title="Quality, servers and subtitles"><SlidersHorizontal {...icon} size={20} /></button>
+              <button type="button" onClick={act(() => switchControls(false))} aria-label="Use Vidup's player, with quality, servers and subtitles" title="Vidup's player: quality, servers, subtitles"><SlidersHorizontal {...icon} size={20} /></button>
               <button type="button" onClick={act(toggleFullscreen)} aria-label={fullscreen || immersive ? "Exit full screen" : "Full screen"} title="Full screen (F)"><FullscreenIcon {...icon} size={20} /></button>
             </div>
           </div>
         )}
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
         {notice && guarded && (
-          <div className="af-notice" role="status">
-            {notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
+          <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long")} role="status">
+            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
           </div>
         )}
+        </dialog>
       </div>
       {!guarded && (
         <div className="af-open-note">
-          <span>{audible ? "Vidup's own controls are on. A tap in the video can open an ad tab." : "Tap the speaker in the video for sound, then block ads."}</span>
-          <button type="button" className="af-button" onClick={() => { setGuarded(true); wake(); window.setTimeout(focusFrame, 0); }}><ShieldCheck {...icon} />Block ads</button>
-          <button type="button" className="af-button" onClick={toggleFullscreen}><Maximize {...icon} />Full screen</button>
+          <span>{appleTouch ? "Every tap in Vidup's player opens an ad on iPhone. A Safari ad blocker can stop them." : adDue ? "Vidup opens one ad tab on your first click. Close it, and the next hour is clear." : "You're using Vidup's own player."}</span>
+          <button type="button" className="af-button" onClick={() => switchControls(true)}><ShieldCheck {...icon} />Use the ad-free controls</button>
         </div>
       )}
     </div>

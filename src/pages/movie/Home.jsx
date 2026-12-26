@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp, Bookmark, CalendarDays, Camera, Compass, Drama, Eye, Fingerprint, Flame, Ghost, Heart, Landmark, Laugh, LayoutGrid,
-  LoaderCircle, Palette, Play, RefreshCw, Rocket, Siren, Sun, Swords, Trophy, Users, WandSparkles, X,
+  Download, LoaderCircle, Palette, Play, RefreshCw, Rocket, Siren, Sun, Swords, Trophy, Users, WandSparkles, X,
 } from "lucide-react";
 import { backdropUrl, fetchFeed, GENRES, isReleased, mediaKey, SORTS, uniqueMedia } from "@/lib/movieCatalog";
-import { getScore, requestScore, useScoresVersion } from "@/lib/movieScores";
+import { getScores, requestScore, useScoresVersion } from "@/lib/movieScores";
+import { AnimatePresence, motion } from "framer-motion";
+import { EASE, rise, stagger } from "@/pages/movie/motion";
+import { Reveal } from "@/pages/movie/Reveal";
 import { Artwork, icon, PosterCard, progressRatio, Rail, SaveButton, Scores, TitleArt } from "@/pages/movie/parts";
-import { TomatoIcon } from "@/pages/movie/brandIcons";
+import { LetterboxdIcon, TomatoIcon } from "@/pages/movie/brandIcons";
+import { letterboxdCsv } from "@/lib/movieLibrary";
 import { cn } from "@/lib/cn";
 
 const GENRE_ICONS = {
@@ -55,28 +59,33 @@ export function Hero({ items, paused, onSelect, watchlist }) {
         if (Math.abs(distance) > 60) setIndex((current) => (current + (distance < 0 ? 1 : items.length - 1)) % items.length);
       }}
     >
-      <div key={`art-${media.id}`} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></div>
+      <AnimatePresence initial={false}>
+        <motion.div key={media.id} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }} initial={{ opacity: 0, scale: 1.08, filter: "blur(18px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} exit={{ opacity: 0 }} transition={{ duration: 1.1, ease: EASE }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></motion.div>
+      </AnimatePresence>
+      <div className="af-hero__shade" aria-hidden="true" />
       <div className="af-hero__inner">
-        <div key={`copy-${media.id}`} className="af-hero__copy">
-          <TitleArt media={media} />
-          <div className="af-meta">
+        <AnimatePresence mode="wait">
+        <motion.div key={media.id} className="af-hero__copy" variants={stagger} initial="hidden" animate="shown" exit="gone">
+          <motion.div variants={rise}><TitleArt media={media} /></motion.div>
+          <motion.div variants={rise} className="af-meta">
             <Scores media={media} />
             {[media.year, media.mediaType === "tv" ? "Series" : media.runtime, ...(media.genres || []).slice(0, 2)].filter(Boolean).map((item) => <span key={item}>{item}</span>)}
-          </div>
-          {media.detail && <p>{media.detail}</p>}
-          <div className="af-hero__actions">
+          </motion.div>
+          {media.detail && <motion.p variants={rise}>{media.detail}</motion.p>}
+          <motion.div variants={rise} className="af-hero__actions">
             <button type="button" className="af-button is-primary" onClick={() => onSelect(media)}><Play size={16} fill="currentColor" strokeWidth={0} aria-hidden="true" />Play</button>
             <SaveButton saved={watchlist.has(media)} title={media.title} onToggle={() => watchlist.toggle(media)} />
-          </div>
-        </div>
-        <div className="af-hero__picker" role="group" aria-label="Featured titles">
+          </motion.div>
+        </motion.div>
+        </AnimatePresence>
+        <Reveal className="af-hero__picker" role="group" aria-label="Featured titles">
           {items.map((item, itemIndex) => (
             <button key={item.id} type="button" onClick={() => setIndex(itemIndex)} aria-label={`Show ${item.title}`} aria-current={itemIndex === index}>
               <Artwork src={backdropUrl(item.background)} type={item.mediaType} />
               <i key={itemIndex === index ? "on" : "off"} style={{ animationDuration: `${HERO_SECONDS}s`, animationPlayState: paused ? "paused" : "running" }} />
             </button>
           ))}
-        </div>
+        </Reveal>
       </div>
     </section>
   );
@@ -86,12 +95,12 @@ export function ContinueRail({ items, onSelect, onRemove }) {
   if (!items.length) return null;
   return (
     <section className="af-section">
-      <h2>Continue watching</h2>
+      <Reveal as="h2">Continue watching</Reveal>
       <Rail label="Continue watching" className="af-rail--wide">
         {items.map((item) => {
           const left = Math.max(0, (item.progress?.duration || 0) - (item.progress?.watched || 0));
           return (
-            <div key={mediaKey(item)} role="listitem" className="af-resume">
+            <Reveal key={mediaKey(item)} role="listitem" className="af-resume">
               <button type="button" className="af-resume__open" onClick={() => onSelect(item)} aria-label={`Resume ${item.title}`}>
                 <Artwork src={backdropUrl(item.background) || item.image} type={item.mediaType} />
                 <span className="af-card__play" aria-hidden="true"><Play size={18} fill="currentColor" strokeWidth={0} /></span>
@@ -100,7 +109,7 @@ export function ContinueRail({ items, onSelect, onRemove }) {
               <button type="button" className="af-icon-button" onClick={() => onRemove(item)} aria-label={`Remove ${item.title} from Continue watching`} title="Remove"><X {...icon} /></button>
               <h3>{item.title}</h3>
               <p>{[item.mediaType === "tv" && `S${item.season || 1} E${item.episode || 1}`, timeLeft(left)].filter(Boolean).join(" · ")}</p>
-            </div>
+            </Reveal>
           );
         })}
       </Rail>
@@ -113,7 +122,7 @@ export function ReleaseTimeline({ items, loading, cardProps }) {
   let previous = "";
   return (
     <section className="af-section af-timeline">
-      <h2>New releases</h2>
+      <Reveal as="h2">New releases</Reveal>
       <Rail label="New releases">
         {items.length ? items.map((item, index) => {
           const day = dayFormat.format(new Date(item.released));
@@ -121,7 +130,7 @@ export function ReleaseTimeline({ items, loading, cardProps }) {
           previous = day;
           return (
             <div key={item.id} role="listitem" className={cn("af-timeline__item", first && "is-first")}>
-              <div className="af-timeline__date" aria-hidden={!first}><b>{first ? day : ""}</b><span>{first ? sinceLabel(item.released) : ""}</span><i /></div>
+              <Reveal className="af-timeline__date" aria-hidden={!first}><b>{first ? day : ""}</b><span>{first ? sinceLabel(item.released) : ""}</span><i /></Reveal>
               <PosterCard media={item} eager={index < 7} note="" {...cardProps(item)} />
             </div>
           );
@@ -171,7 +180,7 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
     const pool = feed.items.filter((item) => (view === "all" || item.mediaType === view) && isReleased(item));
     if (!fresh) return pool;
     pool.forEach((item) => requestScore(item.id));
-    return pool.filter((item) => (getScore(item.id) ?? 0) >= FRESH_SCORE);
+    return pool.filter((item) => (getScores(item.id).tomatometer ?? 0) >= FRESH_SCORE);
   }, [feed.items, fresh, scoresVersion, view]);
 
   useEffect(() => {
@@ -195,8 +204,8 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
 
   return (
     <section className="af-section af-browse" id="browse">
-      <h2>{genre ? [genre, view === "tv" ? "series" : view === "movie" ? "films" : ""].join(" ").trim() : view === "tv" ? "All series" : view === "movie" ? "All films" : "Everything"}</h2>
-      <div className="af-filters">
+      <Reveal as="h2">{genre ? [genre, view === "tv" ? "series" : view === "movie" ? "films" : ""].join(" ").trim() : view === "tv" ? "All series" : view === "movie" ? "All films" : "Everything"}</Reveal>
+      <Reveal className="af-filters">
         <div className="af-chips" role="group" aria-label="Genre">
           <button type="button" aria-pressed={!genre} onClick={() => change({ genre: "" })}><LayoutGrid size={16} strokeWidth={1.75} aria-hidden="true" />All</button>
           {GENRES.map((name) => {
@@ -213,7 +222,7 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
             <select value={sort} onChange={(event) => change({ sort: event.target.value })} aria-label="Sort by">{SORTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
           </label>
         </div>
-      </div>
+      </Reveal>
       <div className={cn("af-grid", loading && shown.length > 0 && "is-refreshing")} aria-busy={loading}>
         {shown.map((media, index) => <PosterCard key={mediaKey(media)} media={media} eager={index < 6} {...cardProps(media)} />)}
         {((loading && !shown.length) || feed.status === "more") && <Skeletons count={loading ? 18 : 6} />}
@@ -230,9 +239,23 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
 }
 
 export function MyList({ items, onBrowse, cardProps }) {
+  const films = items.filter((item) => item.mediaType === "movie").length;
+  const exportList = () => {
+    const url = URL.createObjectURL(new Blob([letterboxdCsv(items)], { type: "text/csv" }));
+    Object.assign(document.createElement("a"), { href: url, download: "afilm-letterboxd.csv" }).click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   return (
     <section className="af-section af-list">
-      <h1>My list</h1>
+      <Reveal className="af-section__head">
+        <h1>My list</h1>
+        {films > 0 && (
+          <div className="af-list__tools">
+            <button type="button" className="af-button" onClick={exportList} title="Download a file that Letterboxd can import"><Download {...icon} />Export {films} film{films > 1 ? "s" : ""}</button>
+            <a className="af-button" href="https://letterboxd.com/import/" target="_blank" rel="noreferrer" title="Open Letterboxd's importer"><LetterboxdIcon />Import on Letterboxd</a>
+          </div>
+        )}
+      </Reveal>
       {items.length ? (
         <div className="af-grid">{items.map((media, index) => <PosterCard key={mediaKey(media)} media={media} eager={index < 12} {...cardProps(media)} />)}</div>
       ) : (

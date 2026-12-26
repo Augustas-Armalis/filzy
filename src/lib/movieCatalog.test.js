@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { backdropUrl, fetchFeed, isReleased, mergeSearch, newReleases, posterUrl, rankMedia } from "@/lib/movieCatalog";
-import { parseTomatometer } from "@/lib/movieScores";
+import { letterboxdCsv } from "@/lib/movieLibrary";
+import { parseScores } from "@/lib/movieScores";
 
 const now = Date.parse("2026-12-26T12:00:00Z");
 const film = (id, title, extra = {}) => ({ id, title, mediaType: "movie", image: "poster", rating: "7.0", year: 2026, genres: [], ...extra });
@@ -65,11 +66,20 @@ describe("film catalog", () => {
     expect(posterUrl("https://m.media-amazon.com/a.jpg", "medium")).toBe("https://m.media-amazon.com/a.jpg");
   });
 
-  it("reads the Tomatometer and ignores averages and other methods", () => {
-    const row = (imdb, score, method) => ({ imdb: { value: imdb }, score: { value: score }, ...(method ? { method: { value: `http://www.wikidata.org/entity/${method}` } } : {}) });
-    const found = parseTomatometer([
+  it("exports only films for Letterboxd and escapes titles", () => {
+    expect(letterboxdCsv([
+      { id: "tt1", mediaType: "movie", title: 'The "Big", One', year: 2020 }, { id: "tt2", mediaType: "tv", title: "Show" }, { id: "tt3", mediaType: "movie", title: "Bare" },
+    ])).toBe('imdbID,Title,Year\ntt1,"The ""Big"", One",2020\ntt3,"Bare",');
+  });
+
+  it("reads the Tomatometer and Metascore and ignores averages and other methods", () => {
+    const row = (imdb, score, method, site = "Q105584") => ({ imdb: { value: imdb }, score: { value: score }, site: { value: `http://www.wikidata.org/entity/${site}` }, ...(method ? { method: { value: `http://www.wikidata.org/entity/${method}` } } : {}) });
+    const found = parseScores([
       row("tt1", "8.1/10", "Q108403540"), row("tt1", "87%", "Q108403393"), row("tt2", "55%"), row("tt3", "91%", "Q999"),
+      row("tt1", "74/100", "", "Q150248"), row("tt4", "40/100", "", "Q150248"), row("tt4", "7.1/10", "", "Q150248"), row("tt5", "9/10", "", "Q37312"),
     ]);
-    expect([...found]).toEqual([["tt1", 87], ["tt2", 55]]);
+    expect([...found]).toEqual([
+      ["tt1", { tomatometer: 87, metascore: 74 }], ["tt2", { tomatometer: 55, metascore: null }], ["tt4", { tomatometer: null, metascore: 40 }],
+    ]);
   });
 });

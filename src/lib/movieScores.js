@@ -1,10 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-// Tomatometer scores come from Wikidata, which needs no key and allows
+// Tomatometer and Metascore come from Wikidata, which needs no key and allows
 // cross-origin requests. Titles without a published score simply show none.
 const ENDPOINT = "https://query.wikidata.org/sparql";
-const STORAGE_KEY = "afilm-tomatometer-v1";
+const STORAGE_KEY = "afilm-scores-v2";
+const ROTTEN_TOMATOES = "Q105584";
+const METACRITIC = "Q150248";
 const TOMATOMETER = "Q108403393";
+const NONE = Object.freeze({ tomatometer: null, metascore: null });
 const DAY = 86_400_000;
 const BATCH_SIZE = 60;
 
@@ -22,7 +25,7 @@ function hydrate() {
     const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY)) || {};
     const now = Date.now();
     for (const [id, [score, savedAt]] of Object.entries(saved)) {
-      if (now - savedAt < (score == null ? 2 : 7) * DAY) scores.set(id, [score, savedAt]);
+      if (score && now - savedAt < (score.tomatometer == null && score.metascore == null ? 2 : 7) * DAY) scores.set(id, [score, savedAt]);
     }
   } catch {
     // A damaged cache is rebuilt from the network.
@@ -37,23 +40,36 @@ function persist() {
   }
 }
 
-export function parseTomatometer(bindings = []) {
+export function parseScores(bindings = []) {
   const found = new Map();
   for (const row of bindings) {
-    const match = String(row.score?.value || "").match(/^(\d{1,3})\s?%$/);
+    const id = row.imdb?.value;
+    const value = String(row.score?.value || "");
+    const site = String(row.site?.value || "");
     const method = String(row.method?.value || "");
-    if (!match || (method && !method.endsWith(TOMATOMETER)) || Number(match[1]) > 100) continue;
-    if (!found.has(row.imdb.value) || method) found.set(row.imdb.value, Number(match[1]));
+    const entry = found.get(id) || { ...NONE };
+    if (site.endsWith(ROTTEN_TOMATOES)) {
+      const match = value.match(/^(\d{1,3})\s?%$/);
+      if (!match || (method && !method.endsWith(TOMATOMETER)) || Number(match[1]) > 100) continue;
+      if (entry.tomatometer == null || method) entry.tomatometer = Number(match[1]);
+    } else if (site.endsWith(METACRITIC)) {
+      // Metacritic's reader score is out of 10, so "/100" is always the critics.
+      const match = value.match(/^(\d{1,3})\s?\/\s?100$/);
+      if (!match || Number(match[1]) > 100) continue;
+      entry.metascore = Number(match[1]);
+    } else continue;
+    found.set(id, entry);
   }
   return found;
 }
 
-export async function fetchTomatometer(ids) {
-  const query = `SELECT ?imdb ?score ?method WHERE { VALUES ?imdb { ${ids.map((id) => `"${id}"`).join(" ")} } `
-    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 wd:Q105584. OPTIONAL { ?review pq:P459 ?method } }";
+export async function fetchScores(ids) {
+  const query = `SELECT ?imdb ?score ?site ?method WHERE { VALUES ?imdb { ${ids.map((id) => `"${id}"`).join(" ")} } `
+    + `VALUES ?site { wd:${ROTTEN_TOMATOES} wd:${METACRITIC} } `
+    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 ?site. OPTIONAL { ?review pq:P459 ?method } }";
   const response = await fetch(`${ENDPOINT}?${new URLSearchParams({ query, format: "json" })}`);
   if (!response.ok) throw new Error("Scores are unavailable right now.");
-  return parseTomatometer((await response.json()).results?.bindings);
+  return parseScores((await response.json()).results?.bindings);
 }
 
 async function flush() {
@@ -63,13 +79,13 @@ async function flush() {
   if (queue.size) timer = window.setTimeout(flush, 400);
   if (!ids.length) return;
   try {
-    const found = await fetchTomatometer(ids);
+    const found = await fetchScores(ids);
     const now = Date.now();
-    ids.forEach((id) => scores.set(id, [found.get(id) ?? null, now]));
+    ids.forEach((id) => scores.set(id, [found.get(id) ?? NONE, now]));
     persist();
   } catch {
     // Mark as asked for this visit only, so a failure is retried next time.
-    ids.forEach((id) => scores.set(id, [null, 0]));
+    ids.forEach((id) => scores.set(id, [NONE, 0]));
   }
   version += 1;
   listeners.forEach((listener) => listener());
@@ -82,9 +98,9 @@ export function requestScore(id) {
   if (!timer) timer = window.setTimeout(flush, 80);
 }
 
-export function getScore(id) {
+export function getScores(id) {
   hydrate();
-  return scores.get(id)?.[0] ?? null;
+  return scores.get(id)?.[0] ?? NONE;
 }
 
 function subscribe(listener) {
@@ -92,9 +108,9 @@ function subscribe(listener) {
   return () => listeners.delete(listener);
 }
 
-export function useTomatometer(id) {
+export function useScores(id) {
   useEffect(() => requestScore(id), [id]);
-  return useSyncExternalStore(subscribe, () => getScore(id), () => null);
+  return useSyncExternalStore(subscribe, () => getScores(id), () => NONE);
 }
 
 export function useScoresVersion() {
