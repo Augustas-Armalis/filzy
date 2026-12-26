@@ -38,6 +38,8 @@ export function RoomPanel({ feel, onFeel, onClose }) {
       <Toggle label="Screen glow" note="Colours from the artwork" on={feel.glow} disabled={!feel.room} onChange={change("glow")} />
       <Toggle label="Seats in front" on={feel.rows} disabled={!feel.room} onChange={change("rows")} />
       <Toggle label="People" note="Drawn, not real guests" on={feel.people} disabled={!feel.room} onChange={change("people")} />
+      <Toggle label="Opening sound" note="A deep chord as the lights go down" on={feel.swell} onChange={change("swell")} />
+      <Toggle label="Live reflections" note="The film mirrored in the hall" on={feel.live} disabled={!feel.room} onChange={change("live")} />
       <Toggle label="Room tone" note="Quiet air, apart from the film" on={feel.tone} onChange={change("tone")} />
     </Panel>
   );

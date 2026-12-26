@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from "react";
 
 /*
   The trailer on the big screen while you choose a seat. It is YouTube's own
-  player with its own messages, silent until you ask for sound. The player is
+  player with its own messages. If the browser refuses the sound, it plays on
+  silently. The player is
   taller than the picture, so its title and logo fall outside the screen.
 */
 const HOST = "https://www.youtube-nocookie.com";
 const STILLS = ["hq1", "hq2", "hq3"];
 export const stillOf = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${name}.jpg`;
 
-export function Trailer({ trailers, sound, onLive, onStill }) {
+export function Trailer({ trailers, sound, onLive, onStill, onHushed }) {
   const node = useRef(null);
   const [turn, setTurn] = useState(0);
   const [live, setLive] = useState(false);
@@ -32,8 +33,10 @@ export function Trailer({ trailers, sound, onLive, onStill }) {
       if (data.event === "onError") { skip(); return; }
       const info = data.info || {};
       if (info.playerState === 1) me.since ||= Date.now();
+      // Some browsers pause a video that turns its own sound on.
+      if (info.playerState === 2 && Date.now() - (me.louder || 0) < 2500) { me.louder = 0; say({ event: "command", func: "mute", args: [] }); say({ event: "command", func: "playVideo", args: [] }); onHushed(); }
       // YouTube draws its title and buttons over the first seconds, so wait until they are gone.
-      if (me.since && !me.live && Date.now() - me.since > 3800 && info.currentTime > 1) show(true);
+      if (me.since && !me.live && Date.now() - me.since > 5200 && info.currentTime > 1) show(true);
       if (info.duration) me.length = info.duration;
       if (info.currentTime != null && me.length && me.live) {
         const part = Math.min(2, Math.floor((info.currentTime / me.length) * 3));
@@ -43,12 +46,13 @@ export function Trailer({ trailers, sound, onLive, onStill }) {
     window.addEventListener("message", listen);
     const knock = window.setInterval(() => { if (me.heard) window.clearInterval(knock); else say({ event: "listening" }); }, 250);
     // A trailer that never starts leaves the artwork on the screen.
-    const late = window.setTimeout(() => { if (!me.live) skip(); }, 15_000);
+    const late = window.setTimeout(() => { if (!me.live) skip(); }, 17_000);
     return () => { window.removeEventListener("message", listen); window.clearInterval(knock); window.clearTimeout(late); if (me.live) onLive(false); };
-  }, [trailer, onLive, onStill]);
+  }, [trailer, onLive, onStill, onHushed]);
 
   useEffect(() => {
     if (!live) return;
+    if (sound) state.current.louder = Date.now();
     state.current.say?.({ event: "command", func: sound ? "unMute" : "mute", args: [] });
     if (sound) state.current.say?.({ event: "command", func: "setVolume", args: [70] });
   }, [live, sound]);

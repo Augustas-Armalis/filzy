@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CalendarClock, Play, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, CalendarClock, Move3d, Play, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
 import { calm as wantsCalm } from "@/pages/movie/motion";
 import { Artwork, icon, TitleArt } from "@/pages/movie/parts";
@@ -11,6 +11,7 @@ import { cssMatrix, frameMatrix } from "@/pages/movie/theatre/projection";
 import { clampSeat, flatView, overview, priceOf, ROOMS, roomById, seatName, screenOf, seatsTotal, seatView, viewFrom, windowOf } from "@/pages/movie/theatre/rooms";
 import { SeatMap } from "@/pages/movie/theatre/SeatMap";
 import { frameFit, TRIM } from "@/pages/movie/theatre/shapes";
+import { createMirror, LIVE } from "@/pages/movie/theatre/mirror";
 import { createTone } from "@/pages/movie/theatre/tone";
 import { Trailer } from "@/pages/movie/theatre/Trailer";
 import { isTurned, turnDrag } from "@/pages/movie/theatre/turned";
@@ -33,7 +34,10 @@ import "@/pages/movie/theatre/theatre.css";
 */
 const FEEL_KEY = "afilm-hall-feel";
 const PLACE_KEY = "afilm-room-place";
-const FEEL = { room: true, lights: 0, glow: true, rows: true, people: true, tone: false };
+const FEEL = { room: true, lights: 0, glow: true, rows: true, people: true, tone: false, swell: true, live: true };
+// W A S D fly, Space climbs, Shift sinks.
+const WINGS = { KeyW: [0, 0, 1], KeyS: [0, 0, -1], KeyA: [-1, 0, 0], KeyD: [1, 0, 0], Space: [0, 1, 0], ShiftLeft: [0, -1, 0], ShiftRight: [0, -1, 0] };
+const STEER = 0.0021;
 const DARK = 420;
 const LONG = 1280;
 const PANE = { width: 480, height: 270 };
@@ -85,7 +89,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   // The seat under the pointer, in the hall or on the map.
   const [aimed, setAimed] = useState(null);
   const [trailerOn, setTrailerOn] = useState(false);
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(!apple);
+  const [flying, setFlying] = useState(false);
   const [edge, setEdge] = useState(false);
   const [away, setAway] = useState(false);
   const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -98,7 +103,13 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   const look = useRef({ yaw: 0, pitch: 0 });
   const drag = useRef(null);
   const busy = useRef(false);
+  const flight = useRef(null);
+  const halo = useRef(null);
+  const gloss = useRef(null);
+  const mirror = useRef(null);
   const closing = useRef(false);
+  const aimAt = useRef(() => {});
+  useEffect(() => () => { mirror.current?.remove(); mirror.current = null; }, []);
   const begun = useRef(false);
   const latest = useRef({});
   const aspect = size.width / size.height;
@@ -109,7 +120,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   const event = premiereState(premiere, now, length);
   const waiting = phase === "poster" && event.phase === "waiting";
   const trailers = details.trailers || [];
-  const showTrailer = ready && !calm && !seated && phase === "poster" && !(waiting && step === "seats") && trailers.length > 0;
+  const showTrailer = ready && !calm && !seated && !playing && !(waiting && step === "seats") && trailers.length > 0;
+  const mirrored = LIVE && feel.live && !flat && !touch() && deviceTier() !== "light";
 
   /* The film's frame, the slate and the controls follow the hall's camera. */
 
@@ -127,8 +139,28 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
       node.style.transform = cssMatrix(frameMatrix(view.matrix, { left: -width / 2, top: screen.middle + height / 2 + trim * scale, scale }, view.size));
     };
     const long = touch() ? LONG * 0.75 : LONG;
-    if (frame.current) put(frame.current, long, fit.width, fit.height, captions || fit.untrimmed ? 0 : TRIM);
+    const trim = captions || fit.untrimmed ? 0 : TRIM;
+    if (frame.current) { put(frame.current, long, fit.width, fit.height, trim); }
     put(slate.current, long, screen.width, screen.height);
+    if (mirrored && halo.current && gloss.current) {
+      // The film's own light around the screen, and its mirror image in the floor.
+      const lay = (node, left, top, width, height) => {
+        const scale = width / long;
+        node.style.width = `${long}px`; node.style.height = `${Math.round(height / scale)}px`;
+        node.style.transform = cssMatrix(frameMatrix(view.matrix, { left, top, scale }, view.size));
+      };
+      const { width: open, height: tall } = fit.open;
+      const reach = screen.height * 0.45;
+      const [w, h] = [open + reach * 2, tall + reach * 2];
+      lay(halo.current, -w / 2, screen.middle + h / 2, w, h);
+      const [x, y] = [((reach - 0.03) / w) * 100, ((reach - 0.03) / h) * 100];
+      halo.current.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x}% ${y}%, ${100 - x}% ${y}%, ${100 - x}% ${100 - y}%, ${x}% ${100 - y}%, ${x}% ${y}%)`;
+// The mirror image starts right under the screen. A real floor would first
+      // mirror the bare wall, and from most seats show nothing of the film.
+      lay(gloss.current, -open / 2 - 1, screen.middle + tall / 2, open + 2, tall * 2);
+      mirror.current ||= createMirror();
+      mirror.current.size(gloss.current.offsetWidth, gloss.current.offsetHeight);
+    }
     // On a phone the controls would be too small to touch up there.
     over.current ||= stage.current?.querySelector(".af-overlay");
     const cover = over.current;
@@ -137,7 +169,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     if (hung) put(cover, Math.round(between(680, 1500, view.size.width * 0.72) / 20) * 20, fit.open.width, fit.open.height);
     else if (cover.style.transform) { cover.style.transform = ""; cover.style.width = ""; cover.style.height = ""; }
     cover.classList.toggle("is-hung", hung);
-  }, [captions, fit, flat, frame, screen, seated, stage]);
+  }, [captions, fit, flat, frame, mirrored, screen, seated, stage]);
   const layoutNow = useRef(layout);
   layoutNow.current = layout;
   // A reopened frame is a new element, so it needs its place again at once.
@@ -147,7 +179,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
 
   const goTo = useCallback((target = latest.current, options = {}) => {
     const run = engine.current;
-    if (!run) return;
+    if (!run || flight.current) return;
     const { room: here, seat: chair, step: at, flat: bare, fit: film, aspect: window_, lean: zoom, fly: ahead } = target;
     const settle = { time: 1.05, instant: calm, ...options };
     run.drifting = at === "tour";
@@ -165,7 +197,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     run.aim({ ...view, lens }, settle);
   }, [calm]);
 
-  latest.current = { room, seat, step, flat, fit, aspect, lean, fly, feel, playing, panel, phase, event, trailerOn };
+  latest.current = { room, seat, step, flat, fit, aspect, lean, fly, feel, playing, panel, phase, event, trailerOn, aimed, onFocusFilm };
 
   useEffect(() => {
     let gone = false;
@@ -180,6 +212,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
         light: deviceTier() === "light",
         onPlace: (matrix, box) => { camera.current = { matrix, size: box }; layoutNow.current(); },
         onLost: () => onFail(),
+        // The seat you look at lights up, a click sits you down in it.
+        onFly: () => { const box = engine.current?.size; if (box) aimAt.current(engine.current.pick(box.width / 2, box.height / 2)); },
       });
     } catch {
       canvas.remove();
@@ -258,9 +292,10 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     run.set({ house: seated ? feel.lights / 100 : step === "seats" ? 0.4 : 1 }, { time: seated ? 1.7 : 1.1 });
     run.set({ glow: seated ? (feel.glow ? strong * (film ? 1 : 0.6) : 0.02) : step === "seats" ? strong * 0.7 : 1.6 }, { time: 1.4 });
     run.set({ curtain: 1 }, { time: 2.2 });
+    run.shared.uLive.value = mirrored && feel.glow ? 1 : 0;
     run.set({ people: feel.people && !flat ? 0.24 : 0, ahead: flat ? 2 : seated && !feel.rows ? 1 : 0, presence: flat ? 0 : 1 }, { time: 0.7 });
     run.set({ openWidth: fit.open.width, openHeight: fit.open.height }, { time: 0.6 });
-  }, [ready, playing, phase, seated, step, room, feel, flat, fit, trailerOn]);
+  }, [ready, playing, phase, seated, step, room, feel, flat, fit, trailerOn, mirrored]);
 
   /* The picture on the screen lights the hall: the artwork, or stills of the trailer. */
 
@@ -270,6 +305,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     shown.current = url;
     readPicture(url, options).then((picture) => { if (picture && shown.current === url) engine.current?.picture(picture); });
   }, []);
+  const hushed = useCallback(() => setSound(false), []);
   const still = useCallback((url) => light(url, { wide: true }), [light]);
   useEffect(() => { if (!trailerOn && artwork) light(artwork); }, [artwork, light, trailerOn]);
 
@@ -286,7 +322,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   useEffect(() => { if (ready) goTo(latest.current, { time: 0.4 }); }, [ready, goTo, lean, fly]);
   const face = useCallback((time = 0.45) => { look.current.yaw = 0; look.current.pitch = 0; setAway(false); engine.current?.look(0, 0, { time: calm ? 0.01 : time }); }, [calm]);
   useEffect(() => { face(0.6); }, [face, step, seat.row, seat.seat, flat]);
-  useEffect(() => { if (ready) onStep(step); }, [step, ready]);
+  useEffect(() => { if (ready) onStep(flying ? "fly" : step); }, [step, ready, flying]);
   useEffect(() => { keep(PLACE_KEY, place); }, [place]);
   useEffect(() => { keep(FEEL_KEY, feel); }, [feel]);
 
@@ -318,6 +354,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   const leaveNow = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    stopFlying.current();
     await fade(0, 1, 340);
     const black = blackout();
     onClose();
@@ -334,6 +371,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
       popped.stopImmediatePropagation();
       const depth = popped.state?.afRoom || 0;
       setPanel("");
+      stopFlying.current();
       if (depth === 0) leaveNow();
       // A film that plays keeps you in your seat, so Back only stands you up.
       else setStep((at) => (depthOf[at] > depth ? (depth === 1 ? "tour" : "seats") : at));
@@ -366,6 +404,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     setAimed(null);
     setStep("watch");
     pushStep(3);
+    if (latest.current.feel.swell && latest.current.phase === "poster" && latest.current.event.phase !== "waiting") { tone.current ||= createTone(); tone.current.swell(); }
     begin();
     window.setTimeout(onFocusFilm, 0);
   }, [begin, onFocusFilm]);
@@ -380,13 +419,67 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     pushStep(2);
   }, [chooseSeat]);
 
+  /* Flying through the hall, from any step. The film plays on. */
+
+  const stopFlying = useRef(() => {});
+  stopFlying.current = () => {
+    if (!flight.current) return;
+    flight.current = null;
+    engine.current?.touchDown();
+    if (document.pointerLockElement === guard.current) document.exitPointerLock();
+    setFlying(false);
+    setAimed(null);
+  };
+  const land = useCallback((chosen) => {
+    if (!flight.current) return;
+    stopFlying.current();
+    const { step: at } = latest.current;
+    if (chosen && at === "tour") { take(chosen); return; }
+    if (chosen) chooseSeat(chosen);
+    goTo({ ...latest.current, seat: chosen || latest.current.seat });
+    if (at === "watch") window.setTimeout(() => latest.current.onFocusFilm(), 150);
+  }, [chooseSeat, goTo, take]);
+  const takeOff = useCallback(() => {
+    const run = engine.current;
+    if (flight.current || !run || latest.current.flat || busy.current) return;
+    flight.current = new Set();
+    setPanel(""); setAway(false); setFlying(true);
+    look.current.yaw = 0; look.current.pitch = 0;
+    run.takeOff();
+    root.current?.focus({ preventScroll: true });
+    // Without the lock the mouse still turns you, only not past the window's edge.
+    try { guard.current.requestPointerLock?.()?.catch?.(() => {}); } catch { /* Flying works without it. */ }
+  }, []);
+  useEffect(() => {
+    if (!flying) return undefined;
+    let locked = false;
+    const steer = () => {
+      const [side, up, ahead] = [0, 1, 2].map((axis) => between(-1, 1, [...flight.current || []].reduce((sum, code) => sum + WINGS[code][axis], 0)));
+      engine.current?.steer(side, up, ahead);
+    };
+    const press = (pressed) => { if (flight.current && WINGS[pressed.code]) { flight.current.add(pressed.code); steer(); } };
+    const release = (released) => { if (flight.current?.delete(released.code)) steer(); };
+    const calmDown = () => { flight.current?.clear(); steer(); };
+    const turn = (moved) => engine.current?.turn(-between(-160, 160, moved.movementX) * STEER, -between(-160, 160, moved.movementY) * STEER);
+    // Esc first gives the mouse back, which also ends the flight.
+    const lock = () => { if (document.pointerLockElement === guard.current) locked = true; else if (locked) land(); };
+    window.addEventListener("keydown", press, true);
+    window.addEventListener("keyup", release, true);
+    window.addEventListener("blur", calmDown);
+    document.addEventListener("mousemove", turn);
+    document.addEventListener("pointerlockchange", lock);
+    return () => { window.removeEventListener("keydown", press, true); window.removeEventListener("keyup", release, true); window.removeEventListener("blur", calmDown); document.removeEventListener("mousemove", turn); document.removeEventListener("pointerlockchange", lock); };
+  }, [flying, land]);
+  useEffect(() => () => { if (document.pointerLockElement) document.exitPointerLock(); }, []);
+
   const back = useCallback(() => {
+    if (flight.current) { land(); return; }
     const { step: at, panel: open } = latest.current;
     if (open) { setPanel(""); if (at === "watch") onFocusFilm(); else root.current?.focus({ preventScroll: true }); return; }
     if (at === "watch") goBackTo("seats");
     else if (at === "seats") goBackTo("tour");
     else leave();
-  }, [goBackTo, leave, onFocusFilm]);
+  }, [goBackTo, land, leave, onFocusFilm]);
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -399,6 +492,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
       if (pressed.metaKey || pressed.ctrlKey || pressed.altKey) return;
       if (code === "Escape") { stop(); if (!pressed.repeat) back(); return; }
       if (open) { if (!pressed.target.closest?.("input, button")) pressed.stopImmediatePropagation(); return; }
+      if (flight.current) { stop(); if (code === "Enter" && !pressed.repeat) land(latest.current.aimed); if (code === "KeyM" && rolling && !pressed.repeat) setSound((on) => !on); return; }
+      if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(code) && !latest.current.flat) { stop(); takeOff(); flight.current?.add(code); engine.current?.steer(...WINGS[code]); return; }
       const onButton = pressed.target instanceof HTMLElement && pressed.target.closest("button, input");
       if (at === "watch") { if (film === "poster" && (code === "Space" || code === "KeyK") && !onButton) { stop(); begin(); } return; }
       if (code === "Enter" && !onButton) { stop(); if (at === "tour") take(chair); else sit(); return; }
@@ -415,11 +510,12 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     };
     window.addEventListener("keydown", press, true);
     return () => window.removeEventListener("keydown", press, true);
-  }, [ready, back, begin, chooseRoom, moveSeat, sit, take]);
+  }, [ready, back, begin, chooseRoom, land, moveSeat, sit, take, takeOff]);
 
   /* What the pointer is on: a seat while you choose, the film while you watch. */
 
   const aim = useCallback((next) => setAimed((old) => (same(old, next) ? old : next)), []);
+  aimAt.current = aim;
   useEffect(() => {
     const run = engine.current;
     if (!ready || !run) return;
@@ -446,7 +542,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     const point = () => {
       next = 0;
       const run = engine.current;
-      if (!run || !spot || drag.current) return;
+      if (!run || !spot || drag.current || flight.current) return;
       const { step: at, flat: bare } = latest.current;
       const [x, y] = spotOf(spot);
       if (at !== "watch") {
@@ -484,6 +580,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   }, []);
   const down = (pressed) => {
     if (pressed.pointerType === "mouse" && pressed.button !== 0) return;
+    if (flight.current) { pressed.preventDefault(); if (latest.current.aimed) land(latest.current.aimed); return; }
     pressed.preventDefault();
     pressed.currentTarget.setPointerCapture?.(pressed.pointerId);
     fingers.current.set(pressed.pointerId, { x: pressed.clientX, y: pressed.clientY });
@@ -542,7 +639,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   };
   useEffect(() => {
     const node = guard.current;
-    const wheel = (turned) => { turned.preventDefault(); if (!latest.current.flat) zoomBy(Math.exp(between(-60, 60, turned.deltaY) * 0.0016)); };
+    const wheel = (turned) => { turned.preventDefault(); if (!latest.current.flat && !flight.current) zoomBy(Math.exp(between(-60, 60, turned.deltaY) * 0.0016)); };
     node.addEventListener("wheel", wheel, { passive: false });
     return () => node.removeEventListener("wheel", wheel);
   }, [zoomBy]);
@@ -587,7 +684,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     setFeel(next);
   }, []);
 
-  const showTop = !seated || controls || edge || away || Boolean(panel);
+  const showTop = flying ? false : !seated || controls || edge || away || Boolean(panel);
   const focus = aimed || seat;
   const view = viewFrom(room, focus);
   const title = details.title || media.title;
@@ -597,13 +694,14 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   return (
     <>
       <div className="af-room" aria-hidden="true">
-        <div ref={slate} className="af-room__slate" data-dim={(phase !== "poster" && !playing) || undefined} data-off={playing || undefined}>
+        <div ref={slate} className="af-room__slate" data-dim={(seated && phase !== "poster" && !playing) || undefined} data-off={playing || undefined}>
           <Artwork src={artwork} type={media.mediaType} eager />
-          {showTrailer && <Trailer trailers={trailers} sound={sound} onLive={setTrailerOn} onStill={still} />}
+          {showTrailer && <Trailer trailers={trailers} sound={sound} onLive={setTrailerOn} onStill={still} onHushed={hushed} />}
           {waiting && step !== "tour" && <div className="af-room__count"><span>{whenText(premiere.at, now)}</span><b>{countdownText(event.left)}</b></div>}
         </div>
+        {mirrored && <><div ref={halo} className="af-room__halo" /><div ref={gloss} className="af-room__gloss" /></>}
         <div ref={holder} />
-        <div ref={guard} className={cn("af-room__guard", !seated && "is-free", aimed && "is-seat")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        <div ref={guard} className={cn("af-room__guard", flying && "is-flying", !seated && "is-free", aimed && "is-seat")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       </div>
       <div ref={root} className={cn("af-room__ui", showTop && "is-awake")} data-step={step} role="region" aria-label={`${room.name}, ${title}`} tabIndex={-1}>
         <div className="af-room__top">
@@ -612,6 +710,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
           {away && <button type="button" className="af-room__join" onClick={() => { face(); onFocusFilm(); }}>Back to the film</button>}
           <div>
             {trailerOn && !apple && <button type="button" className="af-room__icon" aria-pressed={sound} aria-label={sound ? "Mute the trailer" : "Trailer sound"} title={sound ? "Mute the trailer" : "Trailer sound"} onClick={() => setSound((on) => !on)}>{sound ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}</button>}
+            {!touch() && !flat && <button type="button" className="af-room__icon" onClick={takeOff} aria-label="Fly around" title="Fly around (W A S D)"><Move3d {...icon} size={20} /></button>}
             {top("premiere", CalendarClock, "Premiere")}
             {seated && top("room", SlidersHorizontal, "Hall")}
             <button type="button" className="af-room__icon" onClick={leave} aria-label="Leave the theatre" title="Leave the theatre"><X {...icon} size={21} /></button>
@@ -619,7 +718,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
         </div>
         {panel === "room" && <RoomPanel feel={feel} onFeel={changeFeel} onClose={back} />}
         {panel === "premiere" && <PremierePanel premiere={premiere} room={room} row={seat.row} length={length} now={now} copied={copied} onShare={share} onCancel={cancelPremiere} onClose={back} />}
-        {!seated && (
+        {!seated && !flying && (
           <div className="af-room__foot">
             {step === "tour" ? (
               <div className="af-room__name" key={room.id}>
@@ -651,7 +750,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
             </div>
           </div>
         )}
-        {step === "tour" && ready && <p className="af-room__hint">{touch() ? "Tap a seat" : "Pick a seat"}</p>}
+        {step === "tour" && ready && !flying && <p className="af-room__hint">{touch() ? "Tap a seat" : "Pick a seat, or fly with W A S D"}</p>}
+        {flying && <><i className="af-room__dot" aria-hidden="true" /><p className="af-room__keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Fly</span><span><kbd>Space</kbd>Up</span><span><kbd>Shift</kbd>Down</span><span>Click a seat to sit</span><span><kbd>Esc</kbd>Back</span></p></>}
         {seated && waiting && <p className="af-room__soon">The film starts by itself</p>}
       </div>
       <div ref={veil} className="af-room__veil" aria-hidden="true" />

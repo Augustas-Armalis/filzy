@@ -36,6 +36,16 @@ function brightness(image, width, height, box = { x: 0, y: 0 }) {
   return Array.from({ length: width * height }, (_, index) => data[index * 4] * 0.21 + data[index * 4 + 1] * 0.72 + data[index * 4 + 2] * 0.07);
 }
 
+// How far to zoom a wide picture so its own black bars fall outside a 16:9 card.
+export function zoomPastBars(image) {
+  try {
+    const { x, y } = pictureBox(brightness(image, 160, 90), 160, 90);
+    return 1 / (1 - 2 * Math.max(x, y));
+  } catch {
+    return 1;
+  }
+}
+
 export function checkStill(image) {
   if (!image) return null;
   try {

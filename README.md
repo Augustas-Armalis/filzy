@@ -68,6 +68,11 @@ leaving. Halls are described in `rooms.js` and built in `build.js`. Film light i
 taken from artwork and stills, because the film itself cannot be read. Seat
 prices are decoration.
 
+W A S D flies through the hall, Space climbs, Shift sinks, a click sits you in the
+seat you look at. In Chrome on a computer the floor mirrors the playing film: a
+backdrop filter in `mirror.js` flips the pixels under it, and the page never reads
+them. Safari and phones mirror the artwork instead.
+
 A premiere is only a link with the film, hall, row and time. Every browser starts
 the film by its own clock, and late arrivals join at the elapsed second.
 

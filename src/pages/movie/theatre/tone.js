@@ -1,6 +1,8 @@
 /*
   A quiet room tone made in the browser: soft air and a faint projector motor.
   It has nothing to do with the film's own sound, which this page cannot touch.
+  "swell" is the deep chord that plays as the lights go down: scattered notes
+  that slide together into one, wide across both speakers.
 */
 export function createTone() {
   let context = null;
@@ -42,7 +44,39 @@ export function createTone() {
     return true;
   };
 
+  const swell = () => {
+    if (!context && !build()) return;
+    context.resume?.();
+    const now = context.currentTime + 0.04;
+    const out = context.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.exponentialRampToValueAtTime(0.42, now + 1.7);
+    out.gain.setValueAtTime(0.42, now + 2.5);
+    out.gain.exponentialRampToValueAtTime(0.0001, now + 4.8);
+    const open = context.createBiquadFilter();
+    open.type = "lowpass";
+    open.frequency.setValueAtTime(140, now);
+    open.frequency.exponentialRampToValueAtTime(1900, now + 2.1);
+    open.frequency.exponentialRampToValueAtTime(260, now + 4.6);
+    open.connect(out).connect(context.destination);
+    [36.71, 73.42, 110, 146.83, 220, 293.66, 369.99].forEach((note, index) => {
+      for (const side of [-1, 1]) {
+        const voice = context.createOscillator();
+        voice.type = index < 2 ? "triangle" : "sawtooth";
+        voice.frequency.setValueAtTime(note * (0.72 + 0.09 * ((index * 3 + (side > 0 ? 2 : 0)) % 7)), now);
+        voice.frequency.exponentialRampToValueAtTime(note * (1 + side * 0.0022), now + 2);
+        const level_ = context.createGain();
+        level_.gain.value = index < 2 ? 0.3 : 0.085;
+        voice.connect(level_);
+        if (context.createStereoPanner) { const place = context.createStereoPanner(); place.pan.value = side * Math.min(0.9, index * 0.17); level_.connect(place).connect(open); } else level_.connect(open);
+        voice.start(now);
+        voice.stop(now + 5);
+      }
+    });
+  };
+
   return {
+    swell,
     // Call this from a press, or browsers keep it silent.
     play(on) {
       if (on && !context && !build()) return false;

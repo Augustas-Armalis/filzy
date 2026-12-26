@@ -9,6 +9,7 @@ import { Reveal } from "@/pages/movie/Reveal";
 import { Artwork, icon, PosterCard, progressRatio, LetterboxdLink, Rail, Scores, TitleArt, useLogoReady } from "@/pages/movie/parts";
 import { Screen } from "@/pages/movie/Screen";
 import { parsePremiere, whenText } from "@/pages/movie/theatre/premiere";
+import { glideTo } from "@/lib/smoothScroll";
 import { cn } from "@/lib/cn";
 
 const detailCache = new Map();
@@ -130,9 +131,9 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
           <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
           <motion.div variants={lift} className="af-about__actions">
             <button type="button" className="af-button" onClick={() => setCinema(true)} onPointerEnter={() => { import("@/pages/movie/theatre/Theatre").catch(() => {}); }}><Armchair {...icon} />{premiere ? whenText(premiere.at) : "Theatre"}</button>
+            {details.trailers?.length > 0 && <button type="button" className="af-button" onClick={() => glideTo(document.getElementById("trailer"))}><Clapperboard {...icon} />{details.trailers.length > 1 ? "Trailers" : "Trailer"}</button>}
             <LetterboxdLink media={media} />
-            {details.trailers?.length > 0 && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />{details.trailers.length > 1 ? "Trailers" : "Trailer"}</button>}
-            <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>
+            <button type="button" className={cn("af-button af-share", copied && "is-on")} onClick={share} aria-label="Share" title="Share">{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>
           </motion.div>
         </motion.div>
         {facts.length > 0 && <dl className="af-about__facts">{facts.map(([label, value]) => <Reveal key={label}><dt>{label}</dt><dd>{value}</dd></Reveal>)}</dl>}

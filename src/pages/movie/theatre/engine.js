@@ -2,7 +2,7 @@ import { BufferAttribute, CanvasTexture, LinearFilter, LinearMipmapLinearFilter,
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
-import { screenOf, seatView } from "@/pages/movie/theatre/rooms";
+import { keepInside, screenOf, seatView } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
 /*
@@ -54,11 +54,12 @@ export function deviceTier() {
 }
 
 export class RoomEngine {
-  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier } = {}) {
+  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly } = {}) {
     this.canvas = canvas;
     this.calm = calm;
     this.light = light;
     this.onPlace = onPlace;
+    this.onFly = onFly;
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" });
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.sortObjects = true;
@@ -158,6 +159,41 @@ export class RoomEngine {
     lookYaw.time = time; lookPitch.time = time;
     if (held) { lookYaw.time = 0.05; lookPitch.time = 0.05; }
     this.wake();
+  }
+
+  /* Flying. The springs are carried along, so landing glides from right here. */
+
+  takeOff() {
+    const { springs: s, camera } = this;
+    const land = (spring, value) => { spring.value = value; spring.goal = value; spring.speed = 0; };
+    land(s.x, camera.position.x); land(s.y, camera.position.y); land(s.z, camera.position.z);
+    land(s.yaw, camera.rotation.y); land(s.pitch, camera.rotation.x); land(s.lookYaw, 0); land(s.lookPitch, 0);
+    this.drifting = false;
+    s.lens.goal = 66; s.lens.time = 0.6; s.shiftX.goal = 0; s.shiftY.goal = 0; s.shiftX.time = 0.6; s.shiftY.time = 0.6;
+    this.flight = { side: 0, up: 0, ahead: 0, speed: [0, 0, 0] };
+    this.wake();
+  }
+  steer(side, up, ahead) { if (this.flight) { Object.assign(this.flight, { side, up, ahead }); this.wake(); } }
+  turn(yaw, pitch) {
+    if (!this.flight) return;
+    const { springs: s } = this;
+    s.yaw.goal = s.yaw.value += yaw;
+    s.pitch.goal = s.pitch.value = Math.max(-1.45, Math.min(1.45, s.pitch.value + pitch));
+    this.wake();
+  }
+  touchDown() { this.flight = null; this.wake(); }
+  fly(delta) {
+    const { flight, springs: s } = this;
+    if (!flight) return false;
+    const pace = 7.5 / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
+    const [sin, cos] = [Math.sin(s.yaw.value), Math.cos(s.yaw.value)];
+    const wanted = [(flight.side * cos - flight.ahead * sin) * pace, flight.up * pace * 0.8, (-flight.side * sin - flight.ahead * cos) * pace];
+    const follow = 1 - Math.exp(-delta * 7);
+    flight.speed = flight.speed.map((speed, index) => speed + (wanted[index] - speed) * follow);
+    const next = keepInside(this.room, { x: s.x.value + flight.speed[0] * delta, y: s.y.value + flight.speed[1] * delta, z: s.z.value + flight.speed[2] * delta });
+    for (const name of ["x", "y", "z"]) { s[name].value = next[name]; s[name].goal = next[name]; s[name].speed = 0; }
+    this.onFly?.();
+    return Math.hypot(...flight.speed) > 0.01 || Boolean(flight.side || flight.up || flight.ahead);
   }
 
   set(values, { time = 1.2, instant = false } = {}) {
@@ -307,6 +343,7 @@ export class RoomEngine {
     let moving = this.dirty;
     this.dirty = false;
     for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
+    if (this.fly(delta)) moving = true;
     if (this.warm(delta)) moving = true;
     if (this.coming && this.springs.melt.value === 1) this.settle();
     if (this.drifting && !this.calm) moving = true;

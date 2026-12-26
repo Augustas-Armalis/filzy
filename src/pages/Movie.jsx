@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mediaAnalyticsContext, useMovieAnalytics } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieLocation, saveMovieHistory } from "@/lib/movie";
+import { jumpTo, startSmoothScroll } from "@/lib/smoothScroll";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
 import { useWatchlist } from "@/lib/movieLibrary";
 import { AFILM_ABOUT, AFILM_AUTHOR, AFILM_IMAGE } from "@/content/seoCatalog";
@@ -79,8 +80,9 @@ export default function Movie() {
     return () => window.removeEventListener("scroll", update);
   }, []);
 
+  useEffect(startSmoothScroll, []);
   const land = useCallback((top) => {
-    window.scrollTo({ top, behavior: "instant" });
+    jumpTo(top);
   }, []);
   // The page height changes with the view, so wait for layout before moving.
   const jump = useCallback((top) => { window.requestAnimationFrame(() => land(top)); }, [land]);

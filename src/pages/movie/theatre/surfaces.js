@@ -1,4 +1,4 @@
-import { AddEquation, CustomBlending, DataTexture, DoubleSide, FrontSide, NoBlending, OneFactor, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from "three";
+import { AddEquation, CustomBlending, DataTexture, DoubleSide, FrontSide, NoBlending, OneFactor, OneMinusSrcAlphaFactor, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from "three";
 import { material } from "@/pages/movie/theatre/textures";
 
 /*
@@ -41,6 +41,8 @@ export function createShared() {
     uHouse: { value: 1 },
     uAmbient: { value: 0.02 },
     uPresence: { value: 1 },
+    // 1 while the browser mirrors the moving picture itself, see Theatre.jsx.
+    uLive: { value: 0 },
     uTime: { value: 0 },
     uCurtain: { value: 1 },
     uCurtainFrom: { value: new Vector4(1, 1, 1, 0) },
@@ -179,6 +181,8 @@ const FRAGMENT = /* glsl */ `
   uniform float uSpill;
   uniform float uBump;
   uniform float uSpan;
+  uniform float uLive;
+  uniform float uMirror;
   #ifdef MAPPED
     uniform sampler2D uMap;
   #endif
@@ -302,7 +306,7 @@ const FRAGMENT = /* glsl */ `
         light += all * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
       #endif
       light = (light * uSpill + all * 0.0011) * uGlow;
-      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough) * fresnel * min(uGlow, 1.6) * 0.62;
+      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough) * fresnel * min(uGlow, 1.6) * 0.62 * (1.0 - uLive * uMirror);
     }
 
     vec3 house = vec3(0.0);
@@ -363,7 +367,7 @@ const pick = (shared, names) => Object.fromEntries(names.map((name) => [name, sh
   sheen    velvet and cloth light up along their edges
   spill    how much of the screen's light gets there
 */
-export function surface(shared, { tone, map, span = 1, bump = 0.5, gloss = 0, rough = 0.3, sheen = 0, spill = 1, pattern = 0, mark = [1, 1, 1], seated = false, person = false, curtain = false, bothSides = false, floor, wash, rake }) {
+export function surface(shared, { tone, map, span = 1, bump = 0.5, gloss = 0, rough = 0.3, sheen = 0, spill = 1, pattern = 0, mark = [1, 1, 1], seated = false, person = false, curtain = false, bothSides = false, mirror = false, floor, wash, rake }) {
   const defines = { PATTERN: pattern };
   if (map) defines.MAPPED = "";
   if (seated || person) defines.SEATED = "";
@@ -374,7 +378,7 @@ export function surface(shared, { tone, map, span = 1, bump = 0.5, gloss = 0, ro
   if (bothSides || curtain) defines.BOTH_SIDES = "";
   const uniforms = {
     ...shared, uTone: { value: new Vector3(...tone) }, uMark: { value: new Vector3(...mark) }, uGloss: { value: gloss }, uRough: { value: rough },
-    uSheen: { value: sheen }, uSpill: { value: spill }, uBump: { value: bump }, uSpan: { value: span },
+    uSheen: { value: sheen }, uSpill: { value: spill }, uBump: { value: bump }, uSpan: { value: span }, uMirror: { value: mirror ? 1 : 0 },
   };
   if (map) uniforms.uMap = { value: mapOf(map) };
   if (floor) { uniforms.uFloor = { value: floor.texture }; uniforms.uFloorSize = { value: new Vector2(floor.width, floor.depth) }; }
@@ -452,7 +456,7 @@ export function bloom(shared) {
   return new ShaderMaterial({
     ...additive,
     vertexShader: "varying vec2 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xy; gl_Position = projectionMatrix * viewMatrix * at; }",
-    fragmentShader: `${FINISH} ${PICTURE} uniform float uGlow; varying vec2 vAt;
+    fragmentShader: `${FINISH} ${PICTURE} uniform float uGlow; uniform float uLive; varying vec2 vAt;
       void main() {
         vec2 p = vec2(vAt.x, vAt.y - uScreen.z);
         vec2 beyond = max(abs(p) - uScreen.xy * 0.5, 0.0);
@@ -460,10 +464,48 @@ export function bloom(shared) {
         if (far <= 0.0) discard;
         float fall = 0.2 * exp(-far * 26.0) + 0.05 * exp(-far * 6.0);
         vec3 tint = picture(clamp(p / uScreen.xy + 0.5, 0.04, 0.96), 5.2);
-        vec3 light = tint * fall * min(uGlow, 2.0) * 0.5;
+        vec3 light = tint * fall * min(uGlow, 2.0) * 0.5 * (1.0 - 0.7 * uLive);
         gl_FragColor = vec4(max(light * uPresence + (hash(gl_FragCoord.xy) - 0.5) * 1.6 / 255.0 * step(0.0015, max(light.r, max(light.g, light.b))), 0.0), 0.0);
       }`,
-    uniforms: pick(shared, ["uGlow", "uPresence", "uTime", "uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
+    uniforms: pick(shared, ["uGlow", "uLive", "uPresence", "uTime", "uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
+  });
+}
+
+// Makes the canvas a little see-through and leaves its colours alone, so what
+// the browser draws underneath is added like light.
+const seeThrough = {
+  transparent: true, depthWrite: false, blending: CustomBlending, blendEquation: AddEquation,
+  blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
+};
+
+// The polished floor: a plain mirror of the moving film, stronger at a flat angle.
+export function mirror(shared) {
+  return new ShaderMaterial({
+    ...seeThrough,
+    vertexShader: "varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }",
+    fragmentShader: `uniform float uLive; uniform float uPresence; varying vec3 vAt;
+      void main() {
+        float facing = max(normalize(cameraPosition - vAt).y, 0.0);
+        float shine = 0.13 + 0.82 * pow(1.0 - facing, 3.0);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, shine * uLive * uPresence);
+      }`,
+    uniforms: pick(shared, ["uLive", "uPresence"]),
+  });
+}
+
+// The wall around the screen, lit by the edge of the moving film.
+export function spillOver(shared) {
+  return new ShaderMaterial({
+    ...seeThrough,
+    vertexShader: "varying vec2 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xy; gl_Position = projectionMatrix * viewMatrix * at; }",
+    fragmentShader: `uniform float uLive; uniform float uPresence; uniform vec3 uScreen; varying vec2 vAt;
+      void main() {
+        vec2 beyond = max(abs(vec2(vAt.x, vAt.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
+        float far = length(beyond) / uScreen.y;
+        if (far <= 0.0) discard;
+        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.5 * exp(-far * 22.0) + 0.3 * exp(-far * 7.0)) * uLive * uPresence);
+      }`,
+    uniforms: pick(shared, ["uLive", "uPresence", "uScreen"]),
   });
 }
 
@@ -478,6 +520,7 @@ export function beam(shared) {
         vec3 tint = (uZone[0] + uZone[1] + uZone[2] + uZone[3] + uZone[4] + uZone[5]) / 6.0;
         float smoke = 0.7 + 0.3 * sin(vAt.x * 1.3 + uTime * 0.21 + sin(vAt.z * 0.6 - uTime * 0.13) * 2.0);
         float fade = pow(1.0 - vAlong, 2.4) * smoothstep(0.0, 0.03, vAlong);
+        fade *= smoothstep(2.0, 15.0, distance(cameraPosition, vAt)); // Nothing hard-edged when you fly through it.
         gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035, 0.0);
       }`,
     uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime"]),

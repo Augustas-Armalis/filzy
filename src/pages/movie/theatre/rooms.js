@@ -66,6 +66,22 @@ export const ROOMS = [
   },
 ];
 
+// How high the polished floor in front of the screen lies.
+export const stageOf = (room) => (room.id === "palace" ? 0.85 : 0.02);
+
+/*
+  Where you can fly: inside the walls, in front of the screen and above the
+  rows, which climb underneath you.
+*/
+export function keepInside(room, { x, y, z }) {
+  const { width, height } = room.room;
+  const side = width / 2 - 1.2;
+  const inside = { x: Math.max(-side, Math.min(side, x)), z: Math.max(1.4, Math.min(hallDepth(room) - 0.8, z)) };
+  const row = Math.min(room.seats.rows, (inside.z + room.seats.curve * inside.x * inside.x - room.seats.first) / room.seats.rowPitch + 0.5);
+  const low = Math.max(stageOf(room) + 0.5, floorAt(room, row) + 0.7);
+  return { ...inside, y: Math.max(low, Math.min(height - 1, y)) };
+}
+
 export const roomById = (id) => ROOMS.find((room) => room.id === id) || ROOMS[0];
 export const hallDepth = (room) => rowZ(room, room.seats.rows) + room.room.back;
 export const seatsTotal = (room) => room.seats.rows * seatsPerRow(room);
