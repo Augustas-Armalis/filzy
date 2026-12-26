@@ -580,15 +580,13 @@ export class BeamRoom {
   }
 }
 
-const AFILM_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const AFILM_BODY_MAX = 2048;
 
 /** AFilm's counters: how many visits and how many films played, per day.
  * There is no visitor in here, so nobody can see who watched what.
  *
  * Until December 2026 this object kept a row per visitor ("sessions", "events").
- * Nothing writes or shows those any more, and the alarm removes what is left
- * once it is 30 days old. Their totals were carried over, without the visitors. */
+ * Their totals are carried over once, then both tables are deleted. */
 export class AFilmAnalytics {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -599,7 +597,12 @@ export class AFilmAnalytics {
       this.sql.exec("CREATE TABLE IF NOT EXISTS plays (day TEXT NOT NULL, media_type TEXT NOT NULL, media_id TEXT NOT NULL, title TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, media_type, media_id))");
       this.sql.exec("CREATE TABLE IF NOT EXISTS carried (done INTEGER PRIMARY KEY)");
       this.carryOver();
-      if (this.hasVisitors() && await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm(Date.now() + 6 * 60 * 60 * 1000);
+      if (this.hasVisitors()) {
+        this.sql.exec("DROP TABLE events");
+        this.sql.exec("DROP TABLE sessions");
+        await this.ctx.storage.deleteAlarm();
+        console.log(`AFilm visitor records deleted, still there: ${this.hasVisitors()}`);
+      }
     });
   }
 
@@ -664,15 +667,6 @@ export class AFilmAnalytics {
       days: Array.from({ length: 30 }, (_, index) => back(29 - index)).map((day) => ({ day, plays: plays[day] || 0, visits: visits[day] || 0 })),
       titles: [...this.sql.exec("SELECT media_type AS type, media_id AS id, MAX(title) AS title, SUM(count) AS plays FROM plays GROUP BY media_type, media_id ORDER BY plays DESC, title ASC LIMIT 20")],
     });
-  }
-
-  async alarm() {
-    if (!this.hasVisitors()) return;
-    const cutoff = Date.now() - AFILM_RETENTION_MS;
-    this.sql.exec("DELETE FROM events WHERE occurred_at < ?", cutoff);
-    this.sql.exec("DELETE FROM sessions WHERE last_seen < ?", cutoff);
-    const left = [...this.sql.exec("SELECT (SELECT COUNT(*) FROM events) + (SELECT COUNT(*) FROM sessions) AS count")][0].count;
-    if (left) await this.ctx.storage.setAlarm(Date.now() + 6 * 60 * 60 * 1000);
   }
 }
 

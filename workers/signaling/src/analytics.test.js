@@ -9,11 +9,10 @@ const API = "https://worker.example/afilm/analytics";
 function setup(before) {
   const db = new DatabaseSync(":memory:");
   before?.(db);
-  let alarm = null;
+  let alarm = 1;
   const storage = {
     sql: { exec: (query, ...values) => db.prepare(query).all(...values).map((row) => ({ ...row })) },
-    getAlarm: async () => alarm,
-    setAlarm: async (time) => { alarm = time; },
+    deleteAlarm: async () => { alarm = null; },
   };
   const room = new AFilmAnalytics({ storage, blockConcurrencyWhile: (work) => work() }, {});
   const env = { AFILM_ADMIN_TOKEN: TOKEN, AFILM_ANALYTICS: { idFromName: (name) => name, get: () => room } };
@@ -57,14 +56,13 @@ describe("AFilm counters in the worker", () => {
     expect((await read("session/s_1")).status).toBe(404);
     expect(await (await read()).text()).not.toMatch(/s_1|v_1|198\.51/);
   });
-  it("carries old totals over once and lets the old rows run out", async () => {
+  it("carries old totals over once and deletes the old visitors", async () => {
     const { room, read, all, alarm } = setup(oldTables);
     room.carryOver();
     const { plays, visits } = await (await read()).json();
     expect([plays.total, plays.today, visits.total, visits.today]).toEqual([2, 1, 2, 1]);
-    expect(alarm()).toBeGreaterThan(Date.now());
-    await room.alarm();
-    expect(all()).not.toContain("198.51.100.8");
-    expect(all()).toContain("198.51.100.7");
+    expect(room.hasVisitors()).toBe(false);
+    expect(all()).not.toMatch(/198\.51|s_1|v_1/);
+    expect(alarm()).toBeNull();
   });
 });
