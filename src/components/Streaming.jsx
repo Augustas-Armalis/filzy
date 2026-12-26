@@ -103,7 +103,7 @@ function FileModule({ items, onRemove, onAddMore, isDragging, overdrive, onToggl
 // Left card: the live server + copy link / QR / share.
 function ServerCard({ shareUrl }) {
   return (
-    <GlassCard width="max-w-[280px]">
+    <GlassCard>
       <StatusBox Icon={Radio} iconClass="text-green-500 animate-pulse [animation-duration:2.4s]" title="Your server is live!" subtitle={isPhone() ? "Keep Filzy open until they have the files" : "It's available as long as you run it here"} />
       <ShareLink url={shareUrl} />
     </GlassCard>
@@ -125,7 +125,7 @@ function StreamCard({ users, speed, items, onStop, onKick, onOverdrive, onAddMor
   };
 
   return (
-    <GlassCard width="max-w-[280px]">
+    <GlassCard>
       <div className="flex gap-[4px]">
         <StatPill Icon={Signal} green={overdrive}>{formatBytes(speed || 0)}/s</StatPill>
         <StatPill Icon={User}>{online} online</StatPill>
@@ -168,7 +168,7 @@ function StreamCard({ users, speed, items, onStop, onKick, onOverdrive, onAddMor
 
 export function Streaming({ shareUrl, ...stream }) {
   return (
-    <div className="flex w-[280px] max-w-full flex-col items-center gap-[10px] lg:w-[570px] lg:flex-row lg:items-center">
+    <div className="flex w-full flex-col items-center gap-[10px] lg:flex-row">
       <ServerCard shareUrl={shareUrl} />
       <StreamCard {...stream} />
     </div>

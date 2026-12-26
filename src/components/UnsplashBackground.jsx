@@ -100,6 +100,9 @@ export function UnsplashBackground({ onPhoto, sceneKey }) {
     <div className="filzy-background fixed inset-0 overflow-hidden bg-text">
       {previous && <PhotoScene key={previous.id} scene={previous} active={false} visible={!ready} onReady={() => {}} />}
       <PhotoScene key={current.id} scene={current} active visible={!previous || ready} onReady={markReady} />
+      {/* Keeps the white logo and credits readable on bright photos. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[120px] bg-gradient-to-b from-black/45 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[130px] bg-gradient-to-t from-black/55 to-transparent" />
     </div>
   );
 }

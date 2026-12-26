@@ -1,3 +1,4 @@
+import { cn } from "@/lib/cn";
 import { withUtm } from "@/lib/unsplash";
 
 /*
@@ -19,7 +20,7 @@ import { withUtm } from "@/lib/unsplash";
   "Photo by Name on Unsplash" credit; for the keyless first-load fallback the
   photographer is unknown, so we credit Unsplash alone.
 */
-export function Attribution({ photo }) {
+export function Attribution({ photo, corner = true }) {
   if (!photo) return null;
 
   const unsplash = (
@@ -36,7 +37,7 @@ export function Attribution({ photo }) {
   return (
     <div
       style={{ fontFamily: "'Geist', system-ui, sans-serif", letterSpacing: "-0.04em" }}
-      className="fixed bottom-[14px] left-0 right-0 z-0 px-4 text-center text-[14px] leading-snug tracking-[-0.04em] text-white opacity-80 transition-opacity duration-200 hover:opacity-100 lg:bottom-4 lg:left-auto lg:right-4 lg:px-0 lg:text-right"
+      className={cn("fixed bottom-[14px] left-0 right-0 z-0 px-4 text-center text-[14px] leading-snug tracking-[-0.04em] text-white opacity-80 transition-opacity duration-200 hover:opacity-100", corner && "short:bottom-4 short:left-auto short:right-4 short:px-0 short:text-right lg:bottom-4 lg:left-auto lg:right-4 lg:px-0 lg:text-right")}
     >
       {photo.name && photo.profile ? (
         <>

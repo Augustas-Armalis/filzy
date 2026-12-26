@@ -19,6 +19,8 @@ export function Shell({ children }) {
   const [photo, setPhoto] = useState(null);
   const location = useLocation();
   const [backgroundKey, setBackgroundKey] = useState(location.pathname);
+  // Guides fill the middle of the screen, so the credits wait below the card.
+  const reading = /^\/blog(?:\/|$)/.test(location.pathname);
   const movieMode = /^\/movie(?:\/|$)/.test(location.pathname);
 
   useEffect(() => {
@@ -31,8 +33,8 @@ export function Shell({ children }) {
     <div className="relative flex min-h-[100svh] w-full flex-col bg-[#050505]">
       {!movieMode && <UnsplashBackground onPhoto={setPhoto} sceneKey={backgroundKey} />}
       {!movieMode && <Navbar />}
-      {!movieMode && <PoweredBy />}
-      {!movieMode && <Attribution photo={photo} />}
+      {!movieMode && <PoweredBy corner={!reading} />}
+      {!movieMode && <Attribution photo={photo} corner={!reading} />}
       {/*
         pointer-events-none lets clicks in the empty areas of <main> fall through
         to the credits behind it (z-0); each page re-enables its actual cards with

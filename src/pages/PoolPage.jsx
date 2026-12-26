@@ -147,7 +147,7 @@ export default function PoolPage() {
 
   return (
     <div className="flex min-h-[100svh] items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-      <GlassCard width="max-w-[280px]">
+      <GlassCard>
         <Phases id={step}>
           {step === "uploading" ? (
             <TransferProgress state={transfer.state} localProgress={transfer.localProgress} transferProgress={transfer.transferProgress} totalBytes={uploadBytes} error={transfer.error} onCancel={cancel} onRetry={() => void upload(pendingRef.current)} />

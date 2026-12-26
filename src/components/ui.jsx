@@ -308,7 +308,7 @@ export function Segmented({ options, value, onChange, className }) {
             type="button"
             onClick={() => onChange(o.id)}
             className={cn(
-              "relative flex h-[28px] w-full cursor-pointer touch-manipulation select-none items-center justify-center rounded-[7px] text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
+              "relative flex h-[28px] pointer-coarse:h-[36px] w-full cursor-pointer touch-manipulation select-none items-center justify-center rounded-[7px] text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
               isActive ? "text-text" : "text-alt-text hover:text-text",
             )}
             aria-pressed={isActive}

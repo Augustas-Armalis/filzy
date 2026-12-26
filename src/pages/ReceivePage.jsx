@@ -208,7 +208,7 @@ export default function ReceivePage() {
 
   return (
     <div className="flex flex-1 items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-      <GlassCard width="max-w-[280px]">
+      <GlassCard>
         <Phases id={step}>
           {step === "files" ? (
             <Receive

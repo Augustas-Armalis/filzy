@@ -254,11 +254,11 @@ export default function Home() {
         {/* Every step of a transfer happens in one card; only going live, which
             needs two, replaces it. */}
         <AnimatePresence initial={false} mode="popLayout">
-          <motion.div key={live ? "live" : "card"} {...phaseSwap} className={live ? undefined : "w-full max-w-[280px]"}>
+          <motion.div key={live ? "live" : "card"} {...phaseSwap} className={live ? "w-full max-w-[400px] lg:max-w-[770px]" : "w-full max-w-[400px]"}>
             {live ? (
               <Streaming items={items} users={beam.users} speed={beam.aggregateSpeed} shareUrl={beam.shareUrl} onStop={() => { beam.stop(); setPhase("stopped"); }} onKick={beam.kick} onOverdrive={beam.setOverdrive} onAddMore={openPicker} onRemove={removeItem} isDragging={isDragging} />
             ) : (
-              <GlassCard width="max-w-[280px]">
+              <GlassCard>
                 <Phases id={phase}>
                   {phase === "upload" ? uploadStep
                     : phase === "transfer" ? <TransferProgress {...stats} onCancel={cancelDrop} onRetry={activeId === "pool" ? beginPool : beginDrop} />

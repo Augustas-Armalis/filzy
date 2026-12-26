@@ -41,7 +41,7 @@ export default function DropReceivePage() {
 
   return (
     <div className="flex min-h-[100svh] items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-      <GlassCard width="max-w-[280px]">
+      <GlassCard>
         <Phases id={share?.locked ? "locked" : share ? "files" : error ? "error" : "loading"}>
           {share?.locked ? (
             <PasswordGate title="Enter it to open these files." cta="Open files" password={password} setPassword={setPassword} error={error} onUnlock={unlock} />
