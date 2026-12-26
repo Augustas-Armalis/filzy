@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
 import { checkStill, distinctStills } from "@/lib/movieStills";
 import { Reveal } from "@/pages/movie/Reveal";
-import { icon, Rail } from "@/pages/movie/parts";
+import { arrive, seen, icon, Rail } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
 
 const thumb = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${name}.jpg`;
@@ -68,7 +68,7 @@ function TrailerCard({ trailer, film }) {
           <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailer.id)}?rel=0&autoplay=1&vq=hd2160`} title={trailer.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
         ) : (
           <button type="button" onClick={() => setPlaying(true)} aria-label={`Play ${trailer.title || `the ${film} trailer`}`}>
-            <img className="af-art" src={thumb(trailer.id, name)} alt="" loading="lazy" decoding="async" draggable="false" onLoad={(event) => { if (event.currentTarget.naturalWidth <= 120) setName("hqdefault"); }} onError={() => setName("hqdefault")} />
+            <img ref={seen} className="af-art" src={thumb(trailer.id, name)} alt="" loading="lazy" decoding="async" draggable="false" onLoad={(event) => { if (event.currentTarget.naturalWidth <= 120) setName("hqdefault"); else arrive(event); }} onError={() => setName("hqdefault")} />
             <span className="af-card__play" aria-hidden="true"><Play size={20} fill="currentColor" strokeWidth={0} /></span>
           </button>
         )}

@@ -183,6 +183,7 @@ export function useSeo({
   robots = "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
   datePublished,
   dateModified,
+  author,
 } = {}) {
   const jsonLdText = useMemo(() => (jsonLd ? JSON.stringify(jsonLd) : ""), [jsonLd]);
   const completeJsonLdText = useMemo(() => withSiteEntities(jsonLdText), [jsonLdText]);
@@ -209,6 +210,10 @@ export function useSeo({
     setMeta("name", "twitter:description", description);
     setMeta("name", "twitter:image", image);
     setMeta("name", "twitter:image:alt", imageAlt);
+    for (const key of ["author", "creator"]) {
+      if (author) setMeta("name", key, author);
+      else document.head.querySelector(`meta[name="${key}"]`)?.remove();
+    }
     if (type === "article") {
       setMeta("property", "article:published_time", datePublished);
       setMeta("property", "article:modified_time", dateModified);
@@ -223,5 +228,5 @@ export function useSeo({
       script.textContent = completeJsonLdText;
       document.head.appendChild(script);
     }
-  }, [title, description, path, completeJsonLdText, image, imageAlt, type, robots, datePublished, dateModified]);
+  }, [title, description, path, completeJsonLdText, image, imageAlt, type, robots, datePublished, dateModified, author]);
 }

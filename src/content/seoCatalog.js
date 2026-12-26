@@ -1,6 +1,7 @@
 export const SITE_URL = "https://filzy.site";
 export const SITE_NAME = "Filzy";
 export const DEFAULT_SOCIAL_IMAGE = `${SITE_URL}/branding/og-image.png`;
+export const AFILM_AUTHOR = "Varkių Entertainment";
 export const PUBLISHED_DATE = "2026-07-15";
 
 const label = (value) => value.toUpperCase();

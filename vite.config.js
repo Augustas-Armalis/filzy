@@ -10,6 +10,7 @@ import {
   DEFAULT_SOCIAL_IMAGE,
   guidePages,
   PUBLISHED_DATE,
+  AFILM_AUTHOR,
   SITE_NAME,
   SITE_URL,
 } from "./src/content/seoCatalog.js";
@@ -235,6 +236,7 @@ function structuredData(page) {
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
       publisher: { "@id": `${SITE_URL}/#organization` },
+      ...(page.author && { author: { "@type": "Organization", name: page.author }, creator: { "@type": "Organization", name: page.author } }),
     });
     if (page.steps?.length) {
       graph.push({
@@ -306,6 +308,10 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   html = replaceMeta(html, "name", "twitter:description", page.description);
   html = replaceMeta(html, "name", "twitter:image", page.image ? absoluteUrl(page.image) : DEFAULT_SOCIAL_IMAGE);
   html = replaceMeta(html, "name", "twitter:image:alt", page.heading);
+  if (page.author) {
+    html = replaceMeta(html, "name", "author", page.author);
+    html = replaceMeta(html, "name", "creator", page.author);
+  }
   if (page.type === "article") {
     html = replaceMeta(html, "property", "article:published_time", page.datePublished);
     html = replaceMeta(html, "property", "article:modified_time", page.dateModified);
@@ -349,6 +355,7 @@ function seoStaticPages() {
           path: "/movie",
           type: "website",
           title: "AFilm",
+          author: AFILM_AUTHOR,
           heading: "AFilm",
           description: "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.",
           image: "/branding/afilm-og.jpg",
@@ -359,6 +366,7 @@ function seoStaticPages() {
           path: "/movie/admin",
           type: "website",
           title: "AFilm Analytics",
+          author: AFILM_AUTHOR,
           heading: "AFilm Analytics",
           description: "Private AFilm audience and playback analytics.",
           intro: "Private analytics access.",

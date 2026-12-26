@@ -3,13 +3,19 @@ import { mediaAnalyticsContext, useMovieAnalytics } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieShareSearch, saveMovieHistory } from "@/lib/movie";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
 import { useWatchlist } from "@/lib/movieLibrary";
-import { useSeo } from "@/lib/seo";
+import { AFILM_AUTHOR } from "@/content/seoCatalog";
+import { toolJsonLd, useSeo } from "@/lib/seo";
 import { Browse, ContinueRail, Hero, MyList, ReleaseTimeline } from "@/pages/movie/Home";
 import { morph, onScreen } from "@/pages/movie/motion";
 import { Dock, Header, progressRatio, VIEWS, Wordmark } from "@/pages/movie/parts";
 import { SearchOverlay } from "@/pages/movie/SearchOverlay";
 import { preloadDetails, Watch } from "@/pages/movie/Watch";
 import "@/pages/movie.css";
+
+const ABOUT = "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.";
+const MAKER = { "@type": "Organization", name: AFILM_AUTHOR };
+const SCHEMA = toolJsonLd({ name: "AFilm", description: ABOUT, path: "/movie" });
+Object.assign(SCHEMA["@graph"][0], { author: MAKER, creator: MAKER });
 
 function readRoute() {
   const params = new URLSearchParams(window.location.search);
@@ -183,7 +189,7 @@ export default function Movie() {
   }, []);
   const known = useMemo(() => (active ? { ...library.find((item) => mediaKey(item) === mediaKey(active)), ...active, ...(/^(?:Movie|Show) (?:tt)?\d+$/.test(active.title || "") ? { title: library.find((item) => mediaKey(item) === mediaKey(active))?.title || "" } : {}) } : null), [active, library]);
 
-  useSeo({ title: "AFilm", description: "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.", path: "/movie", image: "https://filzy.site/branding/afilm-og.jpg", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
+  useSeo({ title: "AFilm", description: ABOUT, path: "/movie", author: AFILM_AUTHOR, jsonLd: SCHEMA, image: "https://filzy.site/branding/afilm-og.jpg", imageAlt: "AFilm", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
   useEffect(() => {
     const place = known?.mediaType === "tv" ? ` S${known.season || 1} E${known.episode || 1}` : known?.year ? ` (${known.year})` : "";
     document.title = known?.title ? `${known.title}${place} | AFilm` : "AFilm | Filzy";
@@ -205,7 +211,7 @@ export default function Movie() {
             </div>
           </>
         )}
-        <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
+        <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p><p>Made by {AFILM_AUTHOR}</p></footer>
       </div>
       {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
       {!active && <Dock views={views} view={view} onView={changeView} onSearch={openSearch} />}

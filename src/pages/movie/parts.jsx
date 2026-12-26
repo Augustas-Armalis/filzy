@@ -57,11 +57,29 @@ export function Scores({ media, className, plain = false }) {
 
 // Fades a picture in once, when it arrives. A style sheet animation would play
 // again every time the catalogue is shown after a film.
-const arrive = ({ currentTarget: node }) => {
+export const arrive = ({ currentTarget: node }) => {
   if (node.dataset.loaded === node.currentSrc) return;
   node.dataset.loaded = node.currentSrc;
   node.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 800, easing: "ease-out" });
 };
+
+// True once a picture can be drawn whole, so it never appears line by line. One
+// that is already in memory is ready at once.
+export function useWhole(url) {
+  const [whole, setWhole] = useState(() => { if (!url) return ""; const image = new Image(); image.src = url; return image.complete ? url : ""; });
+  useEffect(() => {
+    if (!url) return undefined;
+    let current = true;
+    const image = new Image();
+    image.src = url;
+    image.decode().then(() => { if (current) setWhole(url); }, () => {});
+    return () => { current = false; };
+  }, [url]);
+  return Boolean(url) && whole === url;
+}
+
+// A picture that is already in memory may never report loading.
+export const seen = (node) => { if (node?.complete && node.naturalWidth > 120) node.dataset.loaded = node.currentSrc; };
 
 export function Artwork({ src, type, eager = false, sizes, srcSet, className }) {
   const [failed, setFailed] = useState(false);
@@ -70,6 +88,7 @@ export function Artwork({ src, type, eager = false, sizes, srcSet, className }) 
   if (!src || failed) return <div className={cn("af-art af-art--empty", className)}><Icon size={26} strokeWidth={1.25} aria-hidden="true" /></div>;
   return (
     <img
+      ref={seen}
       onLoad={arrive}
       className={cn("af-art", className)}
       src={src}
@@ -145,6 +164,7 @@ export function useLogoReady(logo) {
 
 export function TitleArt({ media, as: Tag = "h1", className }) {
   const [dark, setDark] = useState(false);
+  const [sides, setSides] = useState(undefined);
   // Reading the pixels needs CORS. A cached copy without it is still shown.
   const [mode, setMode] = useState("cors");
   // Safari can load a cached logo before effects run, so this names the logo.
@@ -154,9 +174,27 @@ export function TitleArt({ media, as: Tag = "h1", className }) {
   const showLogo = media.logo && mode !== "failed" && !lateLogos.has(media.logo);
   return (
     <Tag className={cn("af-title", showLogo && "has-logo", showLogo && ready && "is-ready", className)}>
-      {showLogo ? <img key={mode} className={cn(ready && dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => { const image = event.currentTarget; const show = () => { setDark(isDark(image)); setLoaded(media.logo); }; image.decode().then(show, show); }} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
+      {showLogo ? <img key={mode} className={cn(ready && dark && "is-dark")} style={ready ? sides : undefined} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => { const image = event.currentTarget; const show = () => { setDark(isDark(image)); setSides(emptySides(image)); setLoaded(media.logo); }; image.decode().then(show, show); }} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
     </Tag>
   );
+}
+
+// Many logos carry empty space at the sides, which pushes them off the edge the
+// text sits on. Returns how much, as shares of the width.
+function emptySides(image) {
+  try {
+    const [w, h] = [160, 48];
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, w, h);
+    const { data } = context.getImageData(0, 0, w, h);
+    const inked = Array.from({ length: w }, (_, x) => x).filter((x) => { for (let y = 0; y < h; y += 1) if (data[(y * w + x) * 4 + 3] > 70) return true; return false; });
+    return inked.length ? { "--left": inked[0] / w, "--right": 1 - (inked.at(-1) + 1) / w } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // Letterboxd only catalogues films, so series have no button.
@@ -200,8 +238,8 @@ export const PosterCard = memo(function PosterCard({ media, progress, saved, onS
   const kind = media.mediaType === "tv" ? "Series" : "Film";
   const ref = useReveal();
   return (
-    <article ref={ref} className="af-card" onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
-      <div className="af-card__frame" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }}>
+    <article ref={ref} className="af-card" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }} onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
+      <div className="af-card__frame">
         <button type="button" className="af-card__open" onClick={() => onSelect(media)} aria-label={`Play ${media.title}`}>
           <Poster media={media} eager={eager} />
           <span className="af-card__play" aria-hidden="true"><Play size={18} fill="currentColor" strokeWidth={0} /></span>
@@ -256,7 +294,7 @@ export function Wordmark() {
 export function Header({ views, view, onView, onSearch, onHome, scrolled }) {
   return (
     <>
-    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true"><i /><i /><i /></div>
+    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true"><i /><i /><i /><i /></div>
     <header className="af-header">
       <div className="af-header__inner">
         <button type="button" onClick={onHome} className="af-home" aria-label="AFilm home"><Wordmark /></button>

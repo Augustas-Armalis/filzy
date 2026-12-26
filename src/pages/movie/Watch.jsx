@@ -113,7 +113,7 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
 
   return (
     <article className="af-watch">
-      <motion.div className="af-light" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 0.7 }} transition={{ duration: 1.2, ease: EASE }}><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></motion.div>
+      <motion.div className="af-light" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1.2, ease: EASE }}><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></motion.div>
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>

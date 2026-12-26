@@ -7,7 +7,7 @@ import {
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
 import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
 import { heavyBlur as safari } from "@/pages/movie/motion";
-import { Artwork, icon, TitleArt } from "@/pages/movie/parts";
+import { Artwork, icon, useWhole } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
 
 /*
@@ -388,6 +388,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   };
 
   const waiting = phase === "poster";
+  const wide = backdropUrl(details.background);
+  const wideReady = useWhole(wide);
   const resting = waiting || phase === "held" || phase === "paused" || phase === "ended";
   const visible = chrome || phase !== "playing" || scrub != null;
   const shownTime = scrub ?? clock.time;
@@ -418,7 +420,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
         {(guarded || waiting) && <div className="af-stage__guard" onPointerUp={pressSurface} />}
         {(guarded || waiting || phase === "stalled") && phase !== "playing" && (
-          <div className={cn("af-stage__cover", waiting && "is-poster")} style={{ backgroundImage: [backdropUrl(details.background), posterUrl(details.image || media.image, "small")].filter(Boolean).map((url) => `url("${url}")`).join(", ") || undefined }}>
+          <div className={cn("af-stage__cover", waiting && "is-poster")} style={{ backgroundImage: [wideReady && wide, posterUrl(details.image || media.image, "small")].filter(Boolean).map((url) => `url("${url}")`).join(", ") || undefined }}>
             <Artwork src={details.background || details.image} type={media.mediaType} eager />
             {(phase === "loading" || phase === "queued") && <div className="af-stage__rest" role="status"><LoaderCircle size={40} strokeWidth={1.5} className="af-spin" aria-label="Loading" />{phase === "queued" ? <span>One moment, that was a lot of skipping</span> : slow && <span>{started ? "Buffering" : "The server is slow today. Still trying."}</span>}</div>}
             {waiting && (
@@ -429,9 +431,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
             )}
             {resting && !waiting && countdown == null && (
               <div className="af-stage__rest">
-                <TitleArt media={{ ...media, ...details }} as="p" />
-                {heading && <span className="af-stage__episode">{heading}</span>}
-                <button type="button" className="af-stage__resume" onClick={act(() => (phase === "ended" ? open(0) : open(live.current.time)))} aria-label={phase === "ended" ? "Play again" : "Resume"}>{phase === "ended" ? <RotateCcw size={26} strokeWidth={1.75} aria-hidden="true" /> : <Play size={26} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
+                <button type="button" className="af-stage__play" onClick={act(() => (phase === "ended" ? open(0) : open(live.current.time)))} aria-label={phase === "ended" ? "Play again" : "Resume"}>{phase === "ended" ? <RotateCcw size={34} strokeWidth={1.75} aria-hidden="true" /> : <Play size={34} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
               </div>
             )}
             {countdown != null && next && (
