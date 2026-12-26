@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mediaAnalyticsContext, useMovieAnalytics } from "@/lib/movieAnalytics";
+import { countVisit } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieLocation, saveMovieHistory } from "@/lib/movie";
 import { jumpTo, startSmoothScroll } from "@/lib/smoothScroll";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
@@ -61,7 +61,7 @@ export default function Movie() {
   const pressed = useRef(null);
   const pressedTop = useRef(0);
   const { view, media: active, play } = route;
-  const { track } = useMovieAnalytics(active);
+  useEffect(() => { countVisit(); }, []);
 
   useEffect(() => {
     let current = true;
@@ -100,7 +100,7 @@ export default function Movie() {
     }).catch(() => {});
   }, [active]);
 
-  const openSearch = useCallback(() => { track("search_open"); setSearchOpen(true); }, [track]);
+  const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   // A press on "Play", "Resume" or an episode starts the film. Everything else
@@ -131,14 +131,13 @@ export default function Movie() {
   const resume = useCallback((media) => select(media, true), [select]);
 
   const showView = useCallback((nextView) => {
-    if (active) track("media_close", mediaAnalyticsContext(active) || {});
     const url = new URL(buildMovieShareUrl(null, window.location.href));
     if (nextView !== "all") url.searchParams.set("view", nextView);
     if (url.href !== window.location.href) window.history.pushState({}, "", url);
     setRoute({ view: nextView, media: null });
     return nextView;
-  }, [active, track]);
-  const changeView = useCallback((nextView) => { showView(nextView); track("catalog_filter", { view: nextView }); jump(0); }, [jump, showView, track]);
+  }, []);
+  const changeView = useCallback((nextView) => { showView(nextView); jump(0); }, [jump, showView]);
   // "Continue watching" may have appeared above in the meantime, so the picture
   // that was pressed goes back to the same height on the screen.
   const goBack = useCallback(() => {
@@ -229,15 +228,15 @@ export default function Movie() {
             <div className="af-content">
               {view === "all" && <ContinueRail items={continuing} onSelect={resume} onRemove={removeHistory} />}
               {view !== "tv" && <ReleaseTimeline items={home.fresh} loading={homeStatus === "loading"} cardProps={cardProps} />}
-              <Browse key={view} view={view} seed={library.filter((item) => view === "all" || item.mediaType === view).slice(0, 36)} active={!active} cardProps={cardProps} onTrack={track} />
+              <Browse key={view} view={view} seed={library.filter((item) => view === "all" || item.mediaType === view).slice(0, 36)} active={!active} cardProps={cardProps} />
             </div>
           </>
         )}
         <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p><p>Made by {AFILM_AUTHOR}</p></footer>
       </div>
-      {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
+      {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} />}
       {!active && <Dock views={views} view={view} onView={changeView} onSearch={openSearch} />}
-      <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} onTrack={track} />
+      <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} />
     </div>
   );
 }

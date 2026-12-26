@@ -175,7 +175,7 @@ function Skeletons({ count }) {
 
 const YEARS = Array.from({ length: new Date().getFullYear() - 1979 }, (_, index) => new Date().getFullYear() - index).filter((year) => year >= 1997);
 
-export function Browse({ view, seed, active, cardProps, onTrack }) {
+export function Browse({ view, seed, active, cardProps }) {
   const [filters, setFilters] = useState({ sort: "popular", genre: "", year: "", fresh: false });
   const [feed, setFeed] = useState({ items: seed, page: 0, hasMore: true, status: seed.length ? "ready" : "loading" });
   const sentinel = useRef(null);
@@ -220,15 +220,13 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
     if (!node || !active || feed.status !== "ready" || !feed.hasMore) return undefined;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
-      onTrack("catalog_load_more", { page: feed.page + 1, loaded: feed.items.length });
       load(feed.page + 1);
     }, { rootMargin: "900px 0px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [active, feed, load, onTrack, shown.length]);
+  }, [active, feed, load, shown.length]);
 
   const change = (patch) => {
-    onTrack("catalog_filter", { view, ...filters, ...patch });
     setFilters((current) => ({ ...current, ...patch }));
   };
   const filtered = sort !== "popular" || genre || year || fresh;

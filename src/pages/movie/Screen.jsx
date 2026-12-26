@@ -10,6 +10,7 @@ import { CUTS, SHAPES } from "@/pages/movie/theatre/shapes";
 import { ShapeMenu } from "@/pages/movie/ShapeMenu";
 import { heavyBlur as safari } from "@/pages/movie/motion";
 import { Artwork, icon, useWhole } from "@/pages/movie/parts";
+import { countPlay } from "@/lib/movieAnalytics";
 import { filmShape } from "@/lib/movieStills";
 import { cn } from "@/lib/cn";
 
@@ -74,7 +75,7 @@ const loads = [];
 let offered4k = false;
 const fullscreenNode = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
-export function Screen({ media, details, autoStart, resumeAt, next, covered, cinema, premiere, onCinema, onPremiere, onNext, onProgress, onTrack }) {
+export function Screen({ media, details, autoStart, resumeAt, next, covered, cinema, premiere, onCinema, onPremiere, onNext, onProgress }) {
   const [source, setSource] = useState(() => ({ startAt: resumeAt, captions: false, quiet: false, sequence: 0 }));
   const [phase, setPhase] = useState(autoStart ? "loading" : "poster");
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
@@ -109,7 +110,6 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const seekTimer = useRef(0);
   const pendingSeek = useRef(null);
   const lastSave = useRef(0);
-  const lastReport = useRef(0);
   const announced = useRef(null);
   const firstSound = useRef(-1);
   const heard = useRef(-1);
@@ -166,7 +166,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     queue.current.timer = window.setTimeout(launch, wait);
   }, []);
 
-  const pause = useCallback(() => { window.clearTimeout(queue.current.timer); setPhase("held"); setNotice(""); onTrack("player_pause", { currentTime: live.current.time, duration: live.current.duration, playing: false }); }, [onTrack]);
+  const pause = useCallback(() => { window.clearTimeout(queue.current.timer); setPhase("held"); setNotice(""); }, []);
   const toggle = useCallback(() => {
     if (["playing", "loading", "queued"].includes(live.current.phase)) pause();
     else open(live.current.time);
@@ -351,10 +351,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         setPhase(playing ? "playing" : "paused");
       }
       const now = Date.now();
-      if (event !== "timeupdate" || now - lastReport.current > 15_000) {
-        lastReport.current = now;
-        onTrack(`player_${event || "status"}`, { currentTime: time, duration, playing, muted: !soundOn, volume: Number(data.data.volume) || 0 });
-      }
+      if (event === "timeupdate" && playing && time) countPlay({ ...media, title: details.title || media.title });
       if (duration && time && (event !== "timeupdate" || now - lastSave.current > 4000)) {
         lastSave.current = now;
         onProgress({ watched: event === "ended" ? duration : time, duration });
@@ -362,7 +359,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [next, onProgress, onTrack, source.sequence, wake]);
+  }, [details.title, media, next, onProgress, source.sequence, wake]);
 
   useEffect(() => {
     setSlow(false);

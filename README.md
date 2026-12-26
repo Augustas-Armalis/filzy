@@ -78,18 +78,13 @@ the film by its own clock, and late arrivals join at the elapsed second.
 
 ## AFilm analytics
 
-Analytics start automatically on `/movie`. AFilm records session timing and presence, page/referrer, browser and device details,
-search selections, playback events, and the current movie or episode. The
-signaling Worker adds the connecting IP address and Cloudflare's approximate
-country/region/city metadata; the browser is never trusted to supply those
-fields. Raw sessions and events are deleted after 30 days.
+AFilm counts two things on `/movie`: visits and films played. The page sends no
+ID, and the signaling Worker adds one to that day's total without writing down
+an address, a place or a device. Google Analytics covers the rest of the site.
 
-The private dashboard is at `/movie/admin`. Its read endpoint requires the
-`AFILM_ADMIN_TOKEN` Worker secret, and the dashboard keeps the entered token in
-`sessionStorage` only. Never place this token in Vite environment variables or
-commit it to the repository.
-
-Before deploying the analytics Worker migration, set a strong random secret:
+The totals are at `/movie/admin`. Reading them requires the `AFILM_ADMIN_TOKEN`
+Worker secret, which the page keeps in `sessionStorage` only. Never place this
+token in Vite environment variables or commit it to the repository.
 
 ```bash
 cd workers/signaling

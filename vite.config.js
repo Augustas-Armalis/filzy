@@ -396,10 +396,10 @@ function seoStaticPages() {
         {
           path: "/movie/admin",
           type: "website",
-          title: "AFilm Analytics",
+          title: "AFilm numbers",
           author: AFILM_AUTHOR,
-          heading: "AFilm Analytics",
-          description: "Private AFilm audience and playback analytics.",
+          heading: "AFilm numbers",
+          description: "How many films were played on AFilm.",
           intro: "Private analytics access.",
           relatedPaths: [],
         },

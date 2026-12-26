@@ -61,7 +61,7 @@ function Episodes({ media, episodes, onEpisode }) {
   );
 }
 
-export function Watch({ media, autoStart, related, covered, cardProps, onSelect, onClose, onHistory, onTrack }) {
+export function Watch({ media, autoStart, related, covered, cardProps, onSelect, onClose, onHistory }) {
   const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailers: [] }));
   const [copied, setCopied] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -103,7 +103,6 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
 
   const share = async () => {
     const url = buildMovieShareUrl(media, window.location.href, { ownPage: /\/tt\d+/.test(window.location.pathname) });
-    onTrack("media_share", {});
     try {
       if (navigator.share && window.matchMedia("(pointer: coarse)").matches) { await navigator.share({ title: details.title, url }); return; }
       await navigator.clipboard.writeText(url);
@@ -122,7 +121,7 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
-      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered || viewing} cinema={cinema} premiere={premiere} onCinema={setCinema} onPremiere={setPremiere} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
+      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered || viewing} cinema={cinema} premiere={premiere} onCinema={setCinema} onPremiere={setPremiere} onNext={playNext} onProgress={saveProgress} />
       <section className="af-about">
         <motion.div className="af-about__main" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"}>
           <motion.div variants={lift}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>

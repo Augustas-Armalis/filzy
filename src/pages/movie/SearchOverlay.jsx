@@ -15,11 +15,11 @@ const SCOPES = [
 ];
 const cache = new Map();
 
-export function SearchOverlay({ open, library, onClose, onSelect, onPreview, onTrack }) {
-  return <AnimatePresence>{open && <SearchPanel library={library} onClose={onClose} onSelect={onSelect} onPreview={onPreview} onTrack={onTrack} />}</AnimatePresence>;
+export function SearchOverlay({ open, library, onClose, onSelect, onPreview }) {
+  return <AnimatePresence>{open && <SearchPanel library={library} onClose={onClose} onSelect={onSelect} onPreview={onPreview} />}</AnimatePresence>;
 }
 
-function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
+function SearchPanel({ library, onClose, onSelect, onPreview }) {
   const panelRef = useRef(null);
   const inputRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -74,7 +74,6 @@ function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
   const choose = (media) => {
     if (!media) return;
     if (term) setRecent(saveRecentSearch(term));
-    onTrack("search_result_open", { query: term.slice(0, 180), resultId: String(media.id), resultType: media.mediaType, resultTitle: String(media.title || "").slice(0, 180) });
     onSelect(media);
     onClose();
   };
