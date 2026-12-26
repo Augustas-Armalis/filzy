@@ -244,6 +244,13 @@ html.af-immersive { overflow: hidden; }
 @container (max-aspect-ratio: 180/100) {
   .is-cropped > iframe { top: -84px; height: calc(100% + 168px); }
 }
+/* Screen shapes. The frame always fits its whole picture inside itself, so a
+   bigger frame trims the edges and a clip makes the wide band. The same rule for
+   the 3D rooms is in theatre/shapes.js. */
+.af-stage[data-shape="wide"] { width: min(100%, calc((100svh - 176px) * 2.39)); aspect-ratio: 2.39; }
+.af-stage:is([data-shape="fill"], [data-shape="wide"]) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
+.af-stage[data-shape="fill"] > iframe { --across: max(100cqw, 239cqh); }
+.af-stage[data-shape="wide"] > iframe { --across: min(100cqw, 239cqh); clip-path: inset(calc((var(--tall) - var(--across) / 2.39) / 2) 0); }
 .has-captions .af-chrome { background: linear-gradient(transparent, #000 45%); }
 .af-overlay { position: absolute; z-index: 1; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; outline: 0; background: none; color: inherit; pointer-events: none; }
 .af-overlay::backdrop { background: none; }
@@ -491,6 +498,9 @@ html.af-immersive { overflow: hidden; }
   .af-chrome { padding: 50px 8px 4px; }
   .af-chrome__seek { margin: 0 8px; }
   .af-chrome__time { margin: 0 auto 0 4px; font-size: 13px; white-space: nowrap; }
+  .af-chrome__theatre { display: none !important; }
+  /* The row is full on a phone, so the time sits above the line there. */
+  .af-stage:not(.is-immersive, .is-cinema, :fullscreen) .af-chrome__time { position: absolute; bottom: 70px; left: 16px; margin: 0; }
   .af-chrome__time i { margin-left: 6px; }
   .af-chrome__sound:not(.is-off), .af-chrome__sound kbd { display: none !important; }
   .af-chrome__row { gap: 0; justify-content: space-between; }
@@ -503,7 +513,7 @@ html.af-immersive { overflow: hidden; }
   .af-about .af-title img { max-width: 230px; object-position: left bottom; }
   .af-about__text { font-size: 15px; }
   .af-about__actions { width: 100%; }
-  .af-about__actions .af-button { flex: 1; padding: 0 10px !important; }
+  .af-about__actions .af-button { flex: 1 1 calc(50% - 5px); padding: 0 10px !important; }
   .af-footer { flex-direction: column; align-items: flex-start; gap: 8px; padding: 28px var(--gutter); }
 }
 

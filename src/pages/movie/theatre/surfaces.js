@@ -1,0 +1,485 @@
+import { AddEquation, CustomBlending, DataTexture, DoubleSide, FrontSide, NoBlending, OneFactor, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from "three";
+import { material } from "@/pages/movie/theatre/textures";
+
+/*
+  One shader lights every surface.
+
+  The screen is a real area light, cut into six patches that carry the colours
+  of the picture, so the left wall glows with the left side of the film. The same
+  picture is mirrored in everything with a shine: leather, lacquer, the polished
+  floor. A mirrored ray either hits the screen or it does not, so that costs one
+  texture read instead of a second drawing of the hall.
+
+  The house lights are a grid of narrow downlights, a few soft lamps and lights
+  that wash up the walls. Doing it by hand instead of with stock lights keeps
+  phones cool, and lets everything dim to real black like a real dimmer.
+*/
+export const LAMPS = 6;
+const maps = new Map();
+const mapOf = (kind) => { if (!maps.has(kind)) maps.set(kind, material(kind)); return maps.get(kind); };
+const blank = () => { const texture = new DataTexture(new Uint8Array([90, 82, 74, 255]), 1, 1, RGBAFormat); texture.needsUpdate = true; return texture; };
+
+export function createShared() {
+  return {
+    uZone: { value: Array.from({ length: 6 }, () => new Vector3(1, 1, 1)) },
+    uZoneAt: { value: Array.from({ length: 6 }, () => new Vector3()) },
+    uZoneArea: { value: 1 },
+    // What is on the screen, twice, so one picture can melt into the next.
+    uPicture: { value: blank() },
+    uPictureNext: { value: blank() },
+    uPictureMix: { value: 0 },
+    uPictureGain: { value: new Vector2(1, 1) },
+    // Width, height, middle of the part of the screen in use.
+    uScreen: { value: new Vector3(1, 1, 1) },
+    uGlow: { value: 0 },
+    uLamp: { value: Array.from({ length: LAMPS }, () => new Vector4()) },
+    uLampColor: { value: new Vector3(1, 0.72, 0.45) },
+    // Downlights: distance between them across and along, height, strength.
+    uDown: { value: new Vector4(5, 5, 10, 0) },
+    // How far they reach to the sides, first and last row of them, where the first one hangs.
+    uDownEdge: { value: new Vector4(10, 0, 30, 0) },
+    uHouse: { value: 1 },
+    uAmbient: { value: 0.02 },
+    uPresence: { value: 1 },
+    uTime: { value: 0 },
+    uCurtain: { value: 1 },
+    uCurtainFrom: { value: new Vector4(1, 1, 1, 0) },
+    // x: the chosen row, y: the chosen seat, z: how far rows in front are lowered, w: how many people show.
+    uMine: { value: new Vector4(-1, -1, 0, 0) },
+    // Seats lit up under the pointer: row, seat, strength.
+    uHot: { value: [new Vector3(-9, -9, 0), new Vector3(-9, -9, 0), new Vector3(-9, -9, 0)] },
+  };
+}
+
+const FINISH = /* glsl */ `
+  uniform float uPresence;
+  uniform float uTime;
+  float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  // Film-like contrast: black stays black, bright parts roll off. Dark rooms show
+  // every step between two shades, so a little noise hides them.
+  vec3 finish(vec3 light) {
+    vec3 x = max(light * uPresence * 0.82 - 0.0004, 0.0);
+    vec3 color = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    color = pow(color, vec3(1.0 / 2.2));
+    float noise = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 71.7) - 1.0;
+    float lit = smoothstep(0.0, 0.03, max(color.r, max(color.g, color.b)));
+    return max(color + noise * 1.7 / 255.0 * lit, 0.0);
+  }
+`;
+
+const PICTURE = /* glsl */ `
+  uniform sampler2D uPicture;
+  uniform sampler2D uPictureNext;
+  uniform float uPictureMix;
+  uniform vec2 uPictureGain;
+  uniform vec3 uScreen;
+  vec3 picture(vec2 uv, float blur) {
+    vec3 a = textureLod(uPicture, uv, blur).rgb;
+    vec3 b = textureLod(uPictureNext, uv, blur).rgb;
+    return mix(a * a * uPictureGain.x, b * b * uPictureGain.y, uPictureMix);
+  }
+  // What a mirrored ray sees: the screen, softer the rougher the surface.
+  vec3 mirrored(vec3 at, vec3 ray, float rough) {
+    if (ray.z > -0.015) return vec3(0.0);
+    float far = at.z / -ray.z;
+    vec2 hit = at.xy + ray.xy * far;
+    vec2 uv = vec2(hit.x / uScreen.x, (hit.y - uScreen.z) / uScreen.y) + 0.5;
+    float blur = 0.003 + rough * far / uScreen.y;
+    vec2 inside = smoothstep(vec2(-blur), vec2(blur), uv) * smoothstep(vec2(-blur), vec2(blur), 1.0 - uv);
+    return picture(clamp(uv, 0.01, 0.99), log2(1.0 + blur * 210.0)) * inside.x * inside.y / (1.0 + blur * blur * 2.0);
+  }
+`;
+
+const VERTEX = /* glsl */ `
+  attribute float shade;
+  #ifdef SEATED
+    attribute vec3 place;
+    uniform vec4 uMine;
+    uniform vec3 uHot[3];
+    varying float vHot;
+    varying float vOdd;
+  #endif
+  #ifdef CURTAIN
+    uniform float uCurtain;
+    uniform vec4 uCurtainFrom;
+  #endif
+  varying vec3 vAt;
+  varying vec3 vFace;
+  varying vec3 vLocal;
+  varying vec3 vLocalFace;
+  varying vec2 vTurn;
+  varying float vShade;
+  void main() {
+    vec3 at = position;
+    vec3 face = normal;
+    vShade = shade;
+    vTurn = vec2(1.0, 0.0);
+    #ifdef CURTAIN
+      // position.x runs 0 (outer edge) to 1 (middle), z is the side.
+      float side = position.z;
+      float half_ = uCurtainFrom.x;
+      float gathered = 0.17;
+      float span = half_ * mix(1.02, gathered, uCurtain);
+      float folds = 22.0 * 6.2832;
+      float phase = position.x * folds + position.y * 0.12;
+      float deep = mix(0.11, 0.3, uCurtain) * (0.75 + 0.25 * sin(position.x * 17.0));
+      at = vec3(side * (half_ - position.x * span), position.y, uCurtainFrom.y + deep * sin(phase));
+      face = normalize(vec3(side * deep * folds * cos(phase) / span, 0.0, 1.0));
+      vShade = shade * (0.22 + 0.78 * smoothstep(-1.0, 0.9, sin(phase)));
+    #endif
+    vLocal = at;
+    vLocalFace = face;
+    #ifdef USE_INSTANCING
+      #ifdef SEATED
+        float mine = step(abs(place.x - uMine.x) + abs(place.y - uMine.y), 0.5);
+        float ahead = max(step(place.x + 0.5, uMine.x) * min(uMine.z, 1.0), uMine.z - 1.0); // 1 clears the rows in front, 2 every row
+        vHot = 0.0;
+        for (int i = 0; i < 3; i++) vHot = max(vHot, uHot[i].z * step(abs(place.x - uHot[i].x) + abs(place.y - uHot[i].y), 0.5));
+        vOdd = place.z;
+        #ifdef PERSON
+          float beside = step(abs(place.x - uMine.x), 0.5) * step(abs(place.y - uMine.y), 1.5);
+          float here = clamp((uMine.w - place.z) * 6.0, 0.0, 1.0) * (1.0 - max(mine, beside));
+          at.y = mix(-0.9, at.y * (0.96 + 0.08 * fract(place.z * 37.0)), here * (1.0 - ahead));
+          at.xz *= here;
+        #else
+          at.y *= 1.0 - ahead;
+          vShade *= 0.9 + 0.2 * fract(place.z * 7.0);
+        #endif
+      #endif
+      vec4 world = modelMatrix * instanceMatrix * vec4(at, 1.0);
+      vFace = mat3(modelMatrix) * mat3(instanceMatrix) * face;
+      vTurn = normalize(vec2(instanceMatrix[0].x, instanceMatrix[0].z));
+    #else
+      vec4 world = modelMatrix * vec4(at, 1.0);
+      vFace = mat3(modelMatrix) * face;
+    #endif
+    vAt = world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+const FRAGMENT = /* glsl */ `
+  ${FINISH}
+  ${PICTURE}
+  uniform vec3 uZone[6];
+  uniform vec3 uZoneAt[6];
+  uniform float uZoneArea;
+  uniform float uGlow;
+  uniform vec4 uLamp[${LAMPS}];
+  uniform vec3 uLampColor;
+  uniform vec4 uDown;
+  uniform vec4 uDownEdge;
+  uniform float uHouse;
+  uniform float uAmbient;
+  uniform vec3 uTone;
+  uniform vec3 uMark;
+  uniform float uGloss;
+  uniform float uRough;
+  uniform float uSheen;
+  uniform float uSpill;
+  uniform float uBump;
+  uniform float uSpan;
+  #ifdef MAPPED
+    uniform sampler2D uMap;
+  #endif
+  #ifdef FLOOR
+    uniform sampler2D uFloor;
+    uniform vec2 uFloorSize;
+  #endif
+  #ifdef WASHED
+    uniform vec4 uWash;
+    uniform vec4 uRake;
+  #endif
+  #ifdef SEATED
+    varying float vHot;
+    varying float vOdd;
+  #endif
+  varying vec3 vAt;
+  varying vec3 vFace;
+  varying vec3 vLocal;
+  varying vec3 vLocalFace;
+  varying vec2 vTurn;
+  varying float vShade;
+
+  float disc(vec2 p, float r) { float d = length(p); float w = fwidth(d) + 0.0001; return 1.0 - smoothstep(r - w, r + w, d); }
+
+  void main() {
+    vec3 n = normalize(vFace);
+    vec3 eye = normalize(cameraPosition - vAt);
+    #ifdef BOTH_SIDES
+      if (dot(n, eye) < 0.0) n = -n;
+    #endif
+    vec3 flat_ = n;
+    vec3 tone = uTone;
+    float gloss = uGloss;
+    float open = 1.0;
+    #ifdef PERSON
+      // Dark, brown and fair hair, plain clothes.
+      tone *= mix(vec3(0.45, 0.42, 0.45), vec3(1.25, 1.05, 0.85), pow(fract(vOdd * 53.0), 3.0));
+    #endif
+
+    // Texture runs along the two axes a face lies in. Seats use their own axes.
+    #ifdef USE_INSTANCING
+      vec3 where = vLocal; vec3 side = abs(normalize(vLocalFace));
+    #else
+      vec3 where = vAt; vec3 side = abs(flat_);
+    #endif
+    #ifdef SEATED
+      where += vOdd * 9.0;
+    #endif
+    vec2 across; vec3 along; vec3 up;
+    if (side.y > 0.62) { across = where.xz; along = vec3(1.0, 0.0, 0.0); up = vec3(0.0, 0.0, 1.0); }
+    else if (side.x > 0.62) { across = where.zy; along = vec3(0.0, 0.0, 1.0); up = vec3(0.0, 1.0, 0.0); }
+    else { across = where.xy; along = vec3(1.0, 0.0, 0.0); up = vec3(0.0, 1.0, 0.0); }
+    #ifdef MAPPED
+      vec4 grain = texture2D(uMap, across / uSpan);
+      vec2 slope = (grain.xy - 0.5) * 2.0 * uBump;
+      #ifdef USE_INSTANCING
+        along = vec3(along.x * vTurn.x - along.z * vTurn.y, along.y, along.x * vTurn.y + along.z * vTurn.x);
+        up = vec3(up.x * vTurn.x - up.z * vTurn.y, up.y, up.x * vTurn.y + up.z * vTurn.x);
+      #endif
+      n = normalize(n + along * slope.x + up * slope.y);
+      open = 0.45 + 0.75 * grain.z;
+      tone *= open;
+      gloss *= 0.55 + 0.6 * grain.a;
+    #endif
+
+    #if PATTERN == 1
+      // Scattered dots, woven into the carpet.
+      vec2 cell = vAt.xz * 1.9;
+      vec2 id = floor(cell);
+      vec2 off = vec2(hash(id), hash(id + 9.0)) * 0.5 - 0.25;
+      float dots = disc(fract(cell) - 0.5 - off, 0.055 + 0.07 * hash(id + 3.0));
+      vec2 fine = vAt.xz * 4.7 + 0.37;
+      dots = max(dots, 0.5 * disc(fract(fine) - 0.5, 0.075) * step(0.45, hash(floor(fine))));
+      tone = mix(tone, uMark * open, dots);
+    #elif PATTERN == 2
+      // Overlapping fans, the way old picture houses had them.
+      vec2 cell = vec2(vAt.x * 1.35, (vAt.z + vAt.y * 2.0) * 2.7);
+      float line = 0.0;
+      for (int i = 0; i < 2; i++) {
+        vec2 c = cell + float(i) * vec2(0.5, 1.0);
+        vec2 q = vec2(fract(c.x) - 0.5, mod(c.y, 2.0) * 0.5 - 0.02);
+        float r = length(q * vec2(1.0, 0.9));
+        float w = fwidth(r) + 0.004;
+        float ring = abs(fract(r * 6.0) - 0.5) / 6.0;
+        line = max(line, (1.0 - smoothstep(0.012, 0.012 + w, ring)) * step(r, 0.5) * step(0.0, q.y));
+      }
+      tone = mix(tone, uMark * open, line * 0.75);
+    #elif PATTERN == 3
+      // Small holes in acoustic panels.
+      vec2 hole = fract(across * 14.0) - 0.5;
+      float fade = 1.0 - smoothstep(0.25, 0.8, fwidth(across.x * 14.0) + fwidth(across.y * 14.0));
+      float pit = disc(hole, 0.2) * fade;
+      tone *= 1.0 - 0.85 * pit;
+      gloss *= 1.0 - pit;
+    #endif
+
+    float occlusion = vShade;
+    #ifdef FLOOR
+      occlusion *= mix(1.0, texture2D(uFloor, vec2(vAt.x / uFloorSize.x + 0.5, vAt.z / uFloorSize.y)).r, step(0.5, flat_.y));
+    #endif
+
+    vec3 light = vec3(0.0);
+    vec3 shine = vec3(0.0);
+    vec3 all = vec3(0.0);
+    float facing = max(dot(n, eye), 0.0);
+    float fresnel = gloss + (1.0 - gloss) * pow(1.0 - facing, 5.0) * smoothstep(0.0, 0.03, gloss);
+    if (uGlow > 0.001) {
+      for (int i = 0; i < 6; i++) {
+        vec3 to = uZoneAt[i] - vAt;
+        float far = dot(to, to);
+        vec3 l = to * inversesqrt(far);
+        float leaves = max(-l.z, 0.0);
+        float lands = max((dot(n, l) + 0.08) / 1.08, 0.0);
+        light += uZone[i] * lands * uZoneArea * leaves / (3.1416 * far + uZoneArea);
+        all += uZone[i];
+      }
+      #ifdef SEATED
+        // Light creeping around an edge, which is what draws a seat or a person
+        // in front of you against the screen.
+        float edge = pow(1.0 - max(dot(flat_, eye), 0.0), 4.0) * max(eye.z, 0.0);
+        light += all * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
+      #endif
+      light = (light * uSpill + all * 0.0011) * uGlow;
+      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough) * fresnel * min(uGlow, 1.6) * 0.62;
+    }
+
+    vec3 house = vec3(0.0);
+    if (uHouse > 0.001) {
+      vec3 ray = reflect(-eye, n);
+      float sharp = mix(240.0, 14.0, sqrt(uRough));
+      for (int i = 0; i < ${LAMPS}; i++) {
+        if (uLamp[i].w <= 0.0) continue;
+        vec3 to = uLamp[i].xyz - vAt;
+        float far = dot(to, to) + 0.05;
+        house += uLamp[i].w * max((dot(n, to * inversesqrt(far)) + 0.25) / 1.25, 0.0) / far;
+      }
+      if (uDown.w > 0.0) {
+        vec2 cell = vec2(vAt.x, vAt.z - uDownEdge.w) / uDown.xy;
+        vec2 base = floor(cell);
+        for (int i = 0; i < 4; i++) {
+          vec2 spot = (base + vec2(mod(float(i), 2.0), floor(float(i) * 0.5))) * uDown.xy + vec2(0.0, uDownEdge.w);
+          if (abs(spot.x) > uDownEdge.x || spot.y < uDownEdge.y || spot.y > uDownEdge.z) continue;
+          vec3 to = vec3(spot.x, uDown.z, spot.y) - vAt;
+          float far = dot(to, to);
+          vec3 l = to * inversesqrt(far);
+          float cone = smoothstep(0.86, 0.985, l.y);
+          house += uDown.w * cone * max(dot(n, l), 0.0) / far;
+          shine += uLampColor * uHouse * uDown.w * cone / far * fresnel * pow(max(dot(ray, l), 0.0), sharp) * sharp * 0.16;
+        }
+      }
+      house = house + uAmbient * (0.7 + 0.5 * n.y);
+      #ifdef WASHED
+        // Narrow beams that climb the wall from small fittings above the seats.
+        float run = floor((vAt.z - uWash.y) / uWash.x + 0.5) * uWash.x + uWash.y;
+        float foot = clamp((run - uRake.x) / uRake.y, 0.0, uRake.w) * uRake.z + uWash.z;
+        float high = vAt.y - foot;
+        float wide = 0.16 + max(high, 0.0) * 0.105;
+        float beside = (vAt.z - run) / wide;
+        float beam = exp(-beside * beside) * smoothstep(-0.06, 0.25, high) * exp(-max(high, 0.0) * 0.17) / (0.35 + wide * 1.6);
+        float below = (vAt.z - run) / (0.16 + max(-high, 0.0) * 0.3);
+        beam += 0.55 * exp(-below * below) * smoothstep(0.06, -0.2, high) * exp(high * 0.7);
+        house += uWash.w * beam * step(0.5, side.x);
+      #endif
+      house *= uLampColor * uHouse;
+    }
+    float rim = pow(1.0 - facing, 3.0);
+    vec3 lit = light + house;
+    vec3 color = tone * lit * (1.0 + rim * uSheen * 3.0) * occlusion + shine * mix(1.0, occlusion, 0.75);
+    #ifdef SEATED
+      color += vec3(1.0, 0.93, 0.84) * vHot * (0.012 + 0.34 * pow(1.0 - max(dot(flat_, eye), 0.0), 2.2) + 0.1 * max(flat_.y, 0.0)) * (0.35 + 0.65 * vShade);
+    #endif
+    gl_FragColor = vec4(finish(color), 1.0);
+  }
+`;
+
+const pick = (shared, names) => Object.fromEntries(names.map((name) => [name, shared[name]]));
+
+/*
+  tone     the colour itself
+  map      which made-up material from textures.js, span is the size of a tile in metres
+  gloss    how much it mirrors head on, rough how blurred that is
+  sheen    velvet and cloth light up along their edges
+  spill    how much of the screen's light gets there
+*/
+export function surface(shared, { tone, map, span = 1, bump = 0.5, gloss = 0, rough = 0.3, sheen = 0, spill = 1, pattern = 0, mark = [1, 1, 1], seated = false, person = false, curtain = false, bothSides = false, floor, wash, rake }) {
+  const defines = { PATTERN: pattern };
+  if (map) defines.MAPPED = "";
+  if (seated || person) defines.SEATED = "";
+  if (person) defines.PERSON = "";
+  if (curtain) defines.CURTAIN = "";
+  if (floor) defines.FLOOR = "";
+  if (wash) defines.WASHED = "";
+  if (bothSides || curtain) defines.BOTH_SIDES = "";
+  const uniforms = {
+    ...shared, uTone: { value: new Vector3(...tone) }, uMark: { value: new Vector3(...mark) }, uGloss: { value: gloss }, uRough: { value: rough },
+    uSheen: { value: sheen }, uSpill: { value: spill }, uBump: { value: bump }, uSpan: { value: span },
+  };
+  if (map) uniforms.uMap = { value: mapOf(map) };
+  if (floor) { uniforms.uFloor = { value: floor.texture }; uniforms.uFloorSize = { value: new Vector2(floor.width, floor.depth) }; }
+  if (wash) { uniforms.uWash = { value: new Vector4(...wash) }; uniforms.uRake = { value: new Vector4(...rake) }; }
+  return new ShaderMaterial({ defines, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: bothSides || curtain ? DoubleSide : FrontSide, uniforms });
+}
+
+// Lamps, light strips and step lights: they only shine, nothing lights them.
+export function emitter(shared, { color, level = 1, always = 0 }) {
+  return new ShaderMaterial({
+    vertexShader: "void main() { vec4 at = vec4(position, 1.0);\n#ifdef USE_INSTANCING\nat = instanceMatrix * at;\n#endif\ngl_Position = projectionMatrix * modelViewMatrix * at; }",
+    fragmentShader: `${FINISH} uniform vec3 uTone; uniform float uHouse; uniform float uAlways; void main() { gl_FragColor = vec4(finish(uTone * max(uHouse, uAlways)), 1.0); }`,
+    uniforms: { ...pick(shared, ["uHouse", "uPresence", "uTime"]), uTone: { value: new Vector3(...color).multiplyScalar(level) }, uAlways: { value: always } },
+  });
+}
+
+// Something printed: row letters on the floor, the exit signs.
+export function print(shared, { texture, level = 1, always = 0, cut = false }) {
+  return new ShaderMaterial({
+    transparent: cut,
+    depthWrite: !cut,
+    polygonOffset: cut, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `${FINISH} uniform sampler2D uPrint; uniform float uHouse; uniform float uLevel; uniform float uAlways; varying vec2 vUv;
+      void main() { vec4 ink = texture2D(uPrint, vUv); gl_FragColor = vec4(finish(ink.rgb * ink.rgb * uLevel * max(uHouse, uAlways)), ${cut ? "ink.a" : "1.0"}); }`,
+    uniforms: { ...pick(shared, ["uHouse", "uPresence", "uTime"]), uPrint: { value: texture }, uLevel: { value: level }, uAlways: { value: always } },
+  });
+}
+
+// Leaves the canvas see-through, so the film's frame below shows. Whatever
+// stands in front of it is drawn afterwards and covers the film for real.
+export const opening = () => new ShaderMaterial({
+  vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: "void main() { gl_FragColor = vec4(0.0); }",
+  blending: NoBlending,
+});
+
+// The picture drawn on the screen itself, for the small preview of a seat.
+export const pictured = (shared) => new ShaderMaterial({
+  vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: `${PICTURE} varying vec2 vUv; void main() { gl_FragColor = vec4(sqrt(min(mix(pow(textureLod(uPicture, vUv, 0.0).rgb, vec3(2.0)), pow(textureLod(uPictureNext, vUv, 0.0).rgb, vec3(2.0)), uPictureMix), 1.0)), 1.0); }`,
+  uniforms: pick(shared, ["uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
+});
+
+// Adds light without touching how see-through the canvas is.
+const additive = {
+  transparent: true, depthWrite: false, blending: CustomBlending, blendEquation: AddEquation,
+  blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+};
+
+export function halo(shared, { color, size, always = 0 }) {
+  return new ShaderMaterial({
+    ...additive,
+    vertexShader: "uniform float uSize; uniform float uPixels; void main() { vec4 at = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * at; gl_PointSize = min(uSize * uPixels * projectionMatrix[1][1] / -at.z, 900.0); }",
+    fragmentShader: `uniform vec3 uTone; uniform float uHouse; uniform float uAlways; uniform float uPresence;
+      void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float fall = pow(max(1.0 - r, 0.0), 3.0); gl_FragColor = vec4(uTone * fall * max(uHouse, uAlways) * uPresence, 0.0); }`,
+    uniforms: { ...pick(shared, ["uHouse", "uPresence"]), uTone: { value: new Vector3(...color) }, uSize: { value: size }, uPixels: shared.uPixels, uAlways: { value: always } },
+  });
+}
+
+// Hidden light running along a wall or ceiling, brightest at its source.
+export function wash(shared, { color, always = 0 }) {
+  return new ShaderMaterial({
+    ...additive,
+    side: DoubleSide,
+    vertexShader: "attribute float shade; varying float vShade; void main() { vShade = shade; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `${FINISH} uniform vec3 uTone; uniform float uHouse; uniform float uAlways; varying float vShade;
+      void main() { float fall = pow(clamp(vShade, 0.0, 1.0), 2.6); vec3 light = uTone * fall * max(uHouse, uAlways); gl_FragColor = vec4(uPresence > 0.001 ? max(light * uPresence + (hash(gl_FragCoord.xy) - 0.5) * 2.4 / 255.0 * step(0.002, light.r), 0.0) : vec3(0.0), 0.0); }`,
+    uniforms: { ...pick(shared, ["uHouse", "uPresence", "uTime"]), uTone: { value: new Vector3(...color) }, uAlways: { value: always } },
+  });
+}
+
+// The bloom around a bright screen: light caught by the air just in front of the wall.
+export function bloom(shared) {
+  return new ShaderMaterial({
+    ...additive,
+    vertexShader: "varying vec2 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xy; gl_Position = projectionMatrix * viewMatrix * at; }",
+    fragmentShader: `${FINISH} ${PICTURE} uniform float uGlow; varying vec2 vAt;
+      void main() {
+        vec2 p = vec2(vAt.x, vAt.y - uScreen.z);
+        vec2 beyond = max(abs(p) - uScreen.xy * 0.5, 0.0);
+        float far = length(beyond) / uScreen.y;
+        if (far <= 0.0) discard;
+        float fall = 0.2 * exp(-far * 26.0) + 0.05 * exp(-far * 6.0);
+        vec3 tint = picture(clamp(p / uScreen.xy + 0.5, 0.04, 0.96), 5.2);
+        vec3 light = tint * fall * min(uGlow, 2.0) * 0.5;
+        gl_FragColor = vec4(max(light * uPresence + (hash(gl_FragCoord.xy) - 0.5) * 1.6 / 255.0 * step(0.0015, max(light.r, max(light.g, light.b))), 0.0), 0.0);
+      }`,
+    uniforms: pick(shared, ["uGlow", "uPresence", "uTime", "uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
+  });
+}
+
+// The light from the projector, visible only where there is dust to catch it.
+export function beam(shared) {
+  return new ShaderMaterial({
+    ...additive,
+    side: DoubleSide,
+    vertexShader: "attribute float along; varying float vAlong; varying vec3 vAt; void main() { vAlong = along; vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; uniform float uTime; varying float vAlong; varying vec3 vAt;
+      void main() {
+        vec3 tint = (uZone[0] + uZone[1] + uZone[2] + uZone[3] + uZone[4] + uZone[5]) / 6.0;
+        float smoke = 0.7 + 0.3 * sin(vAt.x * 1.3 + uTime * 0.21 + sin(vAt.z * 0.6 - uTime * 0.13) * 2.0);
+        float fade = pow(1.0 - vAlong, 2.4) * smoothstep(0.0, 0.03, vAlong);
+        gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035, 0.0);
+      }`,
+    uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime"]),
+  });
+}
