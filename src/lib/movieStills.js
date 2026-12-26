@@ -7,8 +7,9 @@ const mean = (values) => values.reduce((sum, value) => sum + value, 0) / (values
 // Finds the picture inside black bars: the same trim on both sides, as shares of
 // the frame. A dark scene can fake a bar, so uneven edges only count as far as
 // both sides agree, and no film is trimmed past the widest real shape.
-export function pictureBox(light, width, height) {
-  const dark = (values) => mean(values) < DARK;
+// "strict" wants every point black: a title on a dark poster is not a bar.
+export function pictureBox(light, width, height, { strict = false } = {}) {
+  const dark = (values) => (strict ? Math.max(...values) < 14 : mean(values) < DARK);
   const row = (y) => dark(light.slice(y * width, (y + 1) * width));
   const column = (x) => dark(Array.from({ length: height }, (_, y) => light[y * width + x]));
   const trim = (size, isDark) => {
@@ -39,7 +40,7 @@ function brightness(image, width, height, box = { x: 0, y: 0 }) {
 // How far to zoom a wide picture so its own black bars fall outside a 16:9 card.
 export function zoomPastBars(image) {
   try {
-    const { x, y } = pictureBox(brightness(image, 160, 90), 160, 90);
+    const { x, y } = pictureBox(brightness(image, 160, 90), 160, 90, { strict: true });
     return 1 / (1 - 2 * Math.max(x, y));
   } catch {
     return 1;

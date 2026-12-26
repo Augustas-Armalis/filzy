@@ -43,6 +43,9 @@ export function createShared() {
     uPresence: { value: 1 },
     // 1 while the browser mirrors the moving picture itself, see Theatre.jsx.
     uLive: { value: 0 },
+    // 1 while the picture moves. Walls only know stills of it, so they show its
+    // colours and not a sharp picture that is no longer on the screen.
+    uMoving: { value: 0 },
     uTime: { value: 0 },
     uCurtain: { value: 1 },
     uCurtainFrom: { value: new Vector4(1, 1, 1, 0) },
@@ -182,6 +185,7 @@ const FRAGMENT = /* glsl */ `
   uniform float uBump;
   uniform float uSpan;
   uniform float uLive;
+  uniform float uMoving;
   uniform float uMirror;
   #ifdef MAPPED
     uniform sampler2D uMap;
@@ -306,7 +310,7 @@ const FRAGMENT = /* glsl */ `
         light += all * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
       #endif
       light = (light * uSpill + all * 0.0011) * uGlow;
-      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough) * fresnel * min(uGlow, 1.6) * 0.62 * (1.0 - uLive * uMirror);
+      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough + uMoving * 0.3) * fresnel * min(uGlow, 1.6) * (0.62 - 0.3 * uMoving) * (1.0 - uLive * uMirror);
     }
 
     vec3 house = vec3(0.0);

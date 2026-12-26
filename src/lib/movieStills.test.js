@@ -32,4 +32,10 @@ describe("pacing the player", () => {
     expect(reloadWait([1000, 2000, 3000, 4000], 12_500)).toBe(500);
     expect(reloadWait([1000, 2000, 3000], 12_001)).toBe(0);
   });
+
+  it("keeps a dark poster with a small bright title whole when strict", () => {
+    const light = Array.from({ length: 40 * 20 }, (_, index) => (Math.floor(index / 40) === 2 && index % 40 === 5 ? 200 : Math.floor(index / 40) > 5 && Math.floor(index / 40) < 14 ? 90 : 0));
+    expect(pictureBox(light, 40, 20).y).toBeGreaterThan(0.2);
+    expect(pictureBox(light, 40, 20, { strict: true }).y).toBeLessThan(0.2);
+  });
 });

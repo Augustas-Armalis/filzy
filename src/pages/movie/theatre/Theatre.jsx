@@ -293,6 +293,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     run.set({ glow: seated ? (feel.glow ? strong * (film ? 1 : 0.6) : 0.02) : step === "seats" ? strong * 0.7 : 1.6 }, { time: 1.4 });
     run.set({ curtain: 1 }, { time: 2.2 });
     run.shared.uLive.value = mirrored && feel.glow ? 1 : 0;
+    run.shared.uMoving.value = trailerOn || playing ? 1 : 0;
     run.set({ people: feel.people && !flat ? 0.24 : 0, ahead: flat ? 2 : seated && !feel.rows ? 1 : 0, presence: flat ? 0 : 1 }, { time: 0.7 });
     run.set({ openWidth: fit.open.width, openHeight: fit.open.height }, { time: 0.6 });
   }, [ready, playing, phase, seated, step, room, feel, flat, fit, trailerOn, mirrored]);
