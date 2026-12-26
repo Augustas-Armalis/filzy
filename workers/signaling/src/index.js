@@ -134,9 +134,18 @@ async function analyticsGateway(request, url, env) {
     return poolJson({ error: "Not found." }, 404);
   }
 
-  // Only the count itself goes on. The address, place and device of the visitor
-  // stop here and are never written down.
-  const forwarded = new Request(`https://afilm.internal/${adminRoute ? "summary" : "collect"}`, collecting ? { method: "POST", body: await request.text() } : { method: "GET" });
+  // The address and the browser's name stop here. Only the country and the kind
+  // of device go on, and they are counted apart from the film.
+  let forwarded = new Request(`https://afilm.internal/summary${url.search}`);
+  if (collecting) {
+    const agent = request.headers.get("user-agent") || "";
+    if (AFILM_ROBOTS.test(agent)) return poolJson({ ok: false }, 202);
+    const text = await request.text();
+    let count = null;
+    try { if (text.length <= AFILM_BODY_MAX) count = JSON.parse(text); } catch { /* not a count */ }
+    const country = /^[A-Z]{2}$/.test(request.cf?.country || "") ? request.cf.country : "XX";
+    forwarded = new Request("https://afilm.internal/collect", { method: "POST", body: JSON.stringify({ count, country, device: deviceKind(agent) }) });
+  }
   const id = env.AFILM_ANALYTICS.idFromName("afilm-global");
   return env.AFILM_ANALYTICS.get(id).fetch(forwarded);
 }
@@ -581,27 +590,46 @@ export class BeamRoom {
 }
 
 const AFILM_BODY_MAX = 2048;
+const AFILM_ROBOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit/i;
+const AFILM_HERE_MS = 75_000;
+const AFILM_SPANS = { today: 0, week: 6, month: 29 };
 
-/** AFilm's counters: how many visits and how many films played, per day.
- * There is no visitor in here, so nobody can see who watched what.
+function deviceKind(agent) {
+  if (/iPhone|iPod/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent)) return "iPad";
+  if (/TV|Tizen|Web0S|BRAVIA|AFT[A-Z]/.test(agent)) return "TV";
+  if (/Android/.test(agent)) return /Mobile/.test(agent) ? "Android phone" : "Android tablet";
+  if (/Macintosh/.test(agent)) return "Mac";
+  if (/Windows/.test(agent)) return "Windows";
+  if (/CrOS|Linux/.test(agent)) return "Linux";
+  return "Other";
+}
+
+/** AFilm's totals per day: visits, people, films, countries, devices, sources
+ * and time watched. Each total stands alone and there is no visitor in here, so
+ * nobody can see who watched what.
+ *
+ * Who is here right now is kept in memory only, under a random tag that a page
+ * makes up when it opens, and is dropped 75 seconds after its last sign of life.
  *
  * Until December 2026 this object kept a row per visitor ("sessions", "events").
- * Their totals are carried over once, then both tables are deleted. */
+ * Their totals were carried over once, then both tables were deleted. */
 export class AFilmAnalytics {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
     this.sql = ctx.storage.sql;
+    this.here = new Map();
     this.ctx.blockConcurrencyWhile(async () => {
       this.sql.exec("CREATE TABLE IF NOT EXISTS visits (day TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0)");
       this.sql.exec("CREATE TABLE IF NOT EXISTS plays (day TEXT NOT NULL, media_type TEXT NOT NULL, media_id TEXT NOT NULL, title TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, media_type, media_id))");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS facts (day TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind, name))");
       this.sql.exec("CREATE TABLE IF NOT EXISTS carried (done INTEGER PRIMARY KEY)");
       this.carryOver();
       if (this.hasVisitors()) {
         this.sql.exec("DROP TABLE events");
         this.sql.exec("DROP TABLE sessions");
         await this.ctx.storage.deleteAlarm();
-        console.log(`AFilm visitor records deleted, still there: ${this.hasVisitors()}`);
       }
     });
   }
@@ -625,49 +653,96 @@ export class AFilmAnalytics {
   }
 
   async fetch(request) {
-    const { pathname } = new URL(request.url);
-    if (pathname === "/collect" && request.method === "POST") return this.collect(await request.text());
-    if (pathname === "/summary" && request.method === "GET") return this.summary();
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname === "/collect" && request.method === "POST") return this.collect(await request.json());
+    if (pathname === "/summary" && request.method === "GET") return this.summary(searchParams.get("span"));
     return poolJson({ error: "Not found." }, 404);
   }
 
-  collect(text) {
-    let body = null;
-    try { if (text.length <= AFILM_BODY_MAX) body = JSON.parse(text); } catch { /* not a count */ }
+  add(kind, name, count = 1) {
+    this.sql.exec("INSERT INTO facts (day, kind, name, count) VALUES (?, ?, ?, ?) ON CONFLICT (day, kind, name) DO UPDATE SET count = count + excluded.count", new Date().toISOString().slice(0, 10), kind, name, count);
+  }
+
+  collect({ count: body, country, device }) {
     const day = new Date().toISOString().slice(0, 10);
+    const done = () => poolJson({ ok: true }, 202);
     if (body?.count === "visit") {
       this.sql.exec("INSERT INTO visits (day, count) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET count = count + 1", day);
-      return poolJson({ ok: true }, 202);
+      this.add("country", country);
+      this.add("device", device);
+      this.add("source", /^[a-z0-9.-]{3,80}$/.test(body.from || "") ? body.from : "Direct");
+      if (!body.today) this.add("person", body.first === false ? "back" : "new");
+      return done();
     }
-    const id = cleanAnalyticsText(body?.media?.id, 80);
-    if (body?.count === "play" && id) {
+    const film = cleanAnalyticsFilm(body?.media || body?.film);
+    if (body?.count === "play" && film) {
       this.sql.exec(`INSERT INTO plays (day, media_type, media_id, title, count) VALUES (?, ?, ?, ?, 1)
-        ON CONFLICT (day, media_type, media_id) DO UPDATE SET count = count + 1, title = excluded.title`,
-      day, body.media.type === "tv" ? "tv" : "movie", id, cleanAnalyticsText(body.media.title, 180) || "Untitled");
-      return poolJson({ ok: true }, 202);
+        ON CONFLICT (day, media_type, media_id) DO UPDATE SET count = count + 1, title = excluded.title`, day, film.type, film.id, film.title);
+      return done();
     }
-    // Pages opened before the change still send the old details. They are dropped.
+    const tag = /^[a-f0-9]{24}$/.test(body?.tag || "") ? body.tag : "";
+    if (tag && (body.count === "here" || body.count === "gone")) {
+      const now = Date.now();
+      const last = this.here.get(tag);
+      if (last?.playing) this.add("watched", "seconds", Math.round(Math.min(AFILM_HERE_MS, now - last.seen) / 1000));
+      this.here.delete(tag);
+      if (body.count === "here" && this.here.size < 5000) this.here.set(tag, { seen: now, country, film, playing: Boolean(film) && body.playing === true });
+      return done();
+    }
     return poolJson({ ok: false }, 202);
   }
 
-  summary() {
+  live() {
+    for (const [tag, { seen }] of this.here) if (Date.now() - seen > AFILM_HERE_MS) this.here.delete(tag);
+    const all = [...this.here.values()];
+    // Films and countries are two separate lists on purpose.
+    const tally = (items, key, make) => {
+      const found = new Map();
+      for (const item of items) { const at = key(item); found.set(at, { ...make(item), count: (found.get(at)?.count || 0) + 1 }); }
+      return [...found.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+    };
+    return {
+      here: all.length,
+      watching: all.filter(({ playing }) => playing).length,
+      films: tally(all.filter(({ playing }) => playing), ({ film }) => `${film.type}:${film.id}`, ({ film }) => film),
+      countries: tally(all, ({ country }) => country, ({ country }) => ({ name: country })),
+    };
+  }
+
+  summary(wanted) {
     const back = (days) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const [today, week, month] = [back(0), back(6), back(29)];
-    const totals = (table) => [...this.sql.exec(`SELECT
-      COALESCE(SUM(count), 0) AS total,
-      COALESCE(SUM(CASE WHEN day = ? THEN count END), 0) AS today,
-      COALESCE(SUM(CASE WHEN day >= ? THEN count END), 0) AS week,
-      COALESCE(SUM(CASE WHEN day >= ? THEN count END), 0) AS month
-      FROM ${table}`, today, week, month)][0];
-    const perDay = (table) => Object.fromEntries([...this.sql.exec(`SELECT day, SUM(count) AS count FROM ${table} WHERE day >= ? GROUP BY day`, month)].map(({ day, count }) => [day, count]));
-    const [visits, plays] = [perDay("visits"), perDay("plays")];
+    const span = Object.hasOwn(AFILM_SPANS, wanted) ? wanted : "all";
+    const since = span === "all" ? "" : back(AFILM_SPANS[span]);
+    const month = back(29);
+    const number = (query, ...values) => [...this.sql.exec(query, ...values)][0].total;
+    const fact = (kind, name) => number("SELECT COALESCE(SUM(count), 0) AS total FROM facts WHERE day >= ? AND kind = ? AND name = ?", since, kind, name);
+    const list = (kind) => [...this.sql.exec("SELECT name, SUM(count) AS count FROM facts WHERE day >= ? AND kind = ? GROUP BY name ORDER BY count DESC, name ASC LIMIT 12", since, kind)];
+    const perDay = (query, ...values) => Object.fromEntries([...this.sql.exec(query, ...values)].map(({ day, count }) => [day, count]));
+    const visits = perDay("SELECT day, count FROM visits WHERE day >= ?", month);
+    const plays = perDay("SELECT day, SUM(count) AS count FROM plays WHERE day >= ? GROUP BY day", month);
+    const people = perDay("SELECT day, SUM(count) AS count FROM facts WHERE day >= ? AND kind = 'person' GROUP BY day", month);
     return poolJson({
-      plays: totals("plays"),
-      visits: totals("visits"),
-      days: Array.from({ length: 30 }, (_, index) => back(29 - index)).map((day) => ({ day, plays: plays[day] || 0, visits: visits[day] || 0 })),
-      titles: [...this.sql.exec("SELECT media_type AS type, media_id AS id, MAX(title) AS title, SUM(count) AS plays FROM plays GROUP BY media_type, media_id ORDER BY plays DESC, title ASC LIMIT 20")],
+      span,
+      live: this.live(),
+      visits: number("SELECT COALESCE(SUM(count), 0) AS total FROM visits WHERE day >= ?", since),
+      plays: number("SELECT COALESCE(SUM(count), 0) AS total FROM plays WHERE day >= ?", since),
+      fresh: fact("person", "new"),
+      returning: fact("person", "back"),
+      seconds: fact("watched", "seconds"),
+      // Countries, devices and people are counted from this day on.
+      since: [...this.sql.exec("SELECT MIN(day) AS day FROM facts")][0].day,
+      days: Array.from({ length: 30 }, (_, index) => back(29 - index)).map((day) => ({ day, people: people[day] || 0, visits: visits[day] || 0, plays: plays[day] || 0 })),
+      films: [...this.sql.exec("SELECT media_type AS type, media_id AS id, MAX(title) AS title, SUM(count) AS count FROM plays WHERE day >= ? GROUP BY media_type, media_id ORDER BY count DESC, title ASC LIMIT 12", since)],
+      countries: list("country"),
+      devices: list("device"),
+      sources: list("source"),
     });
   }
+}
+
+function cleanAnalyticsFilm(value) {
+  const id = cleanAnalyticsText(value?.id, 80);
+  return id ? { type: value.type === "tv" ? "tv" : "movie", id, title: cleanAnalyticsText(value.title, 180) || "Untitled" } : null;
 }
 
 function cleanAnalyticsText(value, max = 180) {

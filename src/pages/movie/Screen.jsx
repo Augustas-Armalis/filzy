@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import {
-  Armchair, Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
+  Armchair, ArrowUp, Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
   Settings, SlidersHorizontal, Volume2, VolumeX, X,
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
@@ -9,8 +9,9 @@ import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
 import { CUTS, SHAPES } from "@/pages/movie/theatre/shapes";
 import { ShapeMenu } from "@/pages/movie/ShapeMenu";
 import { heavyBlur as safari } from "@/pages/movie/motion";
+import { useFilledScreen, usePinch, useTurnToFill } from "@/pages/movie/phoneScreen";
 import { Artwork, icon, useWhole } from "@/pages/movie/parts";
-import { countPlay } from "@/lib/movieAnalytics";
+import { countPlay, setWatching } from "@/lib/movieAnalytics";
 import { filmShape } from "@/lib/movieStills";
 import { cn } from "@/lib/cn";
 
@@ -81,11 +82,11 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
   const [audible, setAudible] = useState(true);
   const [volumeOff, setVolumeOff] = useState(false);
+  const [volume, setVolume] = useState(null);
   const [guarded, setGuarded] = useState(() => stored(KEEP_KEY) !== "yes");
   const [adDue, setAdDue] = useState(adIsDue);
   const [chrome, setChrome] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
-  const [immersive, setImmersive] = useState(false);
   const [scrub, setScrub] = useState(null);
   const [notice, setNotice] = useState(resumeAt > 0 ? "resumed" : "");
   const [countdown, setCountdown] = useState(null);
@@ -101,7 +102,11 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const [Theatre, setTheatre] = useState(null);
   // "tour", "seats" or "watch" inside the theatre, null on the page.
   const [step, setStep] = useState(null);
+  const [film, setFilm] = useState(0);
   const stage = useRef(null);
+  const { filled: immersive, fill: setImmersive, bars } = useFilledScreen(stage);
+  const lastTap = useRef(0);
+  const pressedAt = useRef({ x: 0, y: 0 });
   const frame = useRef(null);
   const overlay = useRef(null);
   const live = useRef({ time: resumeAt, duration: 0, phase });
@@ -214,7 +219,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     } catch {
       setImmersive(true);
     }
-  }, [immersive, leaveFullscreen]);
+  }, [immersive, leaveFullscreen, setImmersive]);
 
   useEffect(() => {
     const cover = overlay.current;
@@ -245,7 +250,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     document.addEventListener("fullscreenchange", sync);
     document.addEventListener("webkitfullscreenchange", sync);
     return () => { document.removeEventListener("fullscreenchange", sync); document.removeEventListener("webkitfullscreenchange", sync); };
-  }, [focusFrame, guarded, leaveFullscreen, step, wake]);
+  }, [focusFrame, guarded, leaveFullscreen, setImmersive, step, wake]);
 
   // Reopening the frame would end its full screen, so the first press on the
   // overlay hands full screen to the stage, which stays.
@@ -255,14 +260,26 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   }, []);
 
   const chooseShape = useCallback((id) => { setShape(id); store(SHAPE_KEY, id); wake(); }, [wake]);
+  // Two quick taps or a pinch, like the phone's own video player.
+  const zoom = useCallback((fill) => {
+    if (source.captions) { setNotice("shape"); return; }
+    setShaping(true);
+    window.setTimeout(() => setShaping(false), 600);
+    const next = fill ? "fill" : "original";
+    setShape(next);
+    store(SHAPE_KEY, next);
+  }, [source.captions]);
+  usePinch(stage, guarded && !step && (immersive || fullscreen), zoom);
+  useTurnToFill({ ready: !covered && !step && !cinema && phase !== "poster", filled: immersive, fill: setImmersive });
   const chooseCut = useCallback((id) => { setCut(id); wake(); }, [wake]);
   useEffect(() => { if (!cinema) setCut("original"); }, [cinema]);
 
   // The theatre builds a screen in the film's own shape, so measure it early.
   useEffect(() => {
     if (!details.trailers?.length) return undefined;
-    const timer = window.setTimeout(() => filmShape(details.trailers.map(({ id }) => id)), 300);
-    return () => window.clearTimeout(timer);
+    let wanted = true;
+    const timer = window.setTimeout(() => filmShape(details.trailers.map(({ id }) => id)).then((ratio) => { if (wanted && ratio > 1.7) setFilm(ratio); }).catch(() => {}), 300);
+    return () => { wanted = false; window.clearTimeout(timer); };
   }, [details.trailers]);
 
   useEffect(() => {
@@ -277,7 +294,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     document.documentElement.classList.toggle("af-cinema", Boolean(step));
     return () => document.documentElement.classList.remove("af-cinema");
   }, [step]);
-  const closeTheatre = useCallback(() => { setStep(null); setImmersive(false); onCinema(false); }, [onCinema]);
+  const closeTheatre = useCallback(() => { setStep(null); setImmersive(false); onCinema(false); }, [onCinema, setImmersive]);
   const failTheatre = useCallback(() => { closeTheatre(); setNotice("room"); }, [closeTheatre]);
   const startFilm = useCallback((time) => { open(time); wake(); }, [open, wake]);
 
@@ -305,11 +322,6 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   }, [adDue, guarded]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("af-immersive", immersive);
-    return () => document.documentElement.classList.remove("af-immersive");
-  }, [immersive]);
-
-  useEffect(() => {
     const receive = ({ origin, data, source: sender }) => {
       if (origin !== VIDUP_ORIGIN || !data || !frame.current || sender !== frame.current.contentWindow) return;
       if (data.type === "MEDIA_DATA") {
@@ -327,6 +339,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
       const silent = Number(data.data.volume ?? 1) < 0.02;
       const soundOn = Boolean(data.data.muted) && !silent;
       setVolumeOff(silent);
+      if (Number.isFinite(data.data.volume)) setVolume(Math.round(data.data.volume * 100));
       // Before the first frame it always claims to have sound.
       if (soundOn && playing && event === "timeupdate") heard.current = source.sequence;
       if (safari && event === "timeupdate" && playing && firstSound.current !== source.sequence) {
@@ -417,11 +430,22 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     return () => { window.removeEventListener("keydown", press); window.removeEventListener("pointerup", release); };
   }, [adoptFullscreen, covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen, toggleSound]);
 
+  // For the live count: which film is on, not who watches it.
+  useEffect(() => {
+    setWatching(phase === "poster" ? null : { ...media, title: details.title || media.title }, phase === "playing");
+  }, [details.title, media.id, phase === "poster", phase === "playing"]);
+  useEffect(() => () => setWatching(null), []);
+
   const act = (action) => (event) => { event.stopPropagation(); action(); wake(); if (event.detail > 0) window.setTimeout(focusFrame, 0); };
   const pressSurface = (event) => {
     if (waiting) { toggle(); return; }
     if (event.pointerType === "touch" || event.pointerType === "pen") {
+      // A swipe or a pinch is not a tap.
+      if (event.type === "pointerup" && Math.hypot(event.clientX - pressedAt.current.x, event.clientY - pressedAt.current.y) > 14) return;
       if (chrome) setChrome(false); else wake();
+      const quick = Date.now() - lastTap.current < 300;
+      lastTap.current = quick ? 0 : Date.now();
+      if (quick && !step && (immersive || fullscreen)) zoom(shape !== "fill");
       focusFrame();
       return;
     }
@@ -448,7 +472,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     <div className="af-theatre">
       <div
         ref={stage}
-        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome")}
+        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome")}
+        style={film ? { "--film": film.toFixed(3) } : undefined}
         data-phase={phase}
         data-shape={guarded && !source.captions ? shape : "original"}
         data-step={step || undefined}
@@ -473,7 +498,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
-        {(guarded || waiting) && <div className="af-stage__guard" onPointerUp={pressSurface} />}
+        {(guarded || waiting) && <div className="af-stage__guard" onPointerDown={(event) => { pressedAt.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={pressSurface} />}
         {(guarded || waiting || phase === "stalled") && phase !== "playing" && (
           <div className={cn("af-stage__cover", waiting && "is-poster")} style={{ backgroundImage: [wideReady && wide, posterUrl(details.image || media.image, "small")].filter(Boolean).map((url) => `url("${url}")`).join(", ") || undefined }}>
             <Artwork src={details.background || details.image} type={media.mediaType} eager />
@@ -522,7 +547,11 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
               <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" data-tip="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
               <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" data-tip="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
               {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" data-tip="Next episode"><SkipForward {...icon} size={20} /></button>}
-              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
+              <div className="af-sound" onPointerEnter={(event) => { if (event.pointerType === "mouse") focusFrame(); }}>
+                <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
+                {/* Vidup takes its volume from its own keys only, so this shows the level and the keys. */}
+                {volume != null && !touchOnly && <span className="af-sound__level" role="img" aria-label={`Volume ${audible ? volume : 0}%, change it with the up and down arrow keys`}><i style={{ "--level": audible ? volume / 100 : 0 }} /><b>{audible ? volume : 0}%</b><kbd>↑</kbd><kbd>↓</kbd></span>}
+              </div>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" data-tip={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
               <ShapeMenu {...(step ? { shapes: CUTS, shape: cut, onChoose: chooseCut } : { shape, onChoose: chooseShape })} shown={visible} locked={source.captions} onLocked={() => setNotice("shape")} onShaping={setShaping} onDone={focusFrame} />
@@ -534,7 +563,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
           </div>
         )}
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
-        {notice && guarded && !waiting && (
+        {bars && guarded && phase !== "loading" && <p className="af-swipe"><ArrowUp size={18} strokeWidth={2} aria-hidden="true" />Swipe for full screen</p>}
+        {notice && guarded && !waiting && !(immersive && notice === "sound" && appleTouch) && (
           <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long", notice === "sound" && !appleTouch && !audible && "is-sound")} role="status">
             {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "shape" ? <>Original shape while captions are on</> : notice === "room" ? <>The theatre could not open in this browser</> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
           </div>

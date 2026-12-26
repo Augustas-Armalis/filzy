@@ -78,9 +78,12 @@ the film by its own clock, and late arrivals join at the elapsed second.
 
 ## AFilm analytics
 
-AFilm counts two things on `/movie`: visits and films played. The page sends no
-ID, and the signaling Worker adds one to that day's total without writing down
-an address, a place or a device. Google Analytics covers the rest of the site.
+AFilm counts visits, people, films played, time watched, countries, kinds of
+device and referring sites on `/movie`. Each is a separate total per day in the
+signaling Worker, so nobody can see who watched what. Who is here right now is
+kept in memory only, under a random tag made up by the open page, and dropped 75
+seconds after its last ping. No address, browser name or ID is written down.
+Google Analytics covers the rest of the site.
 
 The totals are at `/movie/admin`. Reading them requires the `AFILM_ADMIN_TOKEN`
 Worker secret, which the page keeps in `sessionStorage` only. Never place this

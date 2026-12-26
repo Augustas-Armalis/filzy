@@ -26,6 +26,9 @@
 }
 html:has(.af) { background: #000; color-scheme: dark; scrollbar-color: #5c5c5c #000; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior-y: none; }
 html.af-immersive { overflow: hidden; }
+/* iPhone: room behind the player, so a swipe can tuck Safari's bars away. */
+html.af-roomy { overflow: visible; background: #000; }
+html.af-roomy body { min-height: 300lvh; }
 .af [hidden] { display: none; }
 .af button, .af select, .af input { font: inherit; letter-spacing: inherit; color: inherit; }
 .af button { padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -273,8 +276,11 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 }
 @container (min-aspect-ratio: 180001/100000) {
   .is-cropped > iframe { clip-path: inset(0); }
-  .af-stage:is([data-shape="fill"], [data-shape="wide"]) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
-  .af-stage[data-shape="fill"] > iframe { --across: max(100cqw, 239cqh); }
+  /* A file with black bars in it would sit small in the middle. With the film's
+     own ratio known, the picture runs to the edges and only the bars fall off. */
+  .af-stage:is([data-shape="fill"], [data-shape="wide"], .is-cropped.has-ratio) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
+  .af-stage.is-cropped.has-ratio[data-shape="original"] > iframe { --across: min(100cqw, calc(var(--film) * 100cqh)); }
+  .af-stage[data-shape="fill"] > iframe { --across: max(100cqw, calc(var(--film, 2.39) * 100cqh)); }
   .af-stage[data-shape="wide"] > iframe { --across: min(100cqw, 239cqh); clip-path: inset(calc((var(--tall) - var(--across) / 2.39) / 2) 0); }
 }
 .is-shaping:not(.is-cinema) > iframe { transition: 520ms var(--out); transition-property: scale, clip-path, top, left, width, height; }
@@ -355,6 +361,11 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-chrome__row > :first-child[data-tip]::after { left: 0; transform: translateY(4px); }
 .af-chrome__row small { position: absolute; font-size: 8px; font-weight: 700; letter-spacing: 0; transform: translateY(0.5px); }
 .af-chrome__sound { display: flex !important; align-items: center; gap: 7px; padding: 0 10px !important; }
+.af-sound { display: flex; align-items: center; }
+.af-sound__level { display: flex; max-width: 0; align-items: center; gap: 5px; overflow: hidden; opacity: 0; font-size: 13px; font-variant-numeric: tabular-nums; transition: max-width 320ms var(--out), opacity 160ms ease; }
+.af-sound__level i { position: relative; flex: none; width: 72px; height: 4px; margin-left: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.26); }
+.af-sound__level i::after { position: absolute; inset: 0; border-radius: 2px; background: #fff; transform: scaleX(var(--level)); transform-origin: 0 50%; transition: transform 160ms var(--out); content: ""; }
+.af-sound__level b { min-width: 40px; padding-left: 4px; font-weight: 500; }
 .af-chrome__time { margin: 0 auto 0 10px; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .af-chrome__time i { margin-left: 10px; color: var(--quiet); font-style: normal; }
 .af-notice { position: absolute; z-index: 4; pointer-events: auto; top: 18px; left: 50%; display: flex; max-width: calc(100% - 32px); min-height: 40px; align-items: center; gap: 7px; padding: 0 14px; border-radius: var(--radius-control); background: rgba(16, 16, 16, 0.92); font-size: 14px; white-space: nowrap; transform: translateX(-50%); animation: af-notice 420ms var(--out) both; }
@@ -434,6 +445,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
   .af-trailer button:hover .af-card__play { transform: translate(-50%, -50%) scale(1.06); }
   .af-still button:hover .af-frame { transform: scale(1.04); }
   .af-chrome__row [data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); }
+  .af-sound:hover .af-sound__level, .af-sound:focus-within .af-sound__level { max-width: 210px; opacity: 1; }
   .af-chrome__row > :is(:first-child, :last-child)[data-tip]:hover::after { transform: none; }
   /* Answer at once on the way in, and take your time on the way out. */
   :is(.af-button, .af-icon-button, .af-header__nav button, .af-header__search, .af-back, .af-chips button, .af-toggle, .af-select, .af-hero__picker button, .af-scores > a):hover { transition-duration: 40ms; }
@@ -620,3 +632,16 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 @media (orientation: portrait) and (max-width: 720px) {
   .af-stage.is-immersive { inset: 0 auto auto 100%; width: 100dvh; height: 100vw; transform: rotate(90deg); transform-origin: 0 0; }
 }
+.af-stage.is-immersive .af-chrome { padding: 90px max(18px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
+@media (orientation: portrait) and (max-width: 720px) {
+  .af-stage.is-immersive .af-chrome { padding: 90px max(18px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-top)); }
+  /* The film lies on its side here, and the swipe goes up the phone. */
+  .af-swipe svg { rotate: -90deg; }
+}
+/* While Safari's bars show, a swipe passes through and hides them. After that
+   the player holds still, or the next swipe would bring them back. */
+.is-immersive, .is-immersive :is(.af-overlay, .af-stage__guard, .af-stage__cover) { touch-action: none; }
+.is-immersive.has-bars, .is-immersive.has-bars :is(.af-overlay, .af-stage__guard, .af-stage__cover) { touch-action: pan-x pan-y; }
+.af-swipe { position: absolute; z-index: 4; top: 20px; left: 50%; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-radius: 12px; background: rgba(16, 16, 16, 0.92); font-size: 15px; font-weight: 500; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: af-swipe 6s ease 500ms both; }
+@keyframes af-swipe { 0% { opacity: 0; } 6%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@media (pointer: coarse) { .af-chrome__row kbd { display: none; } }

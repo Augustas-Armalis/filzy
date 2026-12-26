@@ -1,33 +1,83 @@
-.af-admin { pointer-events: auto; width: 100%; min-height: 100dvh; max-width: 880px; margin: 0 auto; padding: max(40px, env(safe-area-inset-top)) 24px 72px; color: #fff; font-family: var(--font-sans); }
+.af-admin { --soft: rgba(255, 255, 255, 0.66); --quiet: rgba(255, 255, 255, 0.5); pointer-events: auto; width: 100%; min-height: 100dvh; max-width: 1080px; margin: 0 auto; padding: max(32px, env(safe-area-inset-top)) 24px 72px; color: #fff; font-family: var(--font-sans); }
 html:has(.af-admin), body:has(.af-admin) { background: #000; color-scheme: dark; }
-.af-admin h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; }
-.af-admin h2 { color: rgba(255, 255, 255, 0.62); font-size: 14px; font-weight: 500; }
-.af-admin header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; }
+.af-admin h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.af-admin h2, .af-admin dt { color: var(--soft); font-size: 14px; font-weight: 500; }
+.af-admin ol, .af-admin ul, .af-admin dl, .af-admin dd { margin: 0; padding: 0; list-style: none; }
+.af-admin b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.af-admin button { cursor: pointer; }
+.af-admin :is(a, button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.af-admin__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .af-admin nav { display: flex; gap: 20px; }
-.af-admin nav a { padding: 10px 0; color: rgba(255, 255, 255, 0.72); font-size: 14px; text-decoration: none; }
+.af-admin nav a { padding: 12px 0; color: var(--soft); font-size: 14px; text-decoration: none; white-space: nowrap; }
 .af-admin nav a:hover { color: #fff; }
-.af-admin > section, .af-admin__totals { margin-top: 48px; }
-.af-admin__totals { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
-.af-admin__totals strong { display: block; margin-top: 6px; font-size: clamp(44px, 9vw, 72px); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 1.05; }
-.af-admin dl { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 16px 0 0; }
-.af-admin dt { color: rgba(255, 255, 255, 0.55); font-size: 13px; }
-.af-admin dd { margin: 2px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
-.af-admin ol { margin: 0; padding: 0; list-style: none; }
-.af-admin__days { display: flex; height: 132px; align-items: flex-end; gap: 3px; margin-top: 18px !important; }
-.af-admin__days li { display: flex; height: 100%; flex: 1; align-items: flex-end; border-radius: 3px; background: linear-gradient(rgba(255, 255, 255, 0.16) 0 0) bottom / 100% 1px no-repeat; }
-.af-admin__days i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: rgba(255, 255, 255, 0.82); }
-.af-admin__days li:hover i { background: #fff; }
-.af-admin__ends { display: flex; justify-content: space-between; margin-top: 10px; color: rgba(255, 255, 255, 0.55); font-size: 13px; }
-.af-admin__titles { margin-top: 10px !important; }
-.af-admin__titles li { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; padding: 12px 0 0; font-size: 15px; }
-.af-admin__titles span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-admin__titles b { font-weight: 500; font-variant-numeric: tabular-nums; }
-.af-admin__titles i { grid-column: 1 / -1; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.5); }
-.af-admin__note { margin-top: 48px; color: rgba(255, 255, 255, 0.55); font-size: 13px; }
+.af-admin__error { margin-top: 12px; color: var(--soft); font-size: 14px; }
+
+.af-admin__live { display: grid; grid-template-columns: minmax(240px, 1fr) 2fr; gap: 40px; margin: 28px 0 56px; padding: 28px; border-radius: 24px; background: #0e0e0e; }
+.af-admin__live h2 { display: flex; align-items: center; gap: 9px; }
+.af-admin__live h2 i { width: 8px; height: 8px; border-radius: 50%; background: var(--quiet); }
+.af-admin__live h2 i.is-live { background: #fff; animation: af-admin-beat 2s ease-out infinite; }
+@keyframes af-admin-beat { from { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.5); } 70%, to { box-shadow: 0 0 0 10px transparent; } }
+.af-admin__live strong { display: block; margin-top: 6px; font-size: clamp(72px, 10vw, 112px); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.05em; line-height: 1; }
+.af-admin__live p { margin-top: 8px; font-size: 16px; }
+.af-admin__flags { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 18px !important; color: var(--soft); font-size: 14px; }
+.af-admin__flags b { margin-left: 6px; color: #fff; }
+.af-admin__now { display: flex; align-items: flex-end; gap: 16px; overflow: auto hidden; scrollbar-width: none; }
+.af-admin__now li { display: grid; flex: none; width: 116px; font-size: 14px; line-height: 1.35; }
+.af-admin__now .af-admin__poster { width: 116px; height: 172px; margin-bottom: 10px; border-radius: 12px; }
+.af-admin__now li > span:not(.af-admin__poster) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-admin__now b { color: var(--soft); font-size: 13px; }
+.af-admin__now .is-empty { width: auto; align-self: center; color: var(--quiet); }
+.af-admin__poster { display: block; flex: none; overflow: hidden; width: 32px; height: 46px; border-radius: 6px; background: #1c1c1c; }
+.af-admin__poster img { width: 100%; height: 100%; object-fit: cover; }
+
+.af-admin__choice { display: flex; width: max-content; max-width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: #141414; }
+.af-admin__choice button { height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.af-admin__choice button:hover { color: #fff; }
+.af-admin__choice button[aria-pressed="true"] { background: #fff; color: #000; }
+
+.af-admin__totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin: 28px 0 0 !important; }
+.af-admin__totals dd { margin-top: 6px; font-size: clamp(30px, 3.6vw, 42px); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.035em; line-height: 1.1; white-space: nowrap; }
+.af-admin__totals p { margin-top: 6px; color: var(--quiet); font-size: 13px; }
+
+.af-admin__chart { margin-top: 60px; }
+.af-admin__chart header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.af-admin__days { position: relative; display: flex; height: 180px; align-items: stretch; margin-top: 20px; box-shadow: inset 0 1px rgba(255, 255, 255, 0.08), inset 0 -1px rgba(255, 255, 255, 0.16); }
+.af-admin__most { position: absolute; top: 6px; left: 0; color: var(--quiet); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.af-admin__days button { display: flex; flex: 1; align-items: flex-end; justify-content: center; padding: 0 1px; border: 0; background: none; }
+.af-admin__days i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: rgba(255, 255, 255, 0.72); transition: height 420ms cubic-bezier(0.16, 1, 0.3, 1); }
+.af-admin__days .is-on { background: rgba(255, 255, 255, 0.07); }
+.af-admin__days .is-on i { background: #fff; }
+.af-admin__tip { position: absolute; z-index: 1; bottom: calc(100% + 6px); left: clamp(74px, calc(var(--at) * 100%), calc(100% - 74px)); display: grid; width: 148px; gap: 4px; padding: 11px 13px; border-radius: 12px; background: #262626; font-size: 13px; pointer-events: none; transform: translateX(-50%); }
+.af-admin__tip span { display: flex; justify-content: space-between; color: var(--soft); }
+.af-admin__tip em { color: #fff; font-style: normal; font-variant-numeric: tabular-nums; }
+.af-admin__ends { display: flex; justify-content: space-between; margin-top: 10px; color: var(--quiet); font-size: 13px; }
+
+.af-admin__lists { display: grid; grid-template-columns: repeat(3, 1fr); gap: 52px 40px; margin-top: 60px; }
+.af-admin__list.is-wide { grid-column: 1 / -1; }
+.af-admin__list ol { margin-top: 12px; }
+.af-admin__list.is-wide ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; }
+.af-admin__list li { position: relative; display: flex; min-height: 44px; align-items: center; gap: 12px; padding: 8px 0; font-size: 15px; }
+.af-admin__list li::after { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; border-radius: 1px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.72) calc(var(--part) * 100%), rgba(255, 255, 255, 0.1) 0); content: ""; }
+.af-admin__list li > span:not(.af-admin__poster) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-admin__list em { width: 20px; font-style: normal; }
+.af-admin__list > p { margin-top: 14px; color: var(--quiet); font-size: 14px; }
+.af-admin__note { margin-top: 60px; color: var(--quiet); font-size: 13px; }
+
 .af-admin__gate { display: grid; max-width: 340px; gap: 12px; margin: 22dvh auto 0; }
-.af-admin__gate label { margin-top: 10px; color: rgba(255, 255, 255, 0.62); font-size: 14px; }
+.af-admin__gate label { margin-top: 10px; color: var(--soft); font-size: 14px; }
 .af-admin__gate input { height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 16px; }
-.af-admin__gate button { height: 46px; border: 0; border-radius: 12px; background: #fff; color: #000; font-size: 15px; font-weight: 500; cursor: pointer; }
+.af-admin__gate button { height: 46px; border: 0; border-radius: 12px; background: #fff; color: #000; font-size: 15px; font-weight: 500; }
 .af-admin__gate button:disabled { opacity: 0.4; cursor: default; }
-.af-admin__gate p { color: rgba(255, 255, 255, 0.72); font-size: 14px; }
-.af-admin :is(a, button, input):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.af-admin__gate p { color: var(--soft); font-size: 14px; }
+
+@media (max-width: 760px) {
+  .af-admin { padding-right: 16px; padding-left: 16px; }
+  .af-admin__live { grid-template-columns: minmax(0, 1fr); gap: 26px; margin: 16px 0 40px; padding: 22px 20px; border-radius: 20px; }
+  .af-admin__now { margin: 0 -20px !important; padding: 0 20px !important; }
+  .af-admin__choice { width: 100%; }
+  .af-admin__choice button { flex: 1; padding: 0 4px; }
+  .af-admin__totals { grid-template-columns: 1fr 1fr; gap: 30px 20px; }
+  .af-admin__lists, .af-admin__list.is-wide ol { grid-template-columns: minmax(0, 1fr); }
+  .af-admin__lists { gap: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .af-admin * { animation: none !important; transition: none !important; } }

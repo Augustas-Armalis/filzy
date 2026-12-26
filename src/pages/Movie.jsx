@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { countVisit } from "@/lib/movieAnalytics";
+import { countVisit, startPresence } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieLocation, saveMovieHistory } from "@/lib/movie";
 import { jumpTo, startSmoothScroll } from "@/lib/smoothScroll";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
@@ -61,7 +61,7 @@ export default function Movie() {
   const pressed = useRef(null);
   const pressedTop = useRef(0);
   const { view, media: active, play } = route;
-  useEffect(() => { countVisit(); }, []);
+  useEffect(() => { countVisit(); return startPresence(); }, []);
 
   useEffect(() => {
     let current = true;
