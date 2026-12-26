@@ -90,6 +90,8 @@ describe("film catalog", () => {
       tomatoesPage: "https://www.rottentomatoes.com/m/dune_2021",
       metacriticPage: "https://www.metacritic.com/movie/dune-part-one/",
     });
+    // A series often has a page but no score.
+    expect(parseScores([{ imdb: { value: "tt2" }, tomatoes: { value: "tv/dark" } }]).get("tt2")).toEqual({ tomatometer: null, metascore: null, tomatoesPage: "https://www.rottentomatoes.com/tv/dark" });
     const odd = parseScores([row("Q105584", "83%", { tomatoes: { value: "javascript:alert(1)" }, critic: {} })]).get("tt1");
     expect(odd.tomatoesPage).toBeUndefined();
   });

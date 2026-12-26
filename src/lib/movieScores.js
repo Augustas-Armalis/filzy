@@ -1,9 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 // Tomatometer and Metascore come from Wikidata, which needs no key and allows
-// cross-origin requests. It also names each title's page on both sites. Titles without a published score simply show none.
+// cross-origin requests. It also names each title's page on both sites. It has few
+// scores for series, so a missing one still carries its page.
 const ENDPOINT = "https://query.wikidata.org/sparql";
-const STORAGE_KEY = "afilm-scores-v3";
+const STORAGE_KEY = "afilm-scores-v4";
 const ROTTEN_TOMATOES = "Q105584";
 const METACRITIC = "Q150248";
 const TOMATOMETER = "Q108403393";
@@ -48,7 +49,9 @@ export function parseScores(bindings = []) {
     const site = String(row.site?.value || "");
     const method = String(row.method?.value || "");
     const entry = found.get(id) || { ...NONE };
-    if (site.endsWith(ROTTEN_TOMATOES)) {
+    if (!site) {
+      // This row only names the title's pages.
+    } else if (site.endsWith(ROTTEN_TOMATOES)) {
       const match = value.match(/^(\d{1,3})\s?%$/);
       if (!match || (method && !method.endsWith(TOMATOMETER)) || Number(match[1]) > 100) continue;
       if (entry.tomatometer == null || method) entry.tomatometer = Number(match[1]);
@@ -67,14 +70,22 @@ export function parseScores(bindings = []) {
   return found;
 }
 
-export async function fetchScores(ids) {
-  const query = `SELECT ?imdb ?score ?site ?method ?tomatoes ?critic WHERE { VALUES ?imdb { ${ids.map((id) => `"${id}"`).join(" ")} } `
-    + `VALUES ?site { wd:${ROTTEN_TOMATOES} wd:${METACRITIC} } `
-    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 ?site. OPTIONAL { ?review pq:P459 ?method } "
-    + "OPTIONAL { ?film wdt:P1258 ?tomatoes } OPTIONAL { ?film wdt:P1712 ?critic } }";
+async function ask(query) {
   const response = await fetch(`${ENDPOINT}?${new URLSearchParams({ query, format: "json" })}`);
   if (!response.ok) throw new Error("Scores are unavailable right now.");
-  return parseScores((await response.json()).results?.bindings);
+  return (await response.json()).results?.bindings || [];
+}
+
+export async function fetchScores(ids) {
+  const values = ids.map((id) => `"${id}"`).join(" ");
+  const query = `SELECT ?imdb ?score ?site ?method ?tomatoes ?critic WHERE { VALUES ?imdb { ${values} } `
+    + `VALUES ?site { wd:${ROTTEN_TOMATOES} wd:${METACRITIC} } `
+    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 ?site. OPTIONAL { ?review pq:P459 ?method } }";
+  const pages = `SELECT ?imdb ?tomatoes ?critic WHERE { VALUES ?imdb { ${values} } ?film wdt:P345 ?imdb. `
+    + "OPTIONAL { ?film wdt:P1258 ?tomatoes } OPTIONAL { ?film wdt:P1712 ?critic } }";
+  // One query for both takes far longer than two small ones.
+  const [rows, links] = await Promise.all([ask(query), ask(pages).catch(() => [])]);
+  return parseScores([...rows, ...links]);
 }
 
 async function flush() {
@@ -86,7 +97,7 @@ async function flush() {
   try {
     const found = await fetchScores(ids);
     const now = Date.now();
-    ids.forEach((id) => scores.set(id, [found.get(id) ?? NONE, now]));
+    ids.forEach((id) => scores.set(id, [{ ...NONE, ...found.get(id), known: true }, now]));
     persist();
   } catch {
     // Mark as asked for this visit only, so a failure is retried next time.

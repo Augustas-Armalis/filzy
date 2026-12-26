@@ -28,15 +28,19 @@ const metaBand = (score) => (score >= 61 ? "is-good" : score >= 40 ? "is-mixed" 
 
 // Each rating opens that title on its own site. Inside a button, where a link
 // cannot live, "plain" keeps them as text.
+// A score that does not exist yet is a dimmed icon and a dash.
 function Score({ href, className, title, label, children }) {
   if (!href) return <span role="img" className={className} title={title} aria-label={label}>{children}</span>;
   return <a className={className} href={href} target="_blank" rel="noreferrer" title={`Open on ${title}`} aria-label={`${label}, opens ${title}`}>{children}</a>;
 }
 
 export function Scores({ media, className, plain = false }) {
-  const { tomatometer, metascore, tomatoesPage, metacriticPage } = useScores(media.id);
+  const { tomatometer, metascore, tomatoesPage, metacriticPage, known } = useScores(media.id);
   const imdb = Number(media.rating) || 0;
-  if (!imdb && tomatometer == null && metascore == null) return null;
+  const missing = known && !plain;
+  const empty = !imdb && tomatometer == null && metascore == null;
+  if (empty && !missing) return null;
+  if (empty && Date.parse(media.released || "") > Date.now()) return <span className={cn("af-scores is-soon", className)}>Coming soon</span>;
   const fresh = tomatometer >= 60;
   const name = encodeURIComponent(media.title || "");
   const link = (page) => (plain ? undefined : page);
@@ -45,12 +49,15 @@ export function Scores({ media, className, plain = false }) {
       {imdb > 0 && (
         <Score href={link(/^tt\d+$/.test(media.id) ? `https://www.imdb.com/title/${media.id}/` : undefined)} title="IMDb" label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon className="is-imdb" />{imdb.toFixed(1)}</Score>
       )}
+      {!imdb && missing && <Score href={`https://www.imdb.com/title/${media.id}/`} className="is-none" title="IMDb" label="No IMDb score yet"><ImdbIcon />–</Score>}
       {tomatometer != null && (
         <Score href={link(tomatoesPage || `https://www.rottentomatoes.com/search?search=${name}`)} title="Rotten Tomatoes" label={`Rotten Tomatoes ${tomatometer} percent, ${fresh ? "fresh" : "rotten"}`}>{fresh ? <TomatoIcon className="is-fresh" /> : <SplatIcon className="is-rotten" />}{tomatometer}%</Score>
       )}
+      {tomatometer == null && missing && <Score href={tomatoesPage || `https://www.rottentomatoes.com/search?search=${name}`} className="is-none" title="Rotten Tomatoes" label="No Rotten Tomatoes score here yet"><TomatoIcon />–</Score>}
       {metascore != null && (
         <Score href={link(metacriticPage || `https://www.metacritic.com/search/${name}/`)} className="af-scores__meta" title="Metacritic" label={`Metacritic ${metascore} out of 100`}><MetacriticIcon className={metaBand(metascore)} />{metascore}</Score>
       )}
+      {metascore == null && missing && <Score href={metacriticPage || `https://www.metacritic.com/search/${name}/`} className="af-scores__meta is-none" title="Metacritic" label="No Metacritic score here yet"><MetacriticIcon />–</Score>}
     </span>
   );
 }
@@ -197,8 +204,9 @@ function emptySides(image) {
   }
 }
 
-// Letterboxd only catalogues films, so series have no button.
+// Letterboxd only catalogues films. A series card shows the icon dimmed.
 export function LetterboxdLink({ media, compact = false }) {
+  if (media.mediaType !== "movie" && compact) return <span role="img" className="af-icon-button af-card__out is-none" title="Letterboxd only has films" aria-label="Letterboxd only has films"><LetterboxdIcon size={22} /></span>;
   if (media.mediaType !== "movie" || !/^tt\d+$/.test(media.id)) return null;
   return (
     <a className={compact ? "af-icon-button af-card__out" : "af-button"} href={`https://letterboxd.com/imdb/${media.id}/`} target="_blank" rel="noreferrer" title="Open on Letterboxd" aria-label={compact ? `Open ${media.title} on Letterboxd` : undefined}>

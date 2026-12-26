@@ -86,6 +86,11 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .is-mixed { color: #ffbd3f; }
 .is-bad { color: #ff5a5a; }
 .af-scores svg { flex: none; }
+.af-scores > .is-none { color: rgba(255, 255, 255, 0.5); }
+.af-scores > .is-none svg { filter: grayscale(1); opacity: 0.6; }
+.af-scores.is-soon { color: rgba(255, 255, 255, 0.5); font-weight: 400; }
+.af-card__out.is-none { display: none; }
+.af-card__out.is-none svg { filter: grayscale(1); opacity: 0.45; }
 .af-swap { display: inline-grid; }
 .is-on > .af-swap svg { fill: currentColor; }
 .af-button.is-on .af-swap svg { fill: none; }
@@ -382,6 +387,8 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
   .af-header__nav button:hover, .af-header__search:hover, .af-back:hover, .af-search__close:hover { color: #fff !important; }
   .af-chips button:hover:not([aria-pressed="true"]), .af-toggle:hover:not([aria-pressed="true"]), .af-select:hover:not(.is-on) { background: var(--fill-strong) !important; color: #fff !important; }
   .af-hero__picker button:hover { opacity: 0.9; }
+  .af-hero__picker:hover i { animation-play-state: paused; }
+  .af-card__out.is-none { display: grid; cursor: default; }
   .af-chrome__row button:hover { background: rgba(255, 255, 255, 0.16); }
   .af-stage[data-phase="poster"]:hover .af-stage__play, .af-stage__play:hover { scale: 1.06; }
   .af-rail:hover .af-rail__arrow { opacity: 1; }

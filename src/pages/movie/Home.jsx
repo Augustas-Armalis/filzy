@@ -42,11 +42,11 @@ export function Hero({ items, paused, onSelect }) {
   const [index, setIndex] = useState(0);
   const media = items[index % Math.max(1, items.length)];
   useEffect(() => setIndex(0), [items[0]?.id]);
-  useEffect(() => {
-    if (paused || items.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
-    const timer = window.setTimeout(() => setIndex((current) => (current + 1) % items.length), HERO_SECONDS * 1000);
-    return () => window.clearTimeout(timer);
-  }, [index, items.length, paused]);
+  // The bar is the clock: when it fills, the next title comes. The style sheet
+  // holds it while the mouse rests on the cards.
+  const advance = () => {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) setIndex((current) => (current + 1) % items.length);
+  };
   // The next title is fetched early, so its logo is never seen loading.
   const titleReady = useLogoReady(media?.logo);
   const upcoming = items[(index + 1) % Math.max(1, items.length)];
@@ -111,7 +111,7 @@ export function Hero({ items, paused, onSelect }) {
           {items.map((item, itemIndex) => (
             <button key={item.id} type="button" onClick={() => setIndex(itemIndex)} aria-label={`Show ${item.title}`} aria-current={itemIndex === index}>
               <Artwork src={backdropUrl(item.background)} type={item.mediaType} />
-              <i key={itemIndex === index ? "on" : "off"} style={{ animationDuration: `${HERO_SECONDS}s`, animationPlayState: paused ? "paused" : "running" }} />
+              <i key={itemIndex === index ? "on" : "off"} style={{ animationDuration: `${HERO_SECONDS}s`, animationPlayState: paused ? "paused" : undefined }} onAnimationEnd={advance} />
             </button>
           ))}
         </Reveal>
