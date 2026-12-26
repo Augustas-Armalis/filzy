@@ -7,7 +7,7 @@ import { Attribution } from "@/components/Attribution";
 
 /*
   App shell shared by every page: the switching Unsplash background, the top
-  navbar (logo + nav frame), the "Powered by Contles" credit, and the required
+  navbar (logo + nav frame), the "Powered by Varkių Entertainment" credit, and the required
   Unsplash photo attribution. The routed page renders into the content area and
   controls its own layout. Grows with content (page scrolls, background
   stretches) — no empty space.

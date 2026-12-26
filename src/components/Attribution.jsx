@@ -4,11 +4,11 @@ import { withUtm } from "@/lib/unsplash";
   Unsplash attribution credit, required by the API Guidelines: every displayed
   photo must credit the photographer and Unsplash, with UTM-tagged links back to
   both profiles. Geist medium, -4% tracking, 14px (matching "Powered by
-  Contles"), white at 80% opacity brightening to 100% on hover. z-0 keeps both
+  Varkių Entertainment"), white at 80% opacity brightening to 100% on hover. z-0 keeps both
   credits behind the content boxes (<main> is z-10) while still above the
   full-bleed background photo.
 
-  Desktop: bottom-right (opposite "Powered by Contles" bottom-left).
+  Desktop: bottom-right (opposite "Powered by Varkių Entertainment" bottom-left).
   Mobile:  a full-width, centered strip pinned to the very bottom. Full width +
   text-center + wrapping means a long "Photo by Name on Unsplash" credit stays
   inside the viewport instead of overflowing and clipping at the screen edges.
