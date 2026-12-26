@@ -236,12 +236,20 @@ export function parseMovieShareSearch(search = "") {
 
 // Most titles have a page of their own, like /movie/tt1375666/, whose link
 // shows that film. The rest keep the older ?id= form. Both open the same way.
-export function parseMovieLocation({ pathname = "", search = "" }) {
+// Every film's own page says in its head whether it is a series. Read before the
+// app rewrites the head, so a link without a season still opens the series.
+const readServed = () => {
+  const read = (name) => document.querySelector(`meta[property="og:${name}"]`)?.content || "";
+  return { series: read("type") === "video.tv_show", id: read("url").match(/\/(tt\d{5,10})\/?$/)?.[1] };
+};
+const served = typeof document === "undefined" ? {} : readServed();
+
+export function parseMovieLocation({ pathname = "", search = "" }, page = served) {
   const params = new URLSearchParams(search);
   const id = pathname.match(/^\/movie\/(tt\d{5,10})\/?$/)?.[1];
   if (id) {
     params.set("id", id);
-    if (params.has("season")) params.set("type", "tv");
+    if (params.has("season") || (page.series && page.id === id)) params.set("type", "tv");
   }
   return parseMovieShareSearch(params);
 }
