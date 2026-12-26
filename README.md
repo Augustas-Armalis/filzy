@@ -45,6 +45,9 @@ press is what lets browsers start it with sound.
 Vidup turns a viewer away for about ten seconds after four quick reloads, so
 `reloadWait` paces them. It starts at 1080p until someone picks 2160p in its own
 menu, then remembers that for every film; the page can only lead people there.
+Safari starts films silent unless its Auto-Play setting allows the site, and
+then only M inside the frame brings sound. Vidup also remembers a volume turned
+down to nothing, so the player says which key fixes each case.
 Trailers come from Cinemeta, and the stills are frames YouTube keeps for each one.
 
 Shared links get their own title, text and artwork from `workers/share`, which

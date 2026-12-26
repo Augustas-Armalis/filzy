@@ -95,12 +95,12 @@ export function Hero({ items, paused, onSelect }) {
         <AnimatePresence mode="wait">
         <motion.div key={media.id} className="af-hero__copy" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"} exit="gone">
           <motion.div variants={lift}><TitleArt media={media} /></motion.div>
-          <motion.div variants={rise} className="af-meta">
+          <motion.div variants={lift} className="af-meta">
             <Scores media={media} />
             {[media.year, media.mediaType === "tv" ? "Series" : media.runtime, ...(media.genres || []).slice(0, 2)].filter(Boolean).map((item) => <span key={item}>{item}</span>)}
           </motion.div>
           {media.detail && <motion.p variants={rise}>{media.detail}</motion.p>}
-          <motion.div variants={rise} className="af-hero__actions">
+          <motion.div variants={lift} className="af-hero__actions">
             <button type="button" className="af-button is-primary" onClick={() => onSelect(media)}><Play size={16} fill="currentColor" strokeWidth={0} aria-hidden="true" />Play</button>
             <LetterboxdLink media={media} />
           </motion.div>

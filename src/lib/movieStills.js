@@ -4,31 +4,45 @@ const DARK = 6;
 
 const mean = (values) => values.reduce((sum, value) => sum + value, 0) / (values.length || 1);
 
-// Describes a 32 by 18 thumbnail of a frame, given one brightness per pixel.
-// Returns null for black fades and title cards, which are nearly all black.
+// Finds the picture inside black bars: the same trim on both sides, as shares of
+// the frame. A dark scene can fake a bar, so uneven edges only count as far as
+// both sides agree, and no film is trimmed past the widest real shape.
+export function pictureBox(light, width, height) {
+  const dark = (values) => mean(values) < DARK;
+  const row = (y) => dark(light.slice(y * width, (y + 1) * width));
+  const column = (x) => dark(Array.from({ length: height }, (_, y) => light[y * width + x]));
+  const trim = (size, isDark) => {
+    let edge = 0;
+    while (edge < size * 0.26 && isDark(edge) && isDark(size - 1 - edge)) edge += 1;
+    return edge ? (edge + 1) / size : 0;
+  };
+  return { x: trim(width, column), y: trim(height, row) };
+}
+
+// Null for black fades and title cards, which are nearly all black.
 export function readFrame(light) {
-  const row = (y) => light.slice(y * WIDTH, (y + 1) * WIDTH);
-  const column = (x) => Array.from({ length: HEIGHT }, (_, y) => light[y * WIDTH + x]);
-  const wide = [0, 1, HEIGHT - 2, HEIGHT - 1].every((y) => mean(row(y)) < DARK);
-  const narrow = !wide && [0, 1, 2, WIDTH - 3, WIDTH - 2, WIDTH - 1].every((x) => mean(column(x)) < DARK);
-  const picture = light.filter((_, index) => { const y = Math.floor(index / WIDTH); return y > 2 && y < HEIGHT - 3; });
-  const lit = picture.filter((value) => value > 14).length / picture.length;
-  if (lit < 0.3) return null;
-  return { wide, narrow, picture };
+  const lit = light.filter((value) => value > 14).length / light.length;
+  return lit < 0.3 ? null : { picture: light };
+}
+
+function brightness(image, width, height, box = { x: 0, y: 0 }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const { naturalWidth: w, naturalHeight: h } = image;
+  context.drawImage(image, box.x * w, box.y * h, w * (1 - 2 * box.x), h * (1 - 2 * box.y), 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  return Array.from({ length: width * height }, (_, index) => data[index * 4] * 0.21 + data[index * 4 + 1] * 0.72 + data[index * 4 + 2] * 0.07);
 }
 
 export function checkStill(image) {
   if (!image) return null;
   try {
-    const canvas = document.createElement("canvas");
-    canvas.width = WIDTH;
-    canvas.height = HEIGHT;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    context.drawImage(image, 0, 0, WIDTH, HEIGHT);
-    const { data } = context.getImageData(0, 0, WIDTH, HEIGHT);
-    const light = Array.from({ length: WIDTH * HEIGHT }, (_, index) => data[index * 4] * 0.21 + data[index * 4 + 1] * 0.72 + data[index * 4 + 2] * 0.07);
-    const frame = readFrame(light);
-    return frame && { src: image.src, ...frame };
+    const box = pictureBox(brightness(image, 160, 90), 160, 90);
+    const frame = readFrame(brightness(image, WIDTH, HEIGHT, box));
+    const shape = (image.naturalWidth * (1 - 2 * box.x)) / (image.naturalHeight * (1 - 2 * box.y));
+    return frame && { src: image.src, box, shape, ...frame };
   } catch {
     return null;
   }

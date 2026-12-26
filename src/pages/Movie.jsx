@@ -6,7 +6,7 @@ import { useWatchlist } from "@/lib/movieLibrary";
 import { useSeo } from "@/lib/seo";
 import { Browse, ContinueRail, Hero, MyList, ReleaseTimeline } from "@/pages/movie/Home";
 import { morph, onScreen } from "@/pages/movie/motion";
-import { Dock, Header, progressRatio, VIEWS } from "@/pages/movie/parts";
+import { Dock, Header, progressRatio, VIEWS, Wordmark } from "@/pages/movie/parts";
 import { SearchOverlay } from "@/pages/movie/SearchOverlay";
 import { preloadDetails, Watch } from "@/pages/movie/Watch";
 import "@/pages/movie.css";
@@ -205,7 +205,7 @@ export default function Movie() {
             </div>
           </>
         )}
-        <footer className="af-footer"><span className="af-wordmark">AFilm</span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
+        <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
       </div>
       {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
       {!active && <Dock views={views} view={view} onView={changeView} onSearch={openSearch} />}

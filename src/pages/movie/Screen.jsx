@@ -19,6 +19,8 @@ import { cn } from "@/lib/cn";
   way to receive (pause, seek, captions, mute) stop or reopen the frame at the
   current second. Vidup turns quick reloads away, so they are paced. A frame
   that is not allowed to autoplay with sound starts silent, which is our mute.
+  Safari ignores that and has its own Auto-Play setting: unless it allows this
+  site, films start silent and only M inside the frame turns the sound on.
 
   Vidup starts at 1080p until someone picks 2160p in its own menu, and keeps
   that choice for every film. The page cannot press it, so it leads you there.
@@ -56,6 +58,10 @@ function isAppleTouch() {
 const appleTouch = isAppleTouch();
 const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 const adIsDue = () => Date.now() - (Number(stored(AD_KEY)) || 0) > AD_PAUSE;
+// Safari starts films silent unless its Auto-Play setting allows this site. It
+// never says which, so the first film that starts with sound tells us.
+const SOUND_KEY = "afilm-safari-sound";
+let soundAllowed = !safari || stored(SOUND_KEY) === "yes";
 // Every time a Vidup frame was opened on this page, whichever film it was.
 const loads = [];
 let offered4k = false;
@@ -66,6 +72,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   const [phase, setPhase] = useState(autoStart ? "loading" : "poster");
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
   const [audible, setAudible] = useState(true);
+  const [volumeOff, setVolumeOff] = useState(false);
   const [guarded, setGuarded] = useState(() => stored(KEEP_KEY) !== "yes");
   const [adDue, setAdDue] = useState(adIsDue);
   const [chrome, setChrome] = useState(true);
@@ -87,6 +94,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   const lastSave = useRef(0);
   const lastReport = useRef(0);
   const announced = useRef(null);
+  const firstSound = useRef(-1);
+  const heard = useRef(-1);
   const filled = useRef(false);
   const leaving = useRef(0);
   const jammed = useRef(false);
@@ -154,12 +163,13 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     seekTimer.current = window.setTimeout(() => { pendingSeek.current = null; open(target); }, 450);
     wake();
   }, [open, wake]);
-  // Safari only gives sound to a press inside the frame, so there it stays with M.
+  // Reopening the frame carries this press along, which is what allows sound.
+  // Where Safari blocks that, and for a volume at zero, only the keys can help.
   const toggleSound = useCallback(() => {
-    if (safari) { setNotice("sound"); focusFrame(true); return; }
+    if (!soundAllowed || volumeOff || (safari && audible)) { setNotice("sound"); focusFrame(true); return; }
     if (live.current.phase === "held") { setSource((current) => ({ ...current, quiet: audible })); setAudible(!audible); return; }
     open(live.current.time, { quiet: audible });
-  }, [audible, focusFrame, open]);
+  }, [audible, focusFrame, open, volumeOff]);
   const skip = useCallback((seconds) => seek((pendingSeek.current ?? live.current.time) + seconds), [seek]);
 
   const leaveFullscreen = useCallback(() => {
@@ -262,7 +272,18 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
       const duration = Math.max(0, Number(data.data.duration) || 0);
       const playing = Boolean(data.data.playing);
       // Vidup reports this flag inverted: true means the sound is on.
-      const soundOn = Boolean(data.data.muted);
+      // Its volume key stops just above zero, unheard but not muted, and stays so
+      // for the next film.
+      const silent = Number(data.data.volume ?? 1) < 0.02;
+      const soundOn = Boolean(data.data.muted) && !silent;
+      setVolumeOff(silent);
+      // Before the first frame it always claims to have sound.
+      if (soundOn && playing && event === "timeupdate") heard.current = source.sequence;
+      if (safari && event === "timeupdate" && playing && firstSound.current !== source.sequence) {
+        firstSound.current = source.sequence;
+        soundAllowed = Boolean(data.data.muted);
+        store(SOUND_KEY, soundAllowed ? "yes" : "no");
+      }
       live.current.time = time;
       if (duration) live.current.duration = duration;
       if (announced.current !== null && announced.current !== `${soundOn}${data.data.volume}`) wake();
@@ -291,7 +312,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [next, onProgress, onTrack, wake]);
+  }, [next, onProgress, onTrack, source.sequence, wake]);
 
   useEffect(() => {
     setSlow(false);
@@ -303,14 +324,14 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   }, [open, phase, source.sequence, started]);
   useEffect(() => { if (phase === "playing" || phase === "paused") focusFrame(); }, [focusFrame, phase]);
   useEffect(() => {
-    if (!notice || phase === "loading" || phase === "poster") return undefined;
+    if (!notice || phase === "loading" || phase === "poster" || (notice === "sound" && !audible && heard.current !== source.sequence)) return undefined;
     const timer = window.setTimeout(() => setNotice(""), notice === "resumed" || notice === "quality" || appleTouch ? 9000 : 5000);
     return () => window.clearTimeout(timer);
-  }, [notice, phase === "loading" || phase === "poster"]);
+  }, [audible, notice, phase === "loading" || phase === "poster", source.sequence]);
   // If the browser still started it silent, say how to fix that once.
   useEffect(() => {
     if (phase !== "playing" || !guarded || source.quiet) return;
-    if (!audible) { setNotice("sound"); return; }
+    if (!audible) { if (heard.current !== source.sequence) setNotice("sound"); return; }
     if (touchOnly || offered4k || stored(QUALITY_KEY)) return;
     offered4k = true;
     setNotice((current) => current || "quality");
@@ -442,22 +463,22 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
               {scrub != null && <output style={{ "--ratio": ratio }}>{formatRuntime(scrub)}</output>}
             </div>
             <div className="af-chrome__row">
-              <button type="button" onClick={act(toggle)} aria-label={resting ? "Play" : "Pause"} title={resting ? "Play (Space)" : "Pause (Space)"}>{resting ? <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" /> : <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
-              <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" title="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
-              <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" title="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
-              {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" title="Next episode"><SkipForward {...icon} size={20} /></button>}
-              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={safari ? `Sound is ${audible ? "on" : "off"}. Press M to change it` : audible ? "Mute" : "Unmute"} title={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
+              <button type="button" onClick={act(toggle)} aria-label={resting ? "Play" : "Pause"} data-tip={resting ? "Play (Space)" : "Pause (Space)"}>{resting ? <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" /> : <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
+              <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" data-tip="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
+              <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" data-tip="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
+              {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" data-tip="Next episode"><SkipForward {...icon} size={20} /></button>}
+              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
-              <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" title={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
-              <button type="button" onClick={act(() => switchControls(false))} aria-label="Quality, servers and subtitles, in Vidup's player" title="Quality, servers, subtitles"><Settings {...icon} size={20} /></button>
-              <button type="button" onClick={act(toggleFullscreen)} aria-label={fullscreen || immersive ? "Exit full screen" : "Full screen"} title="Full screen (F)"><FullscreenIcon {...icon} size={20} /></button>
+              <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" data-tip={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
+              <button type="button" onClick={act(() => switchControls(false))} aria-label="Quality, servers and subtitles, in Vidup's player" data-tip="Quality, servers, subtitles"><Settings {...icon} size={20} /></button>
+              <button type="button" onClick={act(toggleFullscreen)} aria-label={fullscreen || immersive ? "Exit full screen" : "Full screen"} data-tip="Full screen (F)"><FullscreenIcon {...icon} size={20} /></button>
             </div>
           </div>
         )}
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
         {notice && guarded && !waiting && (
-          <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long")} role="status">
-            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
+          <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long", notice === "sound" && !appleTouch && !audible && "is-sound")} role="status">
+            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
           </div>
         )}
         </dialog>

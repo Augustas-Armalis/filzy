@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distinctStills, readFrame } from "@/lib/movieStills";
+import { distinctStills, pictureBox, readFrame } from "@/lib/movieStills";
 import { reloadWait } from "@/lib/movie";
 
 const frame = (paint) => Array.from({ length: 32 * 18 }, (_, index) => paint(index % 32, Math.floor(index / 32)));
@@ -9,10 +9,12 @@ describe("stills from trailers", () => {
     expect(readFrame(frame(() => 2))).toBeNull();
     expect(readFrame(frame((x, y) => (y === 9 && x > 8 && x < 24 ? 230 : 1)))).toBeNull();
   });
-  it("notices black bars above and beside the picture", () => {
-    expect(readFrame(frame((x, y) => (y < 2 || y > 15 ? 0 : 90)))).toMatchObject({ wide: true, narrow: false });
-    expect(readFrame(frame((x) => (x < 4 || x > 27 ? 0 : 90)))).toMatchObject({ wide: false, narrow: true });
-    expect(readFrame(frame(() => 90))).toMatchObject({ wide: false, narrow: false });
+  it("trims black bars above or beside the picture, and nothing else", () => {
+    const box = (paint) => pictureBox(frame(paint), 32, 18);
+    expect(box((x, y) => (y < 2 || y > 15 ? 0 : 90))).toEqual({ x: 0, y: 3 / 18 });
+    expect(box((x) => (x < 4 || x > 27 ? 0 : 90))).toEqual({ x: 5 / 32, y: 0 });
+    expect(box(() => 90)).toEqual({ x: 0, y: 0 });
+    expect(box((x, y) => (y < 6 ? 0 : 90))).toEqual({ x: 0, y: 0 });
   });
   it("keeps one of two nearly equal shots", () => {
     const a = { src: "a", ...readFrame(frame((x) => x * 6)) };

@@ -78,6 +78,17 @@ function TrailerCard({ trailer, film }) {
   );
 }
 
+// Shows the whole picture in its own shape, with any black bars left outside.
+function Still({ still: { src, box, shape }, alt = "" }) {
+  const w = 1 - 2 * box.x;
+  const h = 1 - 2 * box.y;
+  return (
+    <span className="af-frame" style={{ "--shape": shape }}>
+      <img src={src} alt={alt} decoding="async" draggable="false" style={{ width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-100 * box.x) / w}%`, top: `${(-100 * box.y) / h}%` }} />
+    </span>
+  );
+}
+
 function Lightbox({ stills, start, film, onClose }) {
   const dialog = useRef(null);
   const track = useRef(null);
@@ -101,7 +112,7 @@ function Lightbox({ stills, start, film, onClose }) {
   return (
     <dialog ref={dialog} className="af-lightbox" aria-label={`Stills from ${film}`} onKeyDown={press} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => { if (!event.target.closest("img, button")) onClose(); }}>
       <div ref={track} className="af-lightbox__track" onScroll={(event) => setIndex(Math.round(event.currentTarget.scrollLeft / event.currentTarget.clientWidth))}>
-        {stills.map((still, number) => <div key={still.src}><img className={cn(still.wide && "is-wide", still.narrow && "is-narrow")} src={still.src} alt={`${film}, still ${number + 1}`} draggable="false" /></div>)}
+        {stills.map((still, number) => <div key={still.src}><Still still={still} alt={`${film}, still ${number + 1}`} /></div>)}
       </div>
       <button type="button" className="af-rail__arrow is-left" hidden={index === 0} onClick={() => go(-1)} aria-label="Previous still"><ChevronLeft {...icon} /></button>
       <button type="button" className="af-rail__arrow is-right" hidden={index === stills.length - 1} onClick={() => go(1)} aria-label="Next still"><ChevronRight {...icon} /></button>
@@ -130,7 +141,7 @@ export function Extras({ trailers, film, onCover }) {
           <Rail label="Stills" className="af-rail--stills">
             {stills.map((still, index) => (
               <Reveal key={still.src} role="listitem" className="af-still">
-                <button type="button" onClick={() => setOpen(index)} aria-label={`Open still ${index + 1} of ${stills.length}`}><img className={cn("af-art", still.narrow && "is-narrow")} src={still.src} alt="" decoding="async" draggable="false" /></button>
+                <button type="button" onClick={() => setOpen(index)} aria-label={`Open still ${index + 1} of ${stills.length}`}><Still still={still} /></button>
               </Reveal>
             ))}
           </Rail>

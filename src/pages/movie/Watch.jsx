@@ -122,9 +122,9 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
         <motion.div className="af-about__main" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"}>
           <motion.div variants={lift}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>
           {current && <motion.p variants={rise} className="af-about__episode">Season {media.season || 1}, episode {media.episode || 1}: {current.title}</motion.p>}
-          <motion.div variants={rise} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
+          <motion.div variants={lift} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
           <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
-          <motion.div variants={rise} className="af-about__actions">
+          <motion.div variants={lift} className="af-about__actions">
             <LetterboxdLink media={media} />
             {details.trailers?.length > 0 && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />{details.trailers.length > 1 ? "Trailers" : "Trailer"}</button>}
             <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>

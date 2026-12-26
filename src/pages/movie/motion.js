@@ -49,7 +49,7 @@ function play(node, order) {
   const picture = node.matches(PICTURES);
   const from = { opacity: 0, transform: picture ? "translateY(34px) scale(0.965)" : "translateY(20px)" };
   const to = { opacity: 1, transform: "none" };
-  if (!picture) { from.filter = "blur(8px)"; to.filter = "blur(0px)"; }
+  if (!picture && !node.querySelector("img, svg, button")) { from.filter = "blur(8px)"; to.filter = "blur(0px)"; }
   node.animate([from, to], { duration: LENGTH, delay: Math.min(order * STEP, LONGEST_WAIT), easing: OUT, fill: "backwards" });
 }
 
