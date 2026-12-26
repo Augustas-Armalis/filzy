@@ -1,0 +1,44 @@
+/*
+  Puts a flat page element (the film's frame) on the screen inside the 3D room.
+  The element's own pixels are mapped through the same camera that draws the
+  room, and the result is one CSS matrix3d. The element never moves in the page,
+  so the film in it never restarts.
+*/
+
+// Column-major 4x4 product, the order WebGL and three.js use.
+export function multiply(a, b) {
+  const out = new Array(16).fill(0);
+  for (let column = 0; column < 4; column += 1) {
+    for (let row = 0; row < 4; row += 1) {
+      for (let k = 0; k < 4; k += 1) out[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
+    }
+  }
+  return out;
+}
+
+// "left, top, z" is the element's top left corner in the room, "scale" is metres
+// per pixel. Needs transform-origin: 0 0 on an element at the stage's corner.
+export function frameMatrix(viewProjection, { left, top, z = 0, scale }, { width, height }) {
+  const m = viewProjection;
+  const project = (x, y, depth, w) => {
+    const cx = m[0] * x + m[4] * y + m[8] * depth + m[12] * w;
+    const cy = m[1] * x + m[5] * y + m[9] * depth + m[13] * w;
+    const cw = m[3] * x + m[7] * y + m[11] * depth + m[15] * w;
+    return [(width / 2) * (cw + cx), (height / 2) * (cw - cy), cw];
+  };
+  const across = project(scale, 0, 0, 0);
+  const down = project(0, -scale, 0, 0);
+  const corner = project(left, top, z, 1);
+  // Only the ratio matters. Dividing by a positive size keeps the numbers small
+  // without flipping anything when the corner is behind the camera.
+  const size = Math.max(Math.abs(corner[2]), Math.abs(across[2] * width), Math.abs(down[2] * height), 1e-6);
+  const [ax, ay, aw, bx, by, bw, ox, oy, ow] = [...across, ...down, ...corner].map((value) => value / size);
+  return [ax, ay, 0, aw, bx, by, 0, bw, 0, 0, 1, 0, ox, oy, 0, ow];
+}
+
+export function applyMatrix(m, x, y) {
+  const w = m[3] * x + m[7] * y + m[15];
+  return { x: (m[0] * x + m[4] * y + m[12]) / w, y: (m[1] * x + m[5] * y + m[13]) / w, w };
+}
+
+export const cssMatrix = (m) => `matrix3d(${m.map((value) => Number(value.toFixed(12))).join(",")})`;

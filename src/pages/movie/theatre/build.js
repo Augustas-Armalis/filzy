@@ -1,0 +1,425 @@
+import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { floorAt, hallDepth, rowZ, screenOf } from "@/pages/movie/theatre/rooms";
+import { glowPoints, instances, Parts, place, plain, Prints, shaded } from "@/pages/movie/theatre/parts";
+import { Seating } from "@/pages/movie/theatre/seats";
+import { beam, bloom, emitter, halo, print, surface, wash } from "@/pages/movie/theatre/surfaces";
+import { exitSign, floorShade, letters } from "@/pages/movie/theatre/textures";
+
+/*
+  Builds the halls. All four share their bones: stepped floor, aisles with step
+  lights, painted row letters, a polished floor in front of the screen, exits,
+  speakers and the projector's window. Walls, ceiling and seats are their own.
+*/
+const STEPS = 36;
+
+function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0.5 }) {
+  const { width: wide, height: tall } = room.room;
+  const depth = hallDepth(room);
+  const half = wide / 2;
+  const { rows, rowPitch, rise, middle, pitch, aisle } = room.seats;
+  const group = new Group();
+
+  const edge = (row, x) => (row <= 0 ? 0 : rowZ(room, Math.min(row, rows), x) - rowPitch * 0.6);
+
+  // The stepped floor, one wide step for every row.
+  const floor = new Parts();
+  for (let row = 0; row <= rows; row += 1) {
+    const y = floorAt(room, row);
+    for (let i = 0; i < STEPS; i += 1) {
+      const x0 = -half + (i / STEPS) * wide;
+      const x1 = -half + ((i + 1) / STEPS) * wide;
+      const far = (x) => (row === rows ? depth : edge(row + 1, x));
+      floor.quad([x0, y, far(x0)], [x1, y, far(x1)], [x1, y, edge(row, x1)], [x0, y, edge(row, x0)]);
+      if (row > 0) floor.quad([x0, y, edge(row, x0)], [x1, y, edge(row, x1)], [x1, y - rise, edge(row, x1)], [x0, y - rise, edge(row, x0)], [0.9, 0.9, 0.3, 0.3]);
+    }
+  }
+  // Two aisles: a half step, a light in every step, and the row's letter.
+  const strips = new Parts();
+  const marks = new Prints();
+  const lights = [];
+  const spots = [];
+  for (const side of [-1, 1]) {
+    const x = side * ((middle * pitch) / 2 + aisle / 2);
+    for (let row = 1; row <= rows; row += 1) {
+      const y = floorAt(room, row);
+      const z = edge(row, x);
+      floor.box(aisle * 0.96, rise / 2, rowPitch * 0.36, x, y - rise * 0.75, z - rowPitch * 0.18, { shade: 0.95 });
+      for (const [level, at] of [[y - 0.012, z - 0.006], [y - rise / 2 - 0.012, z - rowPitch * 0.36 - 0.006]]) {
+        strips.box(aisle * 0.9, 0.014, 0.012, x, level, at);
+        lights.push([x - aisle * 0.25, level - 0.02, at - 0.04], [x + aisle * 0.25, level - 0.02, at - 0.04]);
+      }
+    }
+    for (let row = 0; row < rows; row += 1) {
+      const y = floorAt(room, row) + 0.006;
+      const z = edge(row, x) + rowPitch * (row ? 0.36 : 0);
+      const at = row ? z : rowZ(room, 0, x) - 0.1;
+      const s = 0.17;
+      marks.quad([x - s, y, at + s], [x + s, y, at + s], [x + s, y, at - s], [x - s, y, at - s], [row / 16, (row + 1) / 16]);
+    }
+  }
+  return {
+    group, wide, tall, depth, half,
+    finish(seats) {
+      seats.seats.forEach(({ x, z }) => spots.push({ x, z: z + 0.1 }));
+      const shade = { texture: floorShade({ width: wide, depth, spots, spread: Math.max(0.72, pitch * 0.98) }), width: wide, depth };
+      group.add(floor.mesh(surface(shared, { map: "carpet", span: 0.5, bump: 0.75, sheen: 0.35, floor: shade, ...carpet })));
+      group.add(strips.mesh(emitter(shared, { color: trim, level: 1.6, always: 0.05 })));
+      group.add(glowPoints(halo(shared, { color: trim.map((value) => value * 0.075), size: 0.42, always: 0.05 }), lights));
+      group.add(marks.mesh(print(shared, { texture: letters(16), level: letter, always: 0.012, cut: true }), 2));
+      group.add(seats.group);
+    },
+    // The wall the screen hangs on, with a hole exactly the size of the screen.
+    screenWall(material) {
+      const { width, height, bottom } = screenOf(room);
+      const s = width / 2;
+      const top = bottom + height;
+      const parts = new Parts()
+        .quad([-half, 0, 0], [half, 0, 0], [half, bottom, 0], [-half, bottom, 0])
+        .quad([-half, top, 0], [half, top, 0], [half, tall, 0], [-half, tall, 0])
+        .quad([-half, bottom, 0], [-s, bottom, 0], [-s, top, 0], [-half, top, 0])
+        .quad([s, bottom, 0], [half, bottom, 0], [half, top, 0], [s, top, 0]);
+      group.add(parts.mesh(material));
+      const air = new Mesh(new PlaneGeometry(wide, tall).translate(0, tall / 2, 0.06), bloom(shared));
+      air.renderOrder = 4;
+      group.add(air);
+    },
+    shell(material, { shade = 1 } = {}) {
+      const s = shade;
+      group.add(new Parts()
+        .quad([-half, 0, depth], [-half, 0, 0], [-half, tall, 0], [-half, tall, depth], [0.6 * s, 0.7 * s, 0.9 * s, 0.7 * s])
+        .quad([half, 0, 0], [half, 0, depth], [half, tall, depth], [half, tall, 0], [0.7 * s, 0.6 * s, 0.7 * s, 0.9 * s])
+        .quad([half, 0, depth], [-half, 0, depth], [-half, tall, depth], [half, tall, depth], [0.6, 0.6, 0.8, 0.8].map((value) => value * s))
+        .mesh(material));
+    },
+    lid(material, shade = 1) {
+      group.add(new Parts().quad([-half, tall, 0], [half, tall, 0], [half, tall, depth], [-half, tall, depth], shade).mesh(material));
+    },
+    // The polished floor in front of the screen, where the film is mirrored.
+    stage({ deep, high = 0.02, material = polish, light = true }) {
+      const front = new Parts().quad([-half, high, deep], [half, high, deep], [half, high, 0], [-half, high, 0], [1, 1, 0.8, 0.8]);
+      if (high > 0.05) front.quad([-half, 0, deep], [half, 0, deep], [half, high, deep], [-half, high, deep], [0.4, 0.4, 0.9, 0.9]);
+      group.add(front.mesh(surface(shared, material)));
+      if (light) group.add(new Parts().box(wide - 1, 0.018, 0.02, 0, Math.max(0.03, high - 0.03), deep + 0.012).mesh(emitter(shared, { color: trim, level: 0.9, always: 0.012 })));
+    },
+    exits() {
+      const doors = new Parts();
+      const signs = new Prints();
+      const glows = [];
+      const back = floorAt(room, rows);
+      for (const side of [-1, 1]) {
+        const x = side * (half - 2.6);
+        doors.box(1.7, 2.3, 0.08, x, back + 1.15, depth - 0.05, { round: 0.02 });
+        signs.quad([x + 0.28, back + 2.55, depth - 0.12], [x - 0.28, back + 2.55, depth - 0.12], [x - 0.28, back + 2.76, depth - 0.12], [x + 0.28, back + 2.76, depth - 0.12]);
+        glows.push([x, back + 2.65, depth - 0.2]);
+        const wall = side * (half - 0.5);
+        const [near, far] = side < 0 ? [2.6, 2.05] : [2.05, 2.6];
+        signs.quad([wall, 2.62, near], [wall, 2.62, far], [wall, 2.83, far], [wall, 2.83, near]);
+        glows.push([wall - side * 0.1, 2.72, 2.32]);
+        doors.box(0.08, 2.4, 1.6, side * (half - 0.42), 1.2, 2.32, { round: 0.02 });
+      }
+      group.add(doors.mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.03, rough: 0.3 })));
+      group.add(signs.mesh(print(shared, { texture: exitSign(), level: 0.9, always: 0.12 })));
+      group.add(glowPoints(halo(shared, { color: [0.004, 0.05, 0.022], size: 1.5, always: 0.2 }), glows));
+    },
+    // Speakers along the walls, tipped towards the seats.
+    speakers({ high, inset = 0.5, count = 5 }) {
+      const boxes = new Parts();
+      for (let i = 0; i < count; i += 1) {
+        const z = 5 + (i * (depth - 8)) / (count - 1);
+        for (const side of [-1, 1]) {
+          const y = high + Math.max(0, (z - 9) * 0.05);
+          boxes.box(0.42, 0.66, 0.5, side * (half - inset), y, z, { round: 0.03, segments: 2, turn: side * -0.3 });
+          boxes.box(0.03, 0.5, 0.36, side * (half - inset - 0.215), y, z + 0.06, { round: 0.012, turn: side * -0.3, shade: 0.3 });
+        }
+      }
+      group.add(boxes.mesh(surface(shared, { tone: [0.028, 0.027, 0.026], gloss: 0.03, rough: 0.25 })));
+    },
+    projector(high) {
+      const at = [0, high, depth - 0.1];
+      const { width, bottom, height } = screenOf(room);
+      const corners = [[-width / 2, bottom], [width / 2, bottom], [width / 2, bottom + height], [-width / 2, bottom + height]];
+      const positions = []; const along = [];
+      corners.forEach((corner, index) => {
+        const next = corners[(index + 1) % 4];
+        positions.push(...at, corner[0], corner[1], 0.02, next[0], next[1], 0.02);
+        along.push(0, 1, 1);
+      });
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+      geometry.setAttribute("along", new BufferAttribute(new Float32Array(along), 1));
+      const cone = new Mesh(geometry, beam(shared));
+      cone.renderOrder = 6;
+      group.add(cone, glowPoints(halo(shared, { color: [0.8, 0.76, 0.7], size: 1, always: 0.3 }), [[0, high, depth - 0.25]]));
+      group.add(new Parts().box(2.6, 0.9, 0.1, 0, high, depth - 0.02, { round: 0.03 }).mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.06, rough: 0.04 })));
+    },
+    // Downlights sunk into the ceiling. The same grid lights the seats in the shader.
+    downlights({ gap: [gx, gz], reach, from = 4, power, size = 0.07, extra = 0 }) {
+      const discs = []; const glows = [];
+      const start = from % gz;
+      for (let z = start; z < depth - 1.5; z += gz) {
+        if (z < from - 0.01) continue;
+        for (let x = 0; x <= reach + 0.01; x += gx) for (const side of x ? [-1, 1] : [1]) { discs.push(place(side * x, tall - 0.015, z)); glows.push([side * x, tall - 0.08, z]); }
+      }
+      for (let i = 0; i < extra; i += 1) {
+        const x = (((i * 0.618034) % 1) - 0.5) * (wide - 3);
+        const z = 2.5 + ((i * 0.754878) % 1) * (depth - 4.5);
+        discs.push(place(x, tall - 0.015, z, 0, [0.55, 1, 0.55])); glows.push([x, tall - 0.08, z]);
+      }
+      group.add(instances(shaded(new CylinderGeometry(size, size, 0.02, 14)), emitter(shared, { color: [1, 0.9, 0.76], level: 5 }), discs));
+      group.add(glowPoints(halo(shared, { color: [0.3, 0.25, 0.19], size: 0.75 }), glows));
+      return { down: [gx, gz, tall, power], downEdge: [reach + 0.1, from - 0.1, depth - 1.5, start] };
+    },
+  };
+}
+
+const rakeOf = (room, lift = 0) => [room.seats.first, room.seats.rowPitch, room.seats.rise, room.seats.rows + lift];
+
+/* Vilnia: all black, long curved rows, dotted carpet, a ceiling of pinpoints. */
+function vilnia(room, shared, fine) {
+  const hall = bones(room, shared, { carpet: { tone: [0.03, 0.028, 0.027], pattern: 1, mark: [0.26, 0.235, 0.21] }, trim: [1, 0.86, 0.68] });
+  const { group, wide, tall, depth, half } = hall;
+  const gap = 2.6;
+  hall.shell(surface(shared, { tone: [0.012, 0.012, 0.012] }));
+  hall.lid(surface(shared, { tone: [0.009, 0.009, 0.009], gloss: 0.02, rough: 0.4 }));
+  hall.screenWall(surface(shared, { tone: [0.012, 0.012, 0.012], map: "weave", span: 0.4 }));
+  // Tall perforated panels with a thin shadow between them.
+  const panels = [];
+  for (let z = 1.45; z < depth; z += gap) for (const side of [-1, 1]) panels.push([side, z]);
+  const boards = new Parts();
+  panels.forEach(([side, z]) => {
+    for (let y = 0; y < tall; y += 4.1) boards.box(0.2, 4.04, gap - 0.05, side * (half - 0.1), y + 2.05, z, { round: 0.02, shade: (x, high) => 0.75 + 0.25 * (high / tall) });
+  });
+  group.add(boards.mesh(surface(shared, { tone: [0.036, 0.034, 0.033], map: "weave", span: 0.35, bump: 0.4, gloss: 0.02, rough: 0.3, pattern: 3, wash: [gap * 2, 1.45 + gap / 2 + gap, 3.1, 9], rake: rakeOf(room) })));
+  // A line of light that climbs along the wall with the rows.
+  const line = new Parts();
+  const rail = new Parts();
+  for (let z = 1.5; z < depth - 0.4; z += 0.5) {
+    const y = (at) => 1.05 + floorAt(room, Math.max(0, Math.min(room.seats.rows, (at - room.seats.first) / room.seats.rowPitch + 0.4)));
+    for (const side of [-1, 1]) {
+      const x = side * (half - 0.235);
+      const [a, b] = side < 0 ? [z + 0.5, z] : [z, z + 0.5];
+      line.quad([x, y(a), a], [x, y(b), b], [x, y(b) + 0.022, b], [x, y(a) + 0.022, a]);
+      rail.quad([x - side * 0.05, y(a) + 0.04, a], [x - side * 0.05, y(b) + 0.04, b], [x - side * 0.05, y(b) + 0.13, b], [x - side * 0.05, y(a) + 0.13, a]);
+    }
+  }
+  group.add(line.mesh(emitter(shared, { color: [1, 0.84, 0.64], level: 1.8, always: 0.03 })), rail.mesh(surface(shared, { tone: [0.03, 0.03, 0.03], gloss: 0.08, rough: 0.1 })));
+  // Black rafts hang below the ceiling.
+  const rafts = new Parts();
+  for (let z = 6; z < depth - 3; z += 6.2) for (const x of [-8.4, 0, 8.4]) rafts.box(7.2, 0.12, 4.6, x, tall - 0.55, z, { round: 0.04, shade: 0.7 });
+  group.add(rafts.mesh(surface(shared, { tone: [0.02, 0.02, 0.02], map: "plaster", span: 2, gloss: 0.015, rough: 0.4 })));
+  hall.stage({ deep: 4.4, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3, bump: 0.012, gloss: 0.075, rough: 0.035 } });
+  const lights = hall.downlights({ gap: [4.2, 6.2], reach: 12.6, from: 9.1, power: 75, extra: fine ? 60 : 24 });
+  hall.speakers({ high: 9.6 });
+  hall.exits();
+  hall.projector(tall - 3.4);
+  const seating = new Seating(room, shared, fine);
+  hall.finish(seating);
+  return { group, seating, lamps: [[0, tall - 3, 12, 34], [0, tall - 4, 24, 30], [0, 7, 7, 8]], lampColor: [1, 0.87, 0.72], ambient: 0.07, ...lights };
+}
+
+/* Colossus: a hall like a shaft, sound panels seven floors high. */
+function colossus(room, shared, fine) {
+  const hall = bones(room, shared, { carpet: { tone: [0.04, 0.036, 0.034] }, trim: [1, 0.8, 0.56] });
+  const { group, wide, tall, depth, half } = hall;
+  const { width, height, bottom } = screenOf(room);
+  hall.shell(surface(shared, { tone: [0.014, 0.0135, 0.013] }));
+  hall.lid(surface(shared, { tone: [0.008, 0.008, 0.008] }));
+  hall.screenWall(surface(shared, { tone: [0.01, 0.01, 0.01], map: "weave", span: 0.4 }));
+  // A slim frame around the screen that catches its light.
+  const s = width / 2 + 0.14;
+  group.add(new Parts()
+    .box(0.24, height + 0.5, 0.26, -s, bottom + height / 2, 0.13, { round: 0.03 }).box(0.24, height + 0.5, 0.26, s, bottom + height / 2, 0.13, { round: 0.03 })
+    .box(width + 0.04, 0.24, 0.26, 0, bottom - 0.13, 0.13, { round: 0.03 }).box(width + 0.04, 0.24, 0.26, 0, bottom + height + 0.13, 0.13, { round: 0.03 })
+    .mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.05, rough: 0.2 })));
+  // Panels lean in and out like a folded screen, light slips out between them.
+  const step = 3.4;
+  const panels = new Parts();
+  const slots = new Parts();
+  const washes = new Parts();
+  for (let index = 0, z = 1.9; z < depth; z += step, index += 1) {
+    for (const side of [-1, 1]) {
+      for (let y = 0, tier = 0; y < tall; y += 5.2, tier += 1) {
+        const out = 0.3 + 0.24 * ((index + tier) % 2);
+        panels.box(out, 5.08, step - 0.26, side * (half - out / 2), y + 2.6, z, { round: 0.05, segments: 2, turn: side * 0.028 * ((index % 2) * 2 - 1), shade: (x, high) => 0.6 + 0.4 * Math.min(1, high / 14) });
+      }
+      const at = z + step / 2;
+      if (at > depth - 0.6) continue;
+      slots.box(0.03, tall * 0.7, 0.05, side * (half - 0.05), tall * 0.5, at);
+      const x = side * (half - 0.56);
+      for (const end of [-1, 1]) washes.quad([x, tall * 0.15, at + end * 0.13], [x, tall * 0.15, at + end * 1.5], [x, tall * 0.85, at + end * 1.5], [x, tall * 0.85, at + end * 0.13], [1, 0, 0, 1]);
+    }
+  }
+  group.add(panels.mesh(surface(shared, { tone: [0.05, 0.046, 0.043], map: "weave", span: 0.3, bump: 0.55, sheen: 0.4 })), slots.mesh(emitter(shared, { color: [1, 0.78, 0.52], level: 2.2 })), washes.mesh(wash(shared, { color: [0.075, 0.05, 0.03] }), 4));
+  // Long black baffles across the ceiling.
+  const baffles = [];
+  for (let z = 3; z < depth - 1; z += 1.25) baffles.push(place(0, tall - 0.7, z));
+  group.add(instances(new Parts().box(wide - 2, 1.1, 0.12, 0, 0, 0, { round: 0.04, shade: (x, y) => 0.4 + 0.6 * (0.5 - y) }).geometry(), surface(shared, { tone: [0.03, 0.029, 0.028], map: "weave", span: 0.4, sheen: 0.3 }), baffles));
+  hall.stage({ deep: 5.6, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3.4, bump: 0.01, gloss: 0.08, rough: 0.028 } });
+  const lights = hall.downlights({ gap: [5.4, 5.6], reach: 10.9, from: 10, power: 230, size: 0.12 });
+  hall.speakers({ high: 13, inset: 0.85, count: 5 });
+  hall.exits();
+  hall.projector(tall - 6);
+  const seating = new Seating(room, shared, fine);
+  hall.finish(seating);
+  return { group, seating, lamps: [[0, 16, 14, 34], [0, 18, 26, 30], [-13, 8, 14, 10], [13, 8, 14, 10]], lampColor: [1, 0.82, 0.62], ambient: 0.03, ...lights };
+}
+
+/* Noir: black lacquer that mirrors the film, and ribbons of light along the walls. */
+function noir(room, shared, fine) {
+  const hall = bones(room, shared, { carpet: { tone: [0.02, 0.018, 0.017] }, trim: [1, 0.6, 0.32] });
+  const { group, wide, tall, depth, half } = hall;
+  const lacquer = { tone: [0.008, 0.0078, 0.0076], map: "plaster", span: 3.6, bump: 0.008, gloss: 0.075, rough: 0.024 };
+  hall.shell(surface(shared, { tone: [0.01, 0.01, 0.01] }));
+  hall.lid(surface(shared, { tone: [0.006, 0.006, 0.006], gloss: 0.02, rough: 0.2 }));
+  hall.screenWall(surface(shared, { tone: [0.008, 0.008, 0.008], map: "weave", span: 0.4 }));
+  const boards = new Parts();
+  for (let z = 1.6; z < depth; z += 3.2) for (const side of [-1, 1]) boards.box(0.24, tall, 3.16, side * (half - 0.12), tall / 2, z, { round: 0.018 });
+  group.add(boards.mesh(surface(shared, lacquer)));
+  // The ribbons start low at the back, sweep up and run into the screen wall.
+  const ribbons = new Parts();
+  const washes = new Parts();
+  const curve = (t, k) => { const rake = floorAt(room, room.seats.rows) * Math.max(0, Math.min(1, (t * depth - 6) / (depth - 9))); return 1.5 + rake * 0.8 + k * (1.05 + 0.75 * Math.sin(t * Math.PI * 0.95 + 0.25)) + 0.35 * Math.sin(t * 7.5 + k * 0.9); };
+  const cuts = fine ? 96 : 48;
+  for (let k = 0; k < 4; k += 1) {
+    const thick = 0.026 + 0.012 * (k === 1);
+    for (let i = 0; i < cuts; i += 1) {
+      const [t0, t1] = [i / cuts, (i + 1) / cuts];
+      const [z0, z1] = [0.12 + t0 * (depth - 0.2), 0.12 + t1 * (depth - 0.2)];
+      const [y0, y1] = [curve(t0, k), curve(t1, k)];
+      for (const side of [-1, 1]) {
+        const x = side * (half - 0.262);
+        const [a, b, ya, yb] = side < 0 ? [z1, z0, y1, y0] : [z0, z1, y0, y1];
+        ribbons.quad([x, ya, a], [x, yb, b], [x, yb + thick, b], [x, ya + thick, a]);
+        const soft = 0.42;
+        washes.quad([x, ya + thick, a], [x, yb + thick, b], [x, yb + soft, b], [x, ya + soft, a], [1, 1, 0, 0]);
+        washes.quad([x, ya - soft, a], [x, yb - soft, b], [x, yb, b], [x, ya, a], [0, 0, 1, 1]);
+      }
+    }
+  }
+  group.add(ribbons.mesh(emitter(shared, { color: [1, 0.5, 0.2], level: 2.4, always: 0.012 })), washes.mesh(wash(shared, { color: [0.12, 0.045, 0.014], always: 0.01 }), 4));
+  // A ceiling in three steps, light hidden behind every edge.
+  const steps = new Parts();
+  const coves = new Parts();
+  const spill = new Parts();
+  [[wide - 5, tall - 0.55], [wide - 11, tall - 1.1]].forEach(([across, y], index) => {
+    steps.box(across, 0.24, depth - 6 - index * 4, 0, y, depth / 2 + 1, { round: 0.1, segments: 3, shade: 1 });
+    const long = depth - 6.4 - index * 4;
+    const above = y + 0.33 - (index ? 0.05 : 0);
+    for (const side of [-1, 1]) {
+      coves.box(0.04, 0.04, long, side * (across / 2 - 0.25), y + 0.17, depth / 2 + 1);
+      spill.quad([side * (across / 2 - 0.1), above, depth / 2 + 1 - long / 2], [side * (across / 2 + 1.9), above, depth / 2 + 1 - long / 2], [side * (across / 2 + 1.9), above, depth / 2 + 1 + long / 2], [side * (across / 2 - 0.1), above, depth / 2 + 1 + long / 2], [1, 0, 0, 1]);
+    }
+  });
+  group.add(steps.mesh(surface(shared, { tone: [0.014, 0.0135, 0.013], gloss: 0.045, rough: 0.09 })), coves.mesh(emitter(shared, { color: [1, 0.52, 0.22], level: 1.6 })), spill.mesh(wash(shared, { color: [0.15, 0.062, 0.022] }), 4));
+  hall.stage({ deep: 4.4, material: lacquer });
+  const lights = hall.downlights({ gap: [4.4, 4.1], reach: 8.9, from: 8.2, power: 34, size: 0.05 });
+  hall.exits();
+  hall.projector(tall - 2.3);
+  const seating = new Seating(room, shared, fine);
+  hall.finish(seating);
+  const lamps = [];
+  for (const side of [-1, 1]) for (const z of [7, 16, 25]) lamps.push([side * (half - 1.4), 3 + floorAt(room, Math.max(0, (z - 8) / 2)), z, 2.2]);
+  return { group, seating, lamps, lampColor: [1, 0.72, 0.5], ambient: 0.03, ...lights };
+}
+
+/* Palace: a premiere theatre. Red velvet, walnut slats, bronze, a real curtain. */
+function palace(room, shared, fine) {
+  const hall = bones(room, shared, { carpet: { tone: [0.07, 0.009, 0.011], pattern: 2, mark: [0.2, 0.095, 0.035] }, trim: [1, 0.68, 0.38] });
+  const { group, wide, tall, depth, half } = hall;
+  const { width, height, bottom } = screenOf(room);
+  const walnut = { tone: [0.13, 0.058, 0.028], map: "wood", span: 1.5, bump: 0.12, gloss: 0.035, rough: 0.14 };
+  const bronze = surface(shared, { tone: [0.3, 0.165, 0.06], gloss: 0.3, rough: 0.12, sheen: 0.4 });
+  hall.shell(surface(shared, { tone: [0.03, 0.013, 0.01], map: "velvet", span: 0.6 }));
+  hall.lid(surface(shared, { tone: [0.05, 0.03, 0.02], map: "plaster", span: 2 }));
+  hall.screenWall(surface(shared, { tone: [0.012, 0.01, 0.01] }));
+  // Walnut slats that swell like a slow wave, with bronze pillars between the bays.
+  const slats = [];
+  const gap = fine ? 0.21 : 0.42;
+  const bay = 5.1;
+  for (let z = 2.2; z < depth - 0.1; z += gap) {
+    const t = ((z - 2.2) % bay) / bay;
+    if (t < 0.075 || t > 0.985) continue;
+    const swell = 0.2 + 0.26 * Math.sin(t * Math.PI) ** 0.8;
+    for (const side of [-1, 1]) slats.push(place(side * (half - swell / 2), 0, z, 0, [swell, 1, gap / 0.21]));
+  }
+  const slat = new Parts().box(1, tall - 1.6, 0.13, 0, (tall - 1.6) / 2 + 0.6, 0, { shade: (x, y) => 0.5 + 0.5 * Math.sin(Math.min(1, y / tall + 0.1) * 2.6) }).geometry();
+  group.add(instances(slat, surface(shared, { ...walnut, wash: [bay, 2.2 + bay / 2, 2.5, 7.5], rake: rakeOf(room) }), slats));
+  const gold = new Parts();
+  const wood = new Parts();
+  const globes = [];
+  const lamps = [];
+  for (let z = 2.35, index = 0; z < depth; z += bay, index += 1) {
+    for (const side of [-1, 1]) {
+      wood.box(0.6, tall, 0.62, side * (half - 0.3), tall / 2, z, { round: 0.04, segments: 2, shade: (x, y) => 0.6 + 0.4 * (y / tall) });
+      for (const line of [-0.2, 0, 0.2]) gold.box(0.03, tall - 1.8, 0.035, side * (half - 0.615), tall / 2, z + line, { round: 0.012 });
+      const y = 3.4 + floorAt(room, Math.max(0, (z - 9) / room.seats.rowPitch));
+      gold.box(0.12, 0.07, 0.4, side * (half - 0.66), y + 0.5, z, { round: 0.02 }).box(0.12, 0.07, 0.4, side * (half - 0.66), y - 0.5, z, { round: 0.02 });
+      globes.push([side * (half - 0.74), y, z]);
+      if (index % 2 && lamps.length < 4) lamps.push([side * (half - 1.6), y, z, 5]);
+    }
+  }
+  const glass = new Parts();
+  globes.forEach(([x, y, z]) => { for (const k of [-0.13, 0, 0.13]) glass.add(new CylinderGeometry(0.035, 0.035, 0.9, 12).translate(x, y, z + k)); });
+  group.add(glass.mesh(emitter(shared, { color: [1, 0.62, 0.3], level: 2.6, always: 0.015 })), glowPoints(halo(shared, { color: [0.2, 0.1, 0.04], size: 2.8, always: 0.015 }), globes));
+  // The arch around the screen.
+  const column = width / 2 + 1.25;
+  const top = bottom + height + 0.75;
+  for (const side of [-1, 1]) {
+    wood.box(half - column + 0.1, tall, 1.1, side * (half + column) / 2, tall / 2, 0.75, { shade: 0.85 });
+    for (const line of [0, 0.3, 0.6]) gold.box(0.05, top, 0.06, side * (column + 0.1 + line), top / 2, 1.32, { round: 0.015 });
+  }
+  wood.box(wide, tall - top, 1.1, 0, (tall + top) / 2, 0.75, { shade: 0.85 });
+  for (const line of [0.1, 0.4, 0.7]) gold.box(column * 2 + line * 2, 0.055, 0.06, 0, top + line, 1.32, { round: 0.015 });
+  for (let i = -11; i <= 11; i += 1) {
+    const long = 0.9 + (i % 2 ? 0 : 0.45);
+    gold.add(new RoundedBoxGeometry(0.04, long, 0.05, 1, 0.014).translate(0, long / 2 + 0.42, 0).rotateZ(i * 0.13).translate(0, top + 0.92, 1.33), 1);
+  }
+  gold.add(new SphereGeometry(0.34, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, top + 0.92, 1.3), 1);
+  // Coffered ceiling, each field lit from behind its frame.
+  const spill = new Parts();
+  const coves = new Parts();
+  const across = 3; const deep = Math.max(3, Math.round((depth - 5) / 6.5));
+  const [fw, fd] = [(wide - 3) / across, (depth - 5) / deep];
+  for (let i = 0; i < across; i += 1) {
+    for (let j = 0; j < deep; j += 1) {
+      const x = -((across - 1) * fw) / 2 + i * fw;
+      const z = 3.8 + (j + 0.5) * fd;
+      const [w, d] = [fw - 1.5, fd - 1.5];
+      wood.box(w, 0.2, d, x, tall - 0.72, z, { round: 0.06, segments: 2, shade: 0.8 });
+      const y = tall - 0.02;
+      const e = 1.1;
+      spill.quad([x - w / 2, y, z - d / 2], [x + w / 2, y, z - d / 2], [x + w / 2 + e, y, z - d / 2 - e], [x - w / 2 - e, y, z - d / 2 - e], [1, 1, 0, 0]);
+      spill.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2 + e, y, z + d / 2 + e], [x - w / 2 - e, y, z + d / 2 + e], [1, 1, 0, 0]);
+      spill.quad([x - w / 2, y, z - d / 2], [x - w / 2, y, z + d / 2], [x - w / 2 - e, y, z + d / 2 + e], [x - w / 2 - e, y, z - d / 2 - e], [1, 1, 0, 0]);
+      spill.quad([x + w / 2, y, z - d / 2], [x + w / 2, y, z + d / 2], [x + w / 2 + e, y, z + d / 2 + e], [x + w / 2 + e, y, z - d / 2 - e], [1, 1, 0, 0]);
+      for (const end of [-1, 1]) { coves.box(w - 0.3, 0.05, 0.05, x, tall - 0.58, z + end * (d / 2 - 0.12)); coves.box(0.05, 0.05, d - 0.3, x + end * (w / 2 - 0.12), tall - 0.58, z); }
+      gold.box(w + 0.08, 0.05, 0.05, x, tall - 0.8, z - d / 2, { round: 0.015 }).box(w + 0.08, 0.05, 0.05, x, tall - 0.8, z + d / 2, { round: 0.015 });
+    }
+  }
+  group.add(wood.mesh(surface(shared, walnut)), gold.mesh(bronze), coves.mesh(emitter(shared, { color: [1, 0.66, 0.36], level: 2 })), spill.mesh(wash(shared, { color: [0.42, 0.22, 0.1] }), 4));
+  // The curtain is folded in the shader: x runs from the edge to the middle.
+  const high = top - 0.85;
+  const folds = [-1, 1].map((side) => {
+    const sheet = new PlaneGeometry(1, high, fine ? 560 : 260, 4);
+    const at = sheet.attributes.position;
+    for (let i = 0; i < at.count; i += 1) at.setXYZ(i, at.getX(i) + 0.5, at.getY(i) + high / 2 + 0.85, side);
+    return shaded(plain(sheet), (x, y) => 0.5 + 0.5 * Math.min(1, (y - 0.85) / 2.5));
+  });
+  shared.uCurtainFrom.value.set(column + 0.05, 0.5, 0, 0);
+  const curtain = new Mesh(mergeGeometries(folds), surface(shared, { tone: [0.25, 0.013, 0.017], sheen: 0.8, curtain: true }));
+  curtain.frustumCulled = false;
+  group.add(curtain);
+  hall.stage({ deep: 3.4, high: 0.85, material: { ...walnut, tone: [0.07, 0.03, 0.015], span: 2.4, bump: 0.03, gloss: 0.06, rough: 0.045 } });
+  const lights = hall.downlights({ gap: [fw / 2, fd / 2], reach: fw + 0.1, from: 3.8 + fd, power: 50, size: 0.05 });
+  hall.exits();
+  hall.projector(tall - 3.6);
+  const seating = new Seating(room, shared, fine);
+  hall.finish(seating);
+  lamps.push([0, tall - 4, 14, 20], [0, tall - 3.6, 24, 12]);
+  return { group, seating, lamps, lampColor: [1, 0.72, 0.46], ambient: 0.05, ...lights };
+}
+
+const BUILDERS = { vilnia, colossus, noir, palace };
+export const buildRoom = (room, shared, fine) => BUILDERS[room.id](room, shared, fine);

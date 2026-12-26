@@ -90,7 +90,11 @@ export default function Movie() {
     fetch(`/movie/${active.id}/`, { method: "HEAD" }).then(({ ok }) => {
       ownPages.set(active.id, ok);
       if (parseMovieLocation(window.location)?.id !== active.id) return;
-      window.history.replaceState(window.history.state, "", buildMovieShareUrl(active, window.location.href, { ownPage: ok }));
+      const url = new URL(buildMovieShareUrl(active, window.location.href, { ownPage: ok }));
+      // A premiere invite keeps its hall, row and time.
+      const shared = new URLSearchParams(window.location.search);
+      ["room", "row", "at"].forEach((name) => { if (shared.has(name)) url.searchParams.set(name, shared.get(name)); });
+      window.history.replaceState(window.history.state, "", url);
     }).catch(() => {});
   }, [active]);
 

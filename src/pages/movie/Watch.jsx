@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Clapperboard, Clock, Play, Share2 } from "lucide-react";
+import { Armchair, ArrowLeft, Check, Clapperboard, Clock, Play, Share2 } from "lucide-react";
 import { buildMovieShareUrl, fetchMediaDetails, saveMovieHistory } from "@/lib/movie";
 import { backdropUrl, mediaKey } from "@/lib/movieCatalog";
 import { motion } from "framer-motion";
@@ -8,6 +8,7 @@ import { Extras } from "@/pages/movie/Extras";
 import { Reveal } from "@/pages/movie/Reveal";
 import { Artwork, icon, PosterCard, progressRatio, LetterboxdLink, Rail, Scores, TitleArt, useLogoReady } from "@/pages/movie/parts";
 import { Screen } from "@/pages/movie/Screen";
+import { parsePremiere, whenText } from "@/pages/movie/theatre/premiere";
 import { cn } from "@/lib/cn";
 
 const detailCache = new Map();
@@ -63,6 +64,9 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
   const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailers: [] }));
   const [copied, setCopied] = useState(false);
   const [viewing, setViewing] = useState(false);
+  // A premiere link opens the theatre by itself.
+  const [premiere, setPremiere] = useState(() => parsePremiere(window.location.search));
+  const [cinema, setCinema] = useState(() => Boolean(premiere));
   // A shared link knows nothing but the id, so its title waits for the details.
   const [answered, setAnswered] = useState(Boolean(media.logo));
   const logoReady = useLogoReady(details.logo);
@@ -117,7 +121,7 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
-      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered || viewing} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
+      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered || viewing} cinema={cinema} premiere={premiere} onCinema={setCinema} onPremiere={setPremiere} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
       <section className="af-about">
         <motion.div className="af-about__main" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"}>
           <motion.div variants={lift}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>
@@ -125,6 +129,7 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
           <motion.div variants={lift} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
           <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
           <motion.div variants={lift} className="af-about__actions">
+            <button type="button" className="af-button" onClick={() => setCinema(true)} onPointerEnter={() => { import("@/pages/movie/theatre/Theatre").catch(() => {}); }}><Armchair {...icon} />{premiere ? whenText(premiere.at) : "Theatre"}</button>
             <LetterboxdLink media={media} />
             {details.trailers?.length > 0 && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />{details.trailers.length > 1 ? "Trailers" : "Trailer"}</button>}
             <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>

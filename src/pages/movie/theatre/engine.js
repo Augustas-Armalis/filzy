@@ -1,0 +1,378 @@
+import { BufferAttribute, CanvasTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector2, WebGLRenderer } from "three";
+import { buildRoom } from "@/pages/movie/theatre/build";
+import { plainZones } from "@/pages/movie/theatre/colors";
+import { multiply } from "@/pages/movie/theatre/projection";
+import { screenOf, seatView } from "@/pages/movie/theatre/rooms";
+import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
+
+/*
+  Runs the hall: one camera on soft springs, one dimmer for every light, and a
+  drawing loop that rests as soon as nothing moves. The canvas is see-through
+  where the screen is, and onPlace hands out the camera after every drawing so
+  the film's frame below can follow in the same moment.
+*/
+const TURN = Math.PI * 2;
+const shortest = (from, to) => from + ((((to - from) % TURN) + TURN * 1.5) % TURN) - Math.PI;
+
+// A critically damped spring: starts and stops softly, and can be sent
+// somewhere else halfway without a jolt.
+class Spring {
+  constructor(value) { this.value = value; this.goal = value; this.speed = 0; this.time = 0.5; }
+  step(delta) {
+    const omega = 2 / Math.max(0.0001, this.time);
+    const x = omega * delta;
+    const fade = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const change = this.value - this.goal;
+    const push = (this.speed + omega * change) * delta;
+    this.speed = (this.speed - omega * push) * fade;
+    this.value = this.goal + (change + push) * fade;
+    if (Math.abs(this.value - this.goal) < 0.00002 && Math.abs(this.speed) < 0.0002) { this.value = this.goal; this.speed = 0; return false; }
+    return true;
+  }
+  land() { this.value = this.goal; this.speed = 0; }
+}
+
+// A lens that can shift sideways and up, so tall screens stay upright.
+function lensUp(camera, { lens, shiftX, shiftY }, aspect) {
+  camera.fov = lens;
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+  const half = Math.tan((lens * Math.PI) / 360);
+  camera.projectionMatrix.elements[8] = shiftX / (half * aspect);
+  camera.projectionMatrix.elements[9] = shiftY / half;
+}
+function settleCamera(camera) {
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.updateMatrixWorld();
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+}
+
+export function deviceTier() {
+  const memory = navigator.deviceMemory || 8;
+  const cores = navigator.hardwareConcurrency || 4;
+  return memory <= 3 || cores <= 3 ? "light" : "full";
+}
+
+export class RoomEngine {
+  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier } = {}) {
+    this.canvas = canvas;
+    this.calm = calm;
+    this.light = light;
+    this.onPlace = onPlace;
+    this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" });
+    this.renderer.setClearColor(0x000000, 1);
+    this.renderer.sortObjects = true;
+    this.onTier = onTier;
+    this.scene = new Scene();
+    this.camera = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
+    this.camera.rotation.order = "YXZ";
+    this.shared = createShared();
+    this.shared.uPixels = { value: 500 };
+    this.rooms = new Map();
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "melt"].map((name) => [name, new Spring(0)]));
+    this.springs.presence.value = this.springs.presence.goal = 1;
+    this.drifting = false;
+    this.flicker = false;
+    this.ratio = 1;
+    this.slow = 0;
+    this.frame = 0;
+    this.last = 0;
+    this.lastDrawn = 0;
+    this.lost = (event) => { event.preventDefault(); this.stop(); onLost?.(); };
+    this.restored = () => { this.dirty = true; this.start(); };
+    canvas.addEventListener("webglcontextlost", this.lost);
+    canvas.addEventListener("webglcontextrestored", this.restored);
+    const plate = new PlaneGeometry(1, 1);
+    this.opening = new Mesh(plate, opening());
+    this.opening.renderOrder = -3;
+    // Black cloth that closes in around the picture, as real cinemas do it.
+    const cloth = surface(this.shared, { tone: [0.012, 0.012, 0.012] });
+    plate.setAttribute("shade", new BufferAttribute(new Float32Array([1, 1, 1, 1]), 1));
+    this.masks = Array.from({ length: 4 }, () => new Mesh(plate, cloth));
+    // The same screen with a still on it, only for the small preview of a seat.
+    this.still = new Mesh(new PlaneGeometry(1, 1), pictured(this.shared));
+    this.still.visible = false;
+    this.scene.add(this.opening, this.still, ...this.masks);
+    this.peek = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
+    this.peek.rotation.order = "YXZ";
+    this.ray = new Raycaster();
+    this.point = new Vector2();
+    this.hot = [];
+    this.zones = plainZones();
+    this.tick = this.tick.bind(this);
+  }
+
+  resize(width, height, density = window.devicePixelRatio || 1) {
+    if (!width || !height) return;
+    this.size = { width, height };
+    this.density = Math.min(density, width < 900 ? 2 : 1.75);
+    this.renderer.setPixelRatio(this.density * this.ratio * (this.light ? 0.75 : 1));
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.shared.uPixels.value = this.renderer.getDrawingBufferSize(new Vector2()).y / 2;
+    this.wake();
+  }
+
+  show(room) {
+    this.room = room;
+    const { shared } = this;
+    if (!this.rooms.has(room.id)) {
+      const built = buildRoom(room, shared, !this.light);
+      this.rooms.set(room.id, built);
+      this.scene.add(built.group);
+    }
+    for (const [id, built] of this.rooms) built.group.visible = id === room.id;
+    const { lamps, lampColor, ambient, down, downEdge } = this.rooms.get(room.id);
+    this.seating = this.rooms.get(room.id).seating;
+    this.hot = []; this.preview(null);
+    shared.uDown.value.set(...down);
+    shared.uDownEdge.value.set(...downEdge);
+    shared.uLamp.value.forEach((slot, index) => slot.set(...(index < Math.min(LAMPS, lamps.length) ? lamps[index] : [0, 0, 0, 0])));
+    shared.uLampColor.value.set(...lampColor);
+    shared.uAmbient.value = ambient;
+    const { width, height, bottom, middle } = screenOf(room);
+    this.opening.scale.set(width, height, 1);
+    this.opening.position.set(0, middle, 0);
+    this.still.scale.copy(this.opening.scale);
+    this.still.position.copy(this.opening.position);
+    shared.uZoneArea.value = (width * height) / 6;
+    shared.uZoneAt.value.forEach((slot, index) => slot.set(((index % 3) - 1) * (width / 3), bottom + height * (index < 3 ? 0.75 : 0.25), 0));
+    this.screen = { width, height, bottom, middle };
+    this.wake();
+  }
+
+  aim({ eye, yaw, pitch, lens, shiftX = 0, shiftY = 0 }, { time = 0.75, instant = false } = {}) {
+    const { x, y, z, yaw: turn, pitch: nod, lens: zoom } = this.springs;
+    const { shiftX: across, shiftY: up } = this.springs;
+    [[x, eye.x], [y, eye.y], [z, eye.z], [nod, pitch], [zoom, lens], [across, shiftX], [up, shiftY]].forEach(([spring, goal]) => { spring.goal = goal; spring.time = time; });
+    turn.goal = shortest(turn.value, yaw);
+    turn.time = time;
+    if (instant) [x, y, z, turn, nod, zoom, across, up].forEach((spring) => spring.land());
+    this.wake();
+  }
+
+  // A drag moves the view straight away, letting go eases it out.
+  look(yaw, pitch, { held = false, time = 0.12 } = {}) {
+    const { lookYaw, lookPitch } = this.springs;
+    lookYaw.goal = yaw; lookPitch.goal = pitch;
+    lookYaw.time = time; lookPitch.time = time;
+    if (held) { lookYaw.time = 0.05; lookPitch.time = 0.05; }
+    this.wake();
+  }
+
+  set(values, { time = 1.2, instant = false } = {}) {
+    Object.entries(values).forEach(([name, goal]) => {
+      const spring = this.springs[name];
+      spring.goal = goal; spring.time = this.calm ? 0.12 : time;
+      if (instant) spring.land();
+    });
+    this.wake();
+  }
+
+  // A new picture on the screen. The light in the hall melts from the old one to it.
+  picture({ zones, canvas, gain } = {}, { time = 0.9, instant = false } = {}) {
+    if (!zones) return;
+    const { shared, springs: { melt } } = this;
+    if (this.coming) { this.settle(); }
+    this.nextZones = zones;
+    this.coming = true;
+    if (canvas) {
+      const texture = new CanvasTexture(canvas);
+      texture.minFilter = LinearMipmapLinearFilter; texture.magFilter = LinearFilter;
+      texture.generateMipmaps = true;
+      shared.uPictureNext.value = texture;
+      shared.uPictureGain.value.y = gain;
+    }
+    melt.value = 0; melt.speed = 0; melt.goal = 1; melt.time = this.calm ? 0.1 : time;
+    if (instant) { melt.land(); this.settle(); }
+    this.wake();
+  }
+
+  settle() {
+    const { shared, springs: { melt } } = this;
+    if (shared.uPicture.value !== shared.uPictureNext.value) shared.uPicture.value.dispose();
+    shared.uPicture.value = shared.uPictureNext.value;
+    shared.uPictureGain.value.x = shared.uPictureGain.value.y;
+    this.zones = this.nextZones;
+    melt.value = 0; melt.goal = 0; melt.speed = 0;
+    this.coming = false;
+    this.peeked = false;
+  }
+
+  paint() {
+    const { uZone: { value }, uTime, uPictureMix } = this.shared;
+    const t = uTime.value;
+    const mix = this.coming ? this.springs.melt.value : 0;
+    uPictureMix.value = mix;
+    this.zones.forEach((zone, index) => {
+      const next = this.coming ? this.nextZones[index] : zone;
+      const breath = this.flicker && !this.calm ? 1 + 0.16 * Math.sin(t * 0.43 + index * 1.7) + 0.09 * Math.sin(t * 1.13 + index * 2.9) : 1;
+      value[index].set(...zone.map((level, channel) => (level + (next[channel] - level) * mix) * breath));
+    });
+  }
+
+  /* Pointing at things. x and y are in the pixels of the canvas. */
+
+  aimRay(x, y) {
+    this.ray.setFromCamera(this.point.set((x / this.size.width) * 2 - 1, 1 - (y / this.size.height) * 2), this.camera);
+    return this.ray.ray;
+  }
+  pick(x, y) { if (!this.size) return null; this.aimRay(x, y); return this.seating.pick(this.ray); }
+  onScreen(x, y, margin = 0) {
+    if (!this.size || !this.screen) return false;
+    const { origin, direction } = this.aimRay(x, y);
+    if (direction.z > -0.001) return false;
+    const far = -origin.z / direction.z;
+    const { openWidth, openHeight } = this.springs;
+    return Math.abs(origin.x + direction.x * far) < openWidth.value / 2 + margin && Math.abs(origin.y + direction.y * far - this.screen.middle) < openHeight.value / 2 + margin;
+  }
+
+  // The seat under the pointer lights up, the ones before it fade behind it.
+  glow(choice) {
+    let found = false;
+    this.hot.forEach((seat) => { const same = Boolean(choice) && seat.row === choice.row && seat.seat === choice.seat; seat.goal = same ? 1 : 0; found ||= same; });
+    if (choice && !found) {
+      if (this.hot.length > 2) this.hot.sort((a, b) => b.value - a.value).pop();
+      this.hot.push({ row: choice.row, seat: choice.seat, value: 0, goal: 1 });
+    }
+    this.wake();
+  }
+  warm(delta) {
+    let moving = false;
+    this.hot.forEach((seat) => {
+      const gap = seat.goal - seat.value;
+      if (Math.abs(gap) < 0.004) { seat.value = seat.goal; return; }
+      seat.value += gap * (1 - Math.exp(-delta * (seat.goal ? 16 : 7)));
+      moving = true;
+    });
+    this.hot = this.hot.filter((seat) => seat.goal || seat.value);
+    this.shared.uHot.value.forEach((slot, index) => { const seat = this.hot[index]; if (seat) slot.set(seat.row, seat.seat, seat.value); else slot.set(-9, -9, 0); });
+    return moving;
+  }
+
+  // The view from a seat, drawn into a small canvas of its own.
+  preview(choice, canvas = this.pane) {
+    this.pane = canvas;
+    this.peeking = choice && canvas ? choice : null;
+    this.peeked = false;
+    if (choice) this.wake();
+  }
+  drawPreview() {
+    if (this.peeked || !this.peeking) return;
+    const { pane, peek, renderer, shared, size } = this;
+    const buffer = renderer.getDrawingBufferSize(this.point);
+    const across = Math.min(pane.width, buffer.x); const up = Math.min(pane.height, buffer.y);
+    if (!across || !up) return;
+    const view = seatView(this.room, this.peeking, across / up, { base: 44, margin: 1.16, lift: 0.08 });
+    lensUp(peek, view, across / up);
+    peek.position.set(view.eye.x, view.eye.y, view.eye.z);
+    peek.rotation.set(view.pitch, view.yaw, 0);
+    settleCamera(peek);
+    const mine = shared.uMine.value.clone();
+    const [house, glow] = [shared.uHouse.value, shared.uGlow.value];
+    shared.uMine.value.x = this.peeking.row; shared.uMine.value.y = this.peeking.seat;
+    shared.uMine.value.z = 0;
+    shared.uHouse.value = 0.22; shared.uGlow.value = this.room.glow * 0.8;
+    const hot = shared.uHot.value.map((slot) => slot.z);
+    shared.uHot.value.forEach((slot) => { slot.z = 0; });
+    this.opening.visible = false; this.still.visible = true;
+    const ratio = renderer.getPixelRatio();
+    renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, across / ratio, up / ratio);
+    renderer.setScissor(0, 0, across / ratio, up / ratio);
+    renderer.render(this.scene, peek);
+    pane.getContext("2d", { alpha: false }).drawImage(renderer.domElement, 0, buffer.y - up, across, up, 0, 0, pane.width, pane.height);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, size.width, size.height);
+    this.opening.visible = true; this.still.visible = false;
+    shared.uMine.value.copy(mine);
+    shared.uHouse.value = house; shared.uGlow.value = glow;
+    shared.uHot.value.forEach((slot, index) => { slot.z = hot[index]; });
+    this.peeked = true;
+  }
+
+  seat(choice) { const { value } = this.shared.uMine; value.x = choice ? choice.row : -9; value.y = choice ? choice.seat : -9; this.wake(); }
+
+  wake() { this.dirty = true; if (this.running) this.schedule(); }
+  start() { this.running = true; this.dirty = true; this.last = 0; this.schedule(); }
+  stop() { this.running = false; cancelAnimationFrame(this.frame); this.frame = 0; }
+  schedule() { if (!this.frame && this.running) this.frame = requestAnimationFrame(this.tick); }
+
+  tick(now) {
+    this.frame = 0;
+    if (!this.running || !this.size) return;
+    const gap = this.last ? now - this.last : 16;
+    const delta = Math.min(0.05, gap / 1000);
+    this.last = now;
+    let moving = this.dirty;
+    this.dirty = false;
+    for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
+    if (this.warm(delta)) moving = true;
+    if (this.coming && this.springs.melt.value === 1) this.settle();
+    if (this.drifting && !this.calm) moving = true;
+    // Colours breathe slowly while a film plays. Ten drawings a second are
+    // plenty for that, the rest of the time the room costs nothing.
+    const breathing = this.flicker && !this.calm && !this.light && this.springs.glow.value > 0.01 && this.springs.presence.value > 0.01;
+    this.shared.uTime.value += delta;
+    if (moving || (breathing && now - this.lastDrawn > 95)) { this.draw(); this.lastDrawn = now; }
+    if (moving) this.measure(gap);
+    if (moving || breathing) this.schedule(); else this.last = 0;
+  }
+
+  // If the device cannot keep up, draw fewer pixels rather than fewer frames.
+  measure(gap) {
+    if (gap > 250 || document.hidden) return;
+    this.slow = this.slow * 0.94 + gap * 0.06;
+    this.seen = (this.seen || 0) + 1;
+    if (this.seen < 50 || this.slow < 23 || this.ratio <= 0.5) return;
+    this.ratio = Math.max(0.5, this.ratio * 0.8);
+    this.seen = 0;
+    this.slow = 16;
+    this.resize(this.size.width, this.size.height, this.density);
+    this.onTier?.(this.ratio);
+  }
+
+  draw() {
+    const { springs: s, camera, shared } = this;
+    const t = shared.uTime.value;
+    const sway = this.drifting && !this.calm ? 1 : 0;
+    camera.position.set(s.x.value + sway * Math.sin(t * 0.11) * 0.35, s.y.value + sway * Math.sin(t * 0.083) * 0.12, s.z.value);
+    camera.rotation.set(Math.max(-1.45, Math.min(1.45, s.pitch.value + s.lookPitch.value)), s.yaw.value + s.lookYaw.value + sway * Math.sin(t * 0.09) * 0.045, 0);
+    lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
+    settleCamera(camera);
+    shared.uHouse.value = s.house.value;
+    shared.uGlow.value = s.glow.value;
+    shared.uPresence.value = Math.max(0, s.presence.value);
+    shared.uCurtain.value = s.curtain.value;
+    shared.uMine.value.z = Math.max(0, Math.min(2, s.ahead.value));
+    shared.uMine.value.w = s.people.value;
+    this.seating.people.visible = s.people.value > 0.001;
+    this.seating.sort(camera.position);
+    shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, this.screen.middle);
+    this.paint();
+    this.mask(s.openWidth.value, s.openHeight.value);
+    this.drawPreview();
+    this.renderer.render(this.scene, camera);
+    this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
+  }
+
+  mask(across, up) {
+    const { width, height, middle } = this.screen;
+    const side = Math.max(0, (width - across) / 2);
+    const edge = Math.max(0, (height - up) / 2);
+    const lay = (mesh, w, h, x, y) => { mesh.visible = w > 0.002 && h > 0.002; mesh.scale.set(w, h, 1); mesh.position.set(x, y, 0.012); };
+    lay(this.masks[0], side, height, -(width - side) / 2, middle);
+    lay(this.masks[1], side, height, (width - side) / 2, middle);
+    lay(this.masks[2], width, edge, 0, middle + (height - edge) / 2);
+    lay(this.masks[3], width, edge, 0, middle - (height - edge) / 2);
+  }
+
+  dispose() {
+    this.stop();
+    this.canvas.removeEventListener("webglcontextlost", this.lost);
+    this.canvas.removeEventListener("webglcontextrestored", this.restored);
+    this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

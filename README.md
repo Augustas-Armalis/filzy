@@ -60,6 +60,17 @@ Letterboxd gives no API access to personal projects, so films carry a button
 that opens their Letterboxd page. Ratings open the title on their own site. My
 list only shows on devices that saved something before that change.
 
+Theatre (`src/pages/movie/theatre`) puts the same film on the screen of a 3D
+hall. Three.js loads only when someone opens it. The frame never remounts: the
+hall's camera gives a CSS `matrix3d` that lays the frame over a see-through hole
+in the canvas, so the film is not restarted by entering, changing seats or
+leaving. Halls are described in `rooms.js` and built in `build.js`. Film light is
+taken from artwork and stills, because the film itself cannot be read. Seat
+prices are decoration.
+
+A premiere is only a link with the film, hall, row and time. Every browser starts
+the film by its own clock, and late arrivals join at the elapsed second.
+
 ## AFilm analytics
 
 Analytics start automatically on `/movie`. AFilm records session timing and presence, page/referrer, browser and device details,
