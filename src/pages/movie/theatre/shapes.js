@@ -2,7 +2,7 @@
   Screen shapes. Vidup's frame cannot be told how to draw its picture, but it
   always fits the whole picture inside itself, so its size decides the crop.
 
-  Original  the whole picture, whatever its shape
+  Auto      the whole picture, whatever its shape
   Fill      no black bars, the edges are trimmed
   Wide      a 2.39:1 band, films shot wide lose their bars and nothing else
 
@@ -10,13 +10,20 @@
   the screens in the 3D rooms.
 */
 export const SHAPES = [
-  { id: "original", label: "Original" },
+  { id: "original", label: "Auto" },
   { id: "fill", label: "Fill screen" },
   { id: "wide", label: "Wide 2.39:1" },
 ];
+// In the theatre the cinema screen itself takes the shape. Auto is the whole film.
+export const CUTS = [
+  { id: "original", label: "Auto" },
+  { id: "tall", label: "1.43:1", ratio: 1.43 },
+  { id: "flat", label: "1.85:1", ratio: 1.85 },
+  { id: "wide", label: "2.39:1", ratio: 2.39 },
+];
+export const cutOf = (id) => CUTS.find((cut) => cut.id === id)?.ratio || 0;
 export const WIDE = 2.39;
 export const nextShape = (id) => SHAPES[(SHAPES.findIndex((shape) => shape.id === id) + 1) % SHAPES.length].id;
-export const shapeLabel = (id) => (SHAPES.find((shape) => shape.id === id) || SHAPES[0]).label;
 
 // Pixels of Vidup's own bars that a taller frame pushes out of sight, top and bottom.
 export const TRIM = 84;
@@ -29,9 +36,14 @@ export function frameFit(shape, screen, { widest = WIDE, film = 0 } = {}) {
     const width = Math.max(screen.width, screen.height * widest);
     return { width, height: (width * 9) / 16, open: { ...screen } };
   }
-  if (shape === "wide") {
-    const width = Math.min(screen.width, screen.height * WIDE);
-    return { width, height: (width * 9) / 16, open: { width, height: width / WIDE } };
+  const ratio = cutOf(shape);
+  if (ratio) {
+    const across = Math.min(screen.width, screen.height * ratio);
+    const open = { width: across, height: across / ratio };
+    // The film covers the opening. Without its shape, count on the widest there is.
+    const made = film || widest;
+    const width = made < 16 / 9 ? (16 / 9) * Math.max(open.height, open.width / made) : Math.max(open.width, open.height * made);
+    return { width, height: (width * 9) / 16, open, untrimmed: made < 1.7 };
   }
   // With the film's own shape known, black bars inside the video do not shrink it.
   if (film) {

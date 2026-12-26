@@ -608,7 +608,7 @@ export function beam(shared) {
   return new ShaderMaterial({
     ...additive,
     side: DoubleSide,
-    vertexShader: "attribute float along; varying float vAlong; varying vec3 vAt; void main() { vAlong = along; vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    vertexShader: "attribute float along; uniform vec3 uScreen; varying float vAlong; varying vec3 vAt; void main() { vAlong = along; vAt = position; if (along > 0.5) vAt.xy = vec2(sign(position.x) * uScreen.x * 0.5, uScreen.z + sign(position.y - uScreen.z) * uScreen.y * 0.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0); }",
     fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; uniform float uTime; varying float vAlong; varying vec3 vAt;
       void main() {
         vec3 tint = (uZone[0] + uZone[1] + uZone[2] + uZone[3] + uZone[4] + uZone[5]) / 6.0;
@@ -617,6 +617,6 @@ export function beam(shared) {
         fade *= smoothstep(2.0, 15.0, distance(cameraPosition, vAt)); // Nothing hard-edged when you fly through it.
         gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035, 0.0);
       }`,
-    uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime"]),
+    uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime", "uScreen"]),
   });
 }

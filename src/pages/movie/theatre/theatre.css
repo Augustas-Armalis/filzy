@@ -75,9 +75,11 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__foot p { margin-top: 10px !important; color: var(--soft); font-size: 16px; font-variant-numeric: tabular-nums; }
 .af-room__rooms { display: flex; align-items: flex-end; gap: 6px; margin: 26px 0 0 -12px; }
 .af-room__rooms button { display: grid; min-width: 84px; align-content: end; justify-items: center; gap: 9px; padding: 8px 10px !important; color: var(--quiet) !important; font-size: 13px !important; font-weight: 500 !important; white-space: nowrap; transition: color 240ms ease; }
-.af-room__rooms i { display: block; border-radius: 2px; background: rgba(255, 255, 255, 0.24); transition: background-color 240ms ease; }
+.af-room__rooms i { --metre: 2px; display: grid; place-items: center; width: calc(var(--w) * var(--metre)); height: calc(var(--h) * var(--metre)); border-radius: 2px; background: rgba(255, 255, 255, 0.24); color: #fff; font-size: 11.5px; font-style: normal; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: none; transition: background-color 240ms ease, color 240ms ease; }
 .af-room__rooms [aria-pressed="true"] { color: #fff !important; }
-.af-room__rooms [aria-pressed="true"] i { background: #fff; }
+.af-room__rooms [aria-pressed="true"] i { background: #fff; color: #000; }
+.af-room__ratio { position: absolute; inset: auto 0 2cqw; z-index: 2; text-align: center; color: #fff; font-size: 2.1cqw; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 0 0.3cqw rgba(0, 0, 0, 0.7), 0 0 1.6cqw rgba(0, 0, 0, 0.7); animation: af-fade 600ms ease 500ms both; }
+@media (max-width: 760px), (max-height: 480px) { .af-room__ratio { font-size: 3.4cqw; } }
 
 .af-room__name p { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .af-price { color: #fff; white-space: nowrap; }
@@ -175,7 +177,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
   .af-room__foot p { margin-top: 4px !important; font-size: 13px; }
   .af-room__rooms { margin-top: 8px; }
   .af-room__rooms button { min-width: 0; gap: 5px; padding: 4px 8px !important; font-size: 12px !important; }
-  .af-room__rooms i { zoom: 0.55; }
+  .af-room__rooms i { --metre: 1.4px; font-size: 9.5px; }
   .af-room__pick { width: 200px; gap: 12px; }
   .af-room__peek, [data-step="tour"] .af-seats { display: none; }
   .af-seats, [data-step="seats"] .af-seats { max-height: 46cqh; }

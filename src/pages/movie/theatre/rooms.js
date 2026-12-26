@@ -2,7 +2,9 @@
   The four halls, in metres. The screen hangs at z = 0 and faces +z, the seats
   climb away from it, x runs to the right as you look at the screen.
 
-  The first hall is built around the film: its screen takes the film's own shape.
+  "screen" is the largest opening in the wall. The screen itself takes its shape
+  inside it, and can change it while you sit there, as masking does in a cinema.
+  The first hall is Auto: its screen takes the film's own shape.
   Names are invented, sizes are not: Colossus follows the tallest film screens
   (about 30 by 21 m), Vilnia the biggest hall in Lithuania (long curved rows of
   black velvet, a black ceiling full of pinpoint lights), Noir the blacked-out
@@ -23,7 +25,7 @@ export const ROOMS = [
     line: "Black velvet, a ceiling of stars",
     own: true,
     aspect: 1.9,
-    screen: { width: 23, bottom: 1 },
+    screen: { width: 25.4, height: 12.4, bottom: 1 },
     room: { width: 30, height: 16.4, back: 3.4 },
     seats: { rows: 13, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.35, first: 8.8, rowPitch: 1.3, rise: 0.42, curve: 0.013 },
     best: { row: 7, seat: 16 },
@@ -35,7 +37,7 @@ export const ROOMS = [
     name: "Colossus",
     line: "Giant screen, seven floors tall",
     aspect: 1.43,
-    screen: { width: 30, bottom: 1 },
+    screen: { width: 30, height: 21, bottom: 1 },
     room: { width: 37, height: 26, back: 3.6 },
     seats: { rows: 15, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.4, first: 11, rowPitch: 1.34, rise: 0.62, curve: 0.01 },
     best: { row: 9, seat: 16 },
@@ -47,7 +49,7 @@ export const ROOMS = [
     name: "Noir",
     line: "Recliners, ribbons of light",
     aspect: 2.39,
-    screen: { width: 21, bottom: 1.5 },
+    screen: { width: 21, height: 9.6, bottom: 1.5 },
     room: { width: 27, height: 12.6, back: 3.2 },
     seats: { rows: 9, perSide: 4, middle: 10, pitch: 1.02, aisle: 1.4, first: 8.4, rowPitch: 2.05, rise: 0.5, curve: 0.012 },
     best: { row: 4, seat: 9 },
@@ -59,7 +61,7 @@ export const ROOMS = [
     name: "Palace",
     line: "Red velvet, walnut and bronze",
     aspect: 1.85,
-    screen: { width: 21, bottom: 1.9 },
+    screen: { width: 21, height: 11.36, bottom: 1.9 },
     room: { width: 29, height: 17.4, back: 3.6 },
     seats: { rows: 15, perSide: 7, middle: 18, pitch: 0.64, aisle: 1.35, first: 9.6, rowPitch: 1.16, rise: 0.36, curve: 0.012 },
     best: { row: 8, seat: 16 },
@@ -86,11 +88,13 @@ export function keepInside(room, { x, y, z }) {
 
 // The shapes films are made in.
 const FORMATS = [1.33, 1.66, 1.78, 1.85, 2, 2.2, 2.39];
-export function fitRoom(room, shape) {
-  if (!room.own || !shape) return room;
-  const aspect = FORMATS.reduce((best, format) => (Math.abs(format - shape) < Math.abs(best - shape) ? format : best));
-  return { ...room, aspect, fitted: true, screen: { ...room.screen, width: Math.min(12.4 * aspect, 25.4) } };
+export const nearestFormat = (shape) => FORMATS.reduce((best, format) => (Math.abs(format - shape) < Math.abs(best - shape) ? format : best));
+// "cut" is a shape picked by hand, which counts in every hall.
+export function fitRoom(room, shape, cut = 0) {
+  if (cut) return { ...room, aspect: cut };
+  return room.own && shape ? { ...room, aspect: nearestFormat(shape), fitted: true } : room;
 }
+export const ratioText = (room) => `${room.aspect.toFixed(2)}:1`;
 
 export const roomById = (id) => ROOMS.find((room) => room.id === id) || ROOMS[0];
 export const hallDepth = (room) => rowZ(room, room.seats.rows) + room.room.back;
@@ -99,10 +103,14 @@ export const rowLetter = (row) => String.fromCharCode(65 + row);
 export const seatsPerRow = ({ seats }) => seats.middle + seats.perSide * 2;
 
 export function screenOf(room) {
-  const { width, bottom } = room.screen;
+  const { width: most, height: high, bottom } = room.screen;
+  const width = Math.min(most, high * room.aspect);
   const height = width / room.aspect;
+  // Every shape stands on the same line, right above the floor that mirrors it.
   return { width, height, bottom, middle: bottom + height / 2 };
 }
+// The opening in the wall, the same for every shape.
+export const wallOf = ({ screen: { width, height, bottom } }) => ({ width, height, bottom, middle: bottom + height / 2 });
 
 // Seats are counted from 1 on the left, as you face the screen.
 export function clampSeat(room, seat) {
@@ -197,7 +205,7 @@ export function windowOf(screen, aspect) {
 
 // The plain view with the room switched off: straight ahead, screen edge to edge.
 export function flatView(room, aspect, open) {
-  const { middle } = screenOf(room);
+  const { middle } = open.middle ? open : screenOf(room);
   const lens = 30;
   const distance = Math.max(open.height / 2, open.width / 2 / aspect) / tangent(lens);
   return { eye: { x: 0, y: middle, z: distance }, yaw: 0, pitch: 0, lens, shiftX: 0, shiftY: 0 };

@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, Mesh, PlaneGeometry, SphereGeometry } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { floorAt, hallDepth, rowZ, screenOf } from "@/pages/movie/theatre/rooms";
+import { floorAt, hallDepth, rowZ, wallOf } from "@/pages/movie/theatre/rooms";
 import { glowPoints, instances, Parts, place, plain, Prints, shaded } from "@/pages/movie/theatre/parts";
 import { Seating } from "@/pages/movie/theatre/seats";
 import { beam, bloom, dust, emitter, halo, heights, mirror, print, spillOver, surface, wash } from "@/pages/movie/theatre/surfaces";
@@ -74,7 +74,7 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     },
     // The wall the screen hangs on, with a hole exactly the size of the screen.
     screenWall(material) {
-      const { width, height, bottom } = screenOf(room);
+      const { width, height, bottom } = wallOf(room);
       const s = width / 2;
       const top = bottom + height;
       const parts = new Parts()
@@ -83,6 +83,7 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
         .quad([-half, bottom, 0], [-s, bottom, 0], [-s, top, 0], [-half, top, 0])
         .quad([s, bottom, 0], [half, bottom, 0], [half, top, 0], [s, top, 0]);
       group.add(parts.mesh(material));
+      group.userData.wall = material;
       const air = new Mesh(new PlaneGeometry(wide, tall).translate(0, tall / 2, 0.06), bloom(shared));
       air.renderOrder = 4;
       const around = new Mesh(new PlaneGeometry(wide, tall).translate(0, tall / 2, 0.05), spillOver(shared));
@@ -147,7 +148,7 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     },
     projector(high) {
       const at = [0, high, depth - 0.1];
-      const { width, bottom, height } = screenOf(room);
+      const { width, bottom, height } = wallOf(room);
       const corners = [[-width / 2, bottom], [width / 2, bottom], [width / 2, bottom + height], [-width / 2, bottom + height]];
       const positions = []; const along = [];
       corners.forEach((corner, index) => {
@@ -350,7 +351,7 @@ function noir(room, shared, fine) {
 function palace(room, shared, fine) {
   const hall = bones(room, shared, { carpet: { tone: [0.045, 0.007, 0.009], pattern: 2, mark: [0.1, 0.05, 0.02] }, trim: [1, 0.68, 0.38] });
   const { group, wide, tall, depth, half } = hall;
-  const { width, height, bottom } = screenOf(room);
+  const { width, height, bottom } = wallOf(room);
   const walnut = { tone: [0.13, 0.058, 0.028], map: "wood", span: 1.5, bump: 0.12, gloss: 0.035, rough: 0.14 };
   const bronze = surface(shared, { tone: [0.3, 0.165, 0.06], gloss: 0.3, rough: 0.12, sheen: 0.4 });
   hall.shell(surface(shared, { tone: [0.03, 0.013, 0.01], map: "velvet", span: 0.6 }));

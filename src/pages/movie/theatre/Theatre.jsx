@@ -11,9 +11,9 @@ import { buildPremiereUrl, countdownText, lengthOf, premiereState, whenText } fr
 import { CINEMA, openCinema } from "@/pages/movie/theatre/cinema";
 import { askToMove, canMove, followPhone, handheld, mayMove, steady } from "@/pages/movie/theatre/motion";
 import { cssMatrix, frameMatrix } from "@/pages/movie/theatre/projection";
-import { clampSeat, fitRoom, flatView, overview, priceOf, ROOMS, roomById, seatName, screenOf, seatsTotal, seatView, viewFrom, windowOf } from "@/pages/movie/theatre/rooms";
+import { clampSeat, fitRoom, flatView, nearestFormat, overview, priceOf, ratioText, ROOMS, roomById, seatName, screenOf, seatsTotal, seatView, viewFrom, wallOf, windowOf } from "@/pages/movie/theatre/rooms";
 import { SeatMap } from "@/pages/movie/theatre/SeatMap";
-import { frameFit, TRIM } from "@/pages/movie/theatre/shapes";
+import { cutOf, frameFit, TRIM } from "@/pages/movie/theatre/shapes";
 import { createMirror, LIVE } from "@/pages/movie/theatre/mirror";
 import { createTone } from "@/pages/movie/theatre/tone";
 import { Stick } from "@/pages/movie/theatre/Stick";
@@ -50,6 +50,7 @@ const PANE = { width: 480, height: 270 };
 // How far you can turn your head, sideways and up, in each step.
 // While the film plays a hand may tremble this much before the view follows.
 const SLACK = 0.03;
+const ratio = (room) => (room.fitted ? `Auto ${ratioText(room)}` : ratioText(room));
 const NECK = { tour: [0.95, 0.5], seats: [2.7, 1.1], watch: [2.7, 1.1] };
 
 const read = (key, fallback) => { try { return { ...fallback, ...JSON.parse(window.localStorage.getItem(key)) }; } catch { return fallback; } };
@@ -72,7 +73,7 @@ const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform 
 // For the feel of a ticket. It is struck through because nothing here costs anything.
 const Price = ({ room, seat }) => <span className="af-price"><s>{priceOf(room, seat)} €</s> Free</span>;
 
-export function Theatre({ stage, frame, media, details, phase, clock, shape, captions, controls, resumeAt, stand, premiere, onPremiere, onStep, onWake, onRest, onPress, onStart, onFocusFilm, onClose, onFail }) {
+export function Theatre({ stage, frame, media, details, phase, clock, shape, shaping, onShape, captions, controls, resumeAt, stand, premiere, onPremiere, onStep, onWake, onRest, onPress, onStart, onFocusFilm, onClose, onFail }) {
   const holder = useRef(null);
   const slate = useRef(null);
   const veil = useRef(null);
@@ -106,7 +107,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   const [copied, setCopied] = useState(false);
   const [shapeOfFilm, setShapeOfFilm] = useState(0);
   const hall = useCallback((id) => fitRoom(roomById(id), shapeOfFilm), [shapeOfFilm]);
-  const room = useMemo(() => hall(place.room), [hall, place.room]);
+  const cut = captions ? 0 : cutOf(shape);
+  const room = useMemo(() => fitRoom(roomById(place.room), shapeOfFilm, cut), [cut, place.room, shapeOfFilm]);
   const { seat } = place;
   const calm = useMemo(wantsCalm, []);
   const tone = useRef(null);
@@ -148,23 +150,31 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
   /* The film's frame, the slate and the controls follow the hall's camera. */
 
   // With the hall off the film may use the whole window, not only the hall's screen.
-  const screen = useMemo(() => (flat ? windowOf(screenOf(room), aspect) : screenOf(room)), [aspect, flat, room]);
-  const fit = useMemo(() => frameFit(captions ? "original" : shape, screen, { widest: media.mediaType === "tv" ? 2 : undefined, film: !captions && !flat && (room.fitted || shapeOfFilm > 2.1) ? (room.fitted ? room.aspect : shapeOfFilm) : 0 }), [captions, flat, room, shapeOfFilm, media.mediaType, screen, shape]);
+  const screen = useMemo(() => (flat ? windowOf(wallOf(room), aspect) : screenOf(room)), [aspect, flat, room]);
+  const fit = useMemo(() => {
+    const film = cut ? shapeOfFilm && nearestFormat(shapeOfFilm) : captions || flat ? 0 : room.fitted ? room.aspect : shapeOfFilm > 2.1 ? shapeOfFilm : 0;
+    const made = frameFit(cut ? shape : "original", screen, { widest: media.mediaType === "tv" ? 2 : undefined, film });
+    return { ...made, open: { ...made.open, middle: screen.middle } };
+  }, [captions, cut, flat, room, shapeOfFilm, media.mediaType, screen, shape]);
+  // The controls hang on the screen. While you choose its shape they stay where the
+  // pointer is, and so do you. Both follow once you are done.
+  const held = shaping && seated && !flat && !touch();
   const layout = useCallback(() => {
     const view = camera.current;
     if (!view || !slate.current) return;
-    const put = (node, long, width, height, trim = 0) => {
+    const put = (node, long, width, height, middle, trim = 0) => {
       const scale = width / long;
       const [across, down] = [`${long}px`, `${Math.round(height / scale + trim * 2)}px`];
       if (node.style.width !== across) node.style.width = across;
       if (node.style.height !== down) node.style.height = down;
-      node.style.transform = cssMatrix(frameMatrix(view.matrix, { left: -width / 2, top: screen.middle + height / 2 + trim * scale, scale }, view.size));
+      node.style.transform = cssMatrix(frameMatrix(view.matrix, { left: -width / 2, top: middle + height / 2 + trim * scale, scale }, view.size));
     };
     const long = touch() ? LONG * 0.75 : LONG;
     const now = (name, goal) => engine.current?.springs[name].value || goal;
     const trim = captions || fit.untrimmed ? 0 : TRIM;
-    if (frame.current) { put(frame.current, long, now("filmWidth", fit.width), now("filmHeight", fit.height), trim); }
-    put(slate.current, long, screen.width, screen.height);
+    const centre = now("openMiddle", screen.middle);
+    if (frame.current) { put(frame.current, long, now("filmWidth", fit.width), now("filmHeight", fit.height), centre, trim); }
+    put(slate.current, long, now("openWidth", screen.width), now("openHeight", screen.height), centre);
     if (mirrored && halo.current && gloss.current) {
       // The film's own light around the screen, and its mirror image in the floor.
       const lay = (node, left, top, width, height) => {
@@ -175,12 +185,12 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
       const [open, tall] = [now("openWidth", fit.open.width), now("openHeight", fit.open.height)];
       const reach = screen.height * 0.45;
       const [w, h] = [open + reach * 2, tall + reach * 2];
-      lay(halo.current, -w / 2, screen.middle + h / 2, w, h);
-      const [x, y] = [((reach + 0.02) / w) * 100, ((reach + 0.02) / h) * 100];
+      lay(halo.current, -w / 2, centre + h / 2, w, h);
+      const [x, y] = [((reach - 0.02) / w) * 100, ((reach - 0.02) / h) * 100];
       halo.current.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x}% ${y}%, ${100 - x}% ${y}%, ${100 - x}% ${100 - y}%, ${x}% ${100 - y}%, ${x}% ${y}%)`;
 // The mirror image starts right under the screen. A real floor would first
       // mirror the bare wall, and from most seats show nothing of the film.
-      lay(gloss.current, -open / 2 - 1, screen.middle + tall / 2, open + 2, tall * 2);
+      lay(gloss.current, -open / 2 - 1, centre + tall / 2, open + 2, tall * 2);
       mirror.current ||= createMirror();
       mirror.current.size(gloss.current.offsetWidth, gloss.current.offsetHeight);
     }
@@ -189,7 +199,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     const cover = over.current;
     if (!cover) return;
     const hung = seated && !flat && !touch();
-    if (hung) put(cover, Math.round(between(680, 1500, view.size.width * 0.72) / 20) * 20, screen.width, screen.height);
+    if (hung) put(cover, Math.round(between(680, 1500, view.size.width * 0.72) / 20) * 20, now("hangWidth", screen.width), now("hangHeight", screen.height), now("hangMiddle", screen.middle));
     else if (cover.style.transform) { cover.style.transform = ""; cover.style.width = ""; cover.style.height = ""; }
     cover.classList.toggle("is-hung", hung);
   }, [captions, fit, flat, frame, mirrored, screen, seated, stage]);
@@ -257,15 +267,18 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     watcher.observe(stage.current);
     const black = blackout();
     // The first hall takes the film's own shape, so that has to be known first.
-    const shaped = Promise.race([filmShape(trailers.map(({ id }) => id)), wait(2600).then(() => 0)]);
+    // When that takes too long you go in anyway, and the screen takes its shape later.
+    const measured = filmShape(trailers.map(({ id }) => id)).catch(() => 0);
+    measured.then((late) => { if (!gone && late) setShapeOfFilm(late); });
+    const shaped = Promise.race([measured, wait(2600).then(() => 0)]);
     Promise.all([shaped, black.fade(0, 1, calm ? 120 : 320)]).then(async ([found]) => {
       if (gone) return;
-      setShapeOfFilm(found);
+      if (found) setShapeOfFilm(found);
       await wait(20);
       if (gone) return;
       run.show(latest.current.room);
-      const { width, height } = screenOf(latest.current.room);
-      run.set({ house: 0, glow: 0, curtain: 0, openWidth: width, openHeight: height, presence: 1 }, { instant: true });
+      const { width, height, middle } = screenOf(latest.current.room);
+      run.set({ house: 0, glow: 0, curtain: 0, openWidth: width, openHeight: height, openMiddle: middle, presence: 1 }, { instant: true });
       goTo(latest.current, { instant: true });
       // You come in from above, in the dark, and the lights go up.
       if (!calm) { run.springs.y.value += 2.4; run.springs.pitch.value -= 0.16; run.springs.lens.value *= 0.84; }
@@ -326,9 +339,11 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     run.shared.uLive.value = mirrored && feel.glow ? 1 : 0;
     run.shared.uMoving.value = trailerOn || playing ? 1 : 0;
     run.set({ people: feel.people && !flat ? 0.24 : 0, ahead: flat ? 2 : seated && !feel.rows ? 1 : 0, presence: flat ? 0 : 1 }, { time: 0.7 });
-    run.set({ openWidth: fit.open.width, openHeight: fit.open.height }, { time: 0.6 });
+    run.set({ openWidth: fit.open.width, openHeight: fit.open.height, openMiddle: screen.middle }, { time: 0.6 });
     run.set({ filmWidth: fit.width * PAST, filmHeight: fit.height * PAST }, { time: 0.6, instant: !run.springs.filmWidth.goal });
-  }, [ready, boom, playing, phase, running, seated, step, room, feel, flat, fit, trailerOn, mirrored]);
+    run.reshape(room);
+    if (!held) run.set({ hangWidth: screen.width, hangHeight: screen.height, hangMiddle: screen.middle }, { time: 0.6, instant: !run.springs.hangWidth.goal });
+  }, [ready, boom, held, playing, phase, running, screen, seated, step, room, feel, flat, fit, trailerOn, mirrored]);
 
   /* The picture on the screen lights the hall: the artwork, or stills of the trailer. */
 
@@ -357,8 +372,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     if (!ready) return;
     const resized = shownSize.current !== size;
     shownSize.current = size;
-    goTo(latest.current, resized ? { instant: true } : {});
-  }, [ready, goTo, step, seat, flat, fit, size]);
+    if (!held || resized) goTo(latest.current, resized ? { instant: true } : {});
+  }, [ready, goTo, held, step, seat, flat, fit, size]);
   // The wheel and two fingers should answer at once.
   useEffect(() => { if (ready) goTo(latest.current, { time: 0.4 }); }, [ready, goTo, lean, fly]);
   const face = useCallback((time = 0.45) => { look.current.yaw = 0; look.current.pitch = 0; swing.current.yaw = 0; swing.current.pitch = 0; setAway(false); engine.current?.look(0, 0, { time: calm ? 0.01 : time }); }, [calm]);
@@ -378,8 +393,9 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
     veil.current.style.opacity = 1;
     const goal = screenOf(next);
     run.show(next);
-    run.set({ openWidth: goal.width, openHeight: goal.height, curtain: 0 }, { instant: true });
+    run.set({ openWidth: goal.width, openHeight: goal.height, openMiddle: goal.middle, curtain: 0 }, { instant: true });
     setPlace({ room: next.id, seat: { ...next.best } });
+    onShape("original");
     setLean(1); setFly(0);
     face(0.01);
     await wait(30);
@@ -657,7 +673,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
         const off = gaze({ held: true });
         if (latest.current.step === "watch") setAway(off > 0.5);
       },
-      onNothing: () => { setMoving(false); setMoveNote("This device has no motion sensor"); },
+      onNothing: () => { setMoving(false); if (latest.current.feel.move) setMoveNote("This device has no motion sensor"); },
     });
   }, [flat, gaze, moving, ready, stage]);
   const changeMove = useCallback(async (on) => {
@@ -814,6 +830,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
         <div ref={slate} className="af-room__slate" data-dim={(seated && phase !== "poster" && !playing) || undefined} data-off={playing || undefined}>
           <Artwork src={artwork} type={media.mediaType} eager />
           {showTrailer && <Trailer trailers={trailers} sound={sound} onLive={setTrailerOn} onStill={still} onHushed={hushed} />}
+          {step === "tour" && !running && <span className="af-room__ratio">{ratio(room)}</span>}
           {waiting && step !== "tour" && <div className="af-room__count"><span>{whenText(premiere.at, now)}</span><b>{countdownText(event.left)}</b></div>}
         </div>
         {mirrored && <><div ref={halo} className="af-room__halo" /><div ref={gloss} className="af-room__gloss" /></>}
@@ -847,7 +864,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, cap
                   {ROOMS.map(({ id }) => {
                     const item = hall(id);
                     const box = screenOf(item);
-                    return <button key={item.id} type="button" aria-pressed={item.id === room.id} onClick={() => chooseRoom(item.id)}><i style={{ width: `${box.width * 1.7}px`, height: `${box.height * 1.7}px` }} aria-hidden="true" /><span>{item.name}</span></button>;
+                    return <button key={item.id} type="button" aria-pressed={item.id === room.id} onClick={() => chooseRoom(item.id)}><i style={{ "--w": box.width, "--h": box.height }}>{item.own ? "Auto" : item.aspect}</i><span>{item.name}</span></button>;
                   })}
                 </div>
               </div>

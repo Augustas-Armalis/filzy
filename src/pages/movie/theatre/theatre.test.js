@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
-import { aimAt, clampSeat, eyeOf, flatView, overview, priceOf, ROOMS, roomById, rowZ, screenOf, seatNear, seatPosition, seatsPerRow, seatView, seatX, viewFrom, windowOf } from "@/pages/movie/theatre/rooms";
+import { aimAt, clampSeat, eyeOf, fitRoom, flatView, overview, priceOf, ROOMS, roomById, rowZ, screenOf, seatNear, seatPosition, seatsPerRow, seatView, seatX, viewFrom, wallOf, windowOf } from "@/pages/movie/theatre/rooms";
 import { applyMatrix, cssMatrix, frameMatrix, multiply } from "@/pages/movie/theatre/projection";
-import { frameFit, nextShape } from "@/pages/movie/theatre/shapes";
+import { CUTS, frameFit, nextShape } from "@/pages/movie/theatre/shapes";
 import { buildPremiereUrl, countdownText, lengthOf, parsePremiere, premiereState, quickTimes, stampOf, timeOf, whenText } from "@/pages/movie/theatre/premiere";
 
 describe("rooms and seats", () => {
@@ -215,6 +215,32 @@ describe("the hall switched off", () => {
       const tall = 2 * view.eye.z * Math.tan((view.lens * Math.PI) / 360);
       expect(tall).toBeCloseTo(open.height, 6);
       expect(tall * aspect).toBeCloseTo(open.width, 6);
+    }
+  });
+});
+
+describe("a screen that changes shape", () => {
+  const ratios = CUTS.filter(({ ratio }) => ratio);
+  it.each(ROOMS)("stays inside the wall and stands on the same line: $name", (room) => {
+    for (const { ratio } of ratios) {
+      const [wall, screen] = [wallOf(room), screenOf(fitRoom(room, 0, ratio))];
+      expect(screen.width / screen.height).toBeCloseTo(ratio);
+      expect(screen.width).toBeLessThanOrEqual(wall.width + 1e-9);
+      expect(screen.height).toBeLessThanOrEqual(wall.height + 1e-9);
+      expect(screen.bottom).toBeCloseTo(wall.bottom);
+      expect(wall.bottom + wall.height).toBeLessThan(room.room.height);
+    }
+  });
+  it("only the first hall takes the film's shape by itself", () => {
+    expect(ROOMS.map((room) => fitRoom(room, 2.37).aspect)).toEqual([2.39, 1.43, 2.39, 1.85]);
+  });
+  it("covers the whole screen with the film, whatever its shape", () => {
+    for (const film of [1.33, 1.66, 1.78, 1.85, 2.2, 2.39]) for (const { id, ratio } of ratios) {
+      const fit = frameFit(id, { width: ratio * 10, height: 10 }, { film });
+      const [width, height] = film < 16 / 9 ? [fit.height * film, fit.height] : [fit.width, fit.width / film];
+      expect(width).toBeGreaterThanOrEqual(fit.open.width - 1e-9);
+      expect(height).toBeGreaterThanOrEqual(fit.open.height - 1e-9);
+      expect(Math.min(width / fit.open.width, height / fit.open.height)).toBeCloseTo(1);
     }
   });
 });

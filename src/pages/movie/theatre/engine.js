@@ -2,7 +2,7 @@ import { BufferAttribute, CanvasTexture, LinearFilter, HalfFloatType, LinearMipm
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
-import { hallDepth, keepInside, screenOf, seatView } from "@/pages/movie/theatre/rooms";
+import { hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
 /*
@@ -70,7 +70,7 @@ export class RoomEngine {
     this.shared = createShared();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "filmWidth", "filmHeight", "melt"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
     this.drifting = false;
     this.flicker = false;
@@ -140,16 +140,18 @@ export class RoomEngine {
     shared.uLamp.value.forEach((slot, index) => slot.set(...(index < Math.min(LAMPS, lamps.length) ? lamps[index] : [0, 0, 0, 0])));
     shared.uLampColor.value.set(...lampColor);
     shared.uAmbient.value = ambient;
-    const { width, height, bottom, middle } = screenOf(room);
+    const { width, height, bottom, middle } = wallOf(room);
+    const { wall } = this.rooms.get(room.id).group.userData;
+    this.masks.forEach((mask) => { mask.material = wall; });
     this.opening.scale.set(width, height, 1);
     this.opening.position.set(0, middle, 0);
-    this.still.scale.copy(this.opening.scale);
     this.still.position.copy(this.opening.position);
-    shared.uZoneArea.value = (width * height) / 6;
-    shared.uZoneAt.value.forEach((slot, index) => slot.set(((index % 3) - 1) * (width / 3), bottom + height * (index < 3 ? 0.75 : 0.25), 0));
     this.screen = { width, height, bottom, middle };
     this.wake();
   }
+
+  // The same hall with its screen in another shape.
+  reshape(room) { if (this.room?.id === room.id) { this.room = room; this.wake(); } }
 
   aim({ eye, yaw, pitch, lens, shiftX = 0, shiftY = 0 }, { time = 0.75, instant = false } = {}) {
     const { x, y, z, yaw: turn, pitch: nod, lens: zoom } = this.springs;
@@ -269,7 +271,7 @@ export class RoomEngine {
     if (direction.z > -0.001) return false;
     const far = -origin.z / direction.z;
     const { openWidth, openHeight } = this.springs;
-    return Math.abs(origin.x + direction.x * far) < openWidth.value / 2 + margin && Math.abs(origin.y + direction.y * far - this.screen.middle) < openHeight.value / 2 + margin;
+    return Math.abs(origin.x + direction.x * far) < openWidth.value / 2 + margin && Math.abs(origin.y + direction.y * far - this.springs.openMiddle.value) < openHeight.value / 2 + margin;
   }
 
   // The seat under the pointer lights up, the ones before it fade behind it.
@@ -430,24 +432,30 @@ export class RoomEngine {
     shared.uMine.value.w = s.people.value;
     this.seating.people.visible = s.people.value > 0.001;
     this.seating.sort(camera.position);
-    shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, this.screen.middle);
+    shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.heights();
     this.paint();
-    this.mask(s.openWidth.value, s.openHeight.value);
+    this.mask(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.drawPreview();
     this.renderer.render(this.scene, camera);
     this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
   }
 
-  mask(across, up) {
-    const { width, height, middle } = this.screen;
+  mask(across, up, at) {
+    const { width, height, bottom, middle } = this.screen;
+    const { uZoneArea, uZoneAt } = this.shared;
+    this.still.scale.set(across, up, 1);
+    this.still.position.y = at;
+    uZoneArea.value = (across * up) / 6;
+    uZoneAt.value.forEach((slot, index) => slot.set(((index % 3) - 1) * (across / 3), at + up * (index < 3 ? 0.25 : -0.25), 0));
     const side = Math.max(0, (width - across) / 2);
-    const edge = Math.max(0, (height - up) / 2);
+    const above = Math.max(0, bottom + height - at - up / 2);
+    const below = Math.max(0, at - up / 2 - bottom);
     const lay = (mesh, w, h, x, y) => { mesh.visible = w > 0.002 && h > 0.002; mesh.scale.set(w, h, 1); mesh.position.set(x, y, 0.012); };
     lay(this.masks[0], side, height, -(width - side) / 2, middle);
     lay(this.masks[1], side, height, (width - side) / 2, middle);
-    lay(this.masks[2], width, edge, 0, middle + (height - edge) / 2);
-    lay(this.masks[3], width, edge, 0, middle - (height - edge) / 2);
+    lay(this.masks[2], width, above, 0, bottom + height - above / 2);
+    lay(this.masks[3], width, below, 0, bottom + below / 2);
   }
 
   dispose() {

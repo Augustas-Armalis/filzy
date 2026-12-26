@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
 import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
-import { SHAPES } from "@/pages/movie/theatre/shapes";
+import { CUTS, SHAPES } from "@/pages/movie/theatre/shapes";
 import { ShapeMenu } from "@/pages/movie/ShapeMenu";
 import { heavyBlur as safari } from "@/pages/movie/motion";
 import { Artwork, icon, useWhole } from "@/pages/movie/parts";
@@ -95,6 +95,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const choosing = useRef(false);
   useEffect(() => { choosing.current = shaping && window.matchMedia("(hover: hover)").matches; }, [shaping]);
   const [shape, setShape] = useState(() => (SHAPES.some(({ id }) => id === stored(SHAPE_KEY)) ? stored(SHAPE_KEY) : "original"));
+  // The shape of the cinema screen. It lasts as long as your visit to that hall.
+  const [cut, setCut] = useState("original");
   const [Theatre, setTheatre] = useState(null);
   // "tour", "seats" or "watch" inside the theatre, null on the page.
   const [step, setStep] = useState(null);
@@ -253,6 +255,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   }, []);
 
   const chooseShape = useCallback((id) => { setShape(id); store(SHAPE_KEY, id); wake(); }, [wake]);
+  const chooseCut = useCallback((id) => { setCut(id); wake(); }, [wake]);
+  useEffect(() => { if (!cinema) setCut("original"); }, [cinema]);
 
   // The theatre builds a screen in the film's own shape, so measure it early.
   useEffect(() => {
@@ -467,7 +471,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         )}
         {cinema && Theatre && (
           <Theatre
-            stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={shape} captions={source.captions} controls={visible} resumeAt={resumeAt}
+            stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
             stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={pressSurface} onStart={startFilm} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}
@@ -524,7 +528,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
               <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" data-tip={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
-              <ShapeMenu shape={shape} shown={visible} locked={source.captions} onChoose={chooseShape} onLocked={() => setNotice("shape")} onShaping={setShaping} onDone={focusFrame} />
+              <ShapeMenu {...(step ? { shapes: CUTS, shape: cut, onChoose: chooseCut } : { shape, onChoose: chooseShape })} shown={visible} locked={source.captions} onLocked={() => setNotice("shape")} onShaping={setShaping} onDone={focusFrame} />
               {step === "watch" && <button type="button" className="af-chrome__seat" onClick={act(() => stand.current?.())} aria-label="Change seat, the film plays on" data-tip="Change seat"><Armchair {...icon} size={20} /></button>}
               {!step && <button type="button" className="af-chrome__theatre" onClick={act(() => onCinema(true))} aria-label="Theatre" data-tip="Theatre"><Armchair {...icon} size={20} /></button>}
               <button type="button" className="af-chrome__gear" onClick={act(() => switchControls(false))} aria-label="Quality, servers and subtitles, in Vidup's player" data-tip="Quality, servers, subtitles"><Settings {...icon} size={20} /></button>
