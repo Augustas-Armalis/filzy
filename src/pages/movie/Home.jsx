@@ -6,9 +6,9 @@ import {
 import { backdropUrl, fetchFeed, GENRES, isReleased, mediaKey, SORTS, uniqueMedia } from "@/lib/movieCatalog";
 import { getScores, requestScore, useScoresVersion } from "@/lib/movieScores";
 import { animate, AnimatePresence, motion, useMotionValue, useTransform } from "framer-motion";
-import { EASE, heavyBlur, rise, stagger } from "@/pages/movie/motion";
+import { EASE, lift, rise, SOFT, stagger } from "@/pages/movie/motion";
 import { Reveal } from "@/pages/movie/Reveal";
-import { Artwork, icon, PosterCard, progressRatio, Rail, LetterboxdLink, Scores, TitleArt } from "@/pages/movie/parts";
+import { Artwork, icon, PosterCard, progressRatio, Rail, LetterboxdLink, Scores, TitleArt, useLogoReady } from "@/pages/movie/parts";
 import { LetterboxdIcon, TomatoIcon } from "@/pages/movie/brandIcons";
 import { letterboxdCsv } from "@/lib/movieLibrary";
 import { cn } from "@/lib/cn";
@@ -47,6 +47,20 @@ export function Hero({ items, paused, onSelect }) {
     const timer = window.setTimeout(() => setIndex((current) => (current + 1) % items.length), HERO_SECONDS * 1000);
     return () => window.clearTimeout(timer);
   }, [index, items.length, paused]);
+  // The next title is fetched early, so its logo is never seen loading.
+  const titleReady = useLogoReady(media?.logo);
+  const upcoming = items[(index + 1) % Math.max(1, items.length)];
+  useEffect(() => {
+    if (!upcoming) return undefined;
+    const timer = window.setTimeout(() => {
+      [upcoming.logo, backdropUrl(upcoming.background)].filter(Boolean).forEach((src, order) => {
+        const image = new Image();
+        if (order === 0) image.crossOrigin = "anonymous";
+        image.src = src;
+      });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [upcoming?.id]);
   // The artwork and title follow the finger, then settle on a spring.
   const x = useMotionValue(0);
   const artX = useTransform(x, (value) => value * 0.35);
@@ -72,15 +86,15 @@ export function Hero({ items, paused, onSelect }) {
     >
       <motion.div className="af-hero__slide" style={{ x: artX }}>
       <AnimatePresence initial={false}>
-        <motion.div key={media.id} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }} initial={{ opacity: 0, transform: "scale(1.07)", ...(heavyBlur ? {} : { filter: "blur(18px)" }) }} animate={{ opacity: 1, transform: "scale(1)", ...(heavyBlur ? {} : { filter: "blur(0px)" }) }} exit={{ opacity: 0 }} transition={{ duration: 1.1, ease: EASE }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></motion.div>
+        <motion.div key={media.id} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }} initial={{ opacity: 0, transform: "scale(1.09)" }} animate={{ opacity: 1, transform: "scale(1)" }} exit={{ opacity: 0 }} transition={{ duration: 1.6, ease: SOFT, transform: { duration: 9, ease: [0.2, 0.5, 0.3, 1] } }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></motion.div>
       </AnimatePresence>
       </motion.div>
       <div className="af-hero__shade" aria-hidden="true" />
       <div className="af-hero__inner">
         <motion.div className="af-hero__lead" style={{ x }}>
         <AnimatePresence mode="wait">
-        <motion.div key={media.id} className="af-hero__copy" variants={stagger} initial="hidden" animate="shown" exit="gone">
-          <motion.div variants={rise}><TitleArt media={media} /></motion.div>
+        <motion.div key={media.id} className="af-hero__copy" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"} exit="gone">
+          <motion.div variants={lift}><TitleArt media={media} /></motion.div>
           <motion.div variants={rise} className="af-meta">
             <Scores media={media} />
             {[media.year, media.mediaType === "tv" ? "Series" : media.runtime, ...(media.genres || []).slice(0, 2)].filter(Boolean).map((item) => <span key={item}>{item}</span>)}
@@ -186,8 +200,11 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
     }
   }, [genre, sort, view, year]);
 
+  // Closing a film shows the catalogue as it was left. Only new filters load it again.
+  const loaded = useRef(null);
   useEffect(() => {
-    if (!active) return;
+    if (!active || loaded.current === load) return;
+    loaded.current = load;
     load(0);
   }, [active, load]);
 

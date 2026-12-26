@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLenis } from "lenis/react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Clapperboard, CornerDownLeft, History, LayoutGrid, LoaderCircle, Play, Search, TrendingUp, Tv, X } from "lucide-react";
 import { parseMediaInput, searchMedia } from "@/lib/movie";
@@ -21,7 +20,6 @@ export function SearchOverlay({ open, library, onClose, onSelect, onPreview, onT
 }
 
 function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
-  const lenis = useLenis();
   const panelRef = useRef(null);
   const inputRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -34,17 +32,15 @@ function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
 
   useEffect(() => {
     const opener = document.activeElement;
-    lenis?.stop();
     inputRef.current?.focus({ preventScroll: true });
     const root = document.documentElement;
     const previous = root.style.overflow;
     root.style.overflow = "hidden";
     return () => {
-      lenis?.start();
       root.style.overflow = previous;
       if (opener instanceof HTMLElement && opener.isConnected && opener.tagName !== "IFRAME") opener.focus({ preventScroll: true });
     };
-  }, [lenis]);
+  }, []);
 
   useEffect(() => {
     if (term.length < 2 && !parseMediaInput(term, type)) return undefined;
@@ -100,7 +96,7 @@ function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
   };
 
   return (
-    <motion.div className="af-search" data-lenis-prevent role="dialog" aria-modal="true" aria-label="Search films and series" onKeyDown={keys} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
+    <motion.div className="af-search" role="dialog" aria-modal="true" aria-label="Search films and series" onKeyDown={keys} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }}>
       {current?.image && <img key={mediaKey(current)} className="af-search__glow" src={posterUrl(current.image, "small")} alt="" aria-hidden="true" />}
       <motion.div ref={panelRef} className="af-search__panel" variants={stagger} initial="hidden" animate="shown">
         <motion.div variants={rise} className="af-search__field">

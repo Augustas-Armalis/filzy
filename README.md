@@ -42,6 +42,11 @@ so the layer stays on there too; Safari then keeps the film silent.
 A film opens on its poster and loads Vidup only when someone presses play. That
 press is what lets browsers start it with sound.
 
+Vidup turns a viewer away for about ten seconds after four quick reloads, so
+`reloadWait` paces them. It starts at 1080p until someone picks 2160p in its own
+menu, then remembers that for every film; the page can only lead people there.
+Trailers come from Cinemeta, and the stills are frames YouTube keeps for each one.
+
 Shared links get their own title, text and artwork from `workers/share`, which
 runs in front of `filzy.site/movie*` and rewrites the static HTML. Deploy it
 with `npx wrangler deploy` from that folder.

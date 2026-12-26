@@ -2,44 +2,63 @@ import { useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 
 /*
-  One motion language for the whole page: things arrive from slightly below,
-  out of a blur, one after another in reading order, once.
+  One motion language for the whole page: things drift up into place, one after
+  another in reading order, once, the way lights come up in a cinema. Words come
+  out of a soft blur. Pictures and logos only fade and move, because a blurred
+  picture turns sharp in one visible jump.
 
   Everything here runs as a native animation of opacity, transform and filter,
   written as whole "transform" strings. Framer's y and scale shorthands are
   drawn by script on every frame, which is what made Safari stutter.
 */
 export const EASE = [0.22, 1, 0.36, 1];
-const OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
-const STEP = 55;
-const LONGEST_WAIT = 440;
-// Safari repaints a blurred picture on every frame, so there only text blurs.
+export const SOFT = [0.22, 0.7, 0.2, 1];
+const OUT = "cubic-bezier(0.22, 0.7, 0.2, 1)";
+const STEP = 80;
+const LONGEST_WAIT = 640;
+const LENGTH = 1150;
+const PATIENCE = 500;
+// True in every Safari, on Mac and on iPhone.
 export const heavyBlur = typeof window !== "undefined" && "GestureEvent" in window;
 
 export const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export const stagger = {
   hidden: {},
-  shown: { transition: { staggerChildren: 0.07, delayChildren: 0.06 } },
+  shown: { transition: { staggerChildren: 0.1, delayChildren: 0.1 } },
   gone: { transition: { staggerChildren: 0.025 } },
 };
 export const rise = {
-  hidden: { opacity: 0, transform: "translateY(26px)", filter: "blur(10px)" },
-  shown: { opacity: 1, transform: "translateY(0px)", filter: "blur(0px)", transition: { duration: 0.75, ease: EASE }, transitionEnd: { transform: "none", filter: "none" } },
-  gone: { opacity: 0, transform: "translateY(-12px)", filter: "blur(6px)", transition: { duration: 0.2, ease: "easeIn" } },
+  hidden: { opacity: 0, transform: "translateY(26px)", filter: "blur(8px)" },
+  shown: { opacity: 1, transform: "translateY(0px)", filter: "blur(0px)", transition: { duration: 1.05, ease: SOFT }, transitionEnd: { transform: "none", filter: "none" } },
+  gone: { opacity: 0, transform: "translateY(-12px)", filter: "blur(6px)", transition: { duration: 0.28, ease: "easeIn" } },
+};
+// The same move without the blur, for anything that holds a logo or a picture.
+export const lift = {
+  hidden: { opacity: 0, transform: "translateY(26px)" },
+  shown: { opacity: 1, transform: "translateY(0px)", transition: { duration: 1.05, ease: SOFT }, transitionEnd: { transform: "none" } },
+  gone: { opacity: 0, transform: "translateY(-12px)", transition: { duration: 0.28, ease: "easeIn" } },
 };
 
-const PICTURES = ".af-card, .af-resume, .af-episode, .af-trailer__frame";
+const PICTURES = ".af-card, .af-resume, .af-episode, .af-trailer, .af-still";
 
 function play(node, order) {
   node.style.opacity = "";
   if (!node.animate) return;
   if (calm()) { node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 }); return; }
   const picture = node.matches(PICTURES);
-  const from = { opacity: 0, transform: picture ? "translateY(28px) scale(0.96)" : "translateY(20px)" };
+  const from = { opacity: 0, transform: picture ? "translateY(34px) scale(0.965)" : "translateY(20px)" };
   const to = { opacity: 1, transform: "none" };
-  if (!picture || !heavyBlur) { from.filter = "blur(10px)"; to.filter = "blur(0px)"; }
-  node.animate([from, to], { duration: 760, delay: Math.min(order * STEP, LONGEST_WAIT), easing: OUT, fill: "backwards" });
+  if (!picture) { from.filter = "blur(8px)"; to.filter = "blur(0px)"; }
+  node.animate([from, to], { duration: LENGTH, delay: Math.min(order * STEP, LONGEST_WAIT), easing: OUT, fill: "backwards" });
+}
+
+// Waits a moment for the pictures, so a row arrives complete and not in two steps.
+function whenReady(nodes, start) {
+  const waiting = nodes.flatMap((node) => [...node.querySelectorAll("img")]).filter((image) => !image.complete);
+  if (!waiting.length) { start(); return; }
+  const settled = Promise.all(waiting.map((image) => new Promise((resolve) => { image.addEventListener("load", resolve, { once: true }); image.addEventListener("error", resolve, { once: true }); })));
+  Promise.race([settled, new Promise((resolve) => { window.setTimeout(resolve, PATIENCE); })]).then(start);
 }
 
 let observer = null;
@@ -61,7 +80,9 @@ function watcher() {
         rows.set(target, null);
         const items = [...waiting].map((node) => ({ node, left: Math.round(node.getBoundingClientRect().left) })).sort((a, b) => a.left - b.left);
         const columns = [...new Set(items.map((item) => item.left))];
-        items.forEach(({ node, left }) => { if (left < window.innerWidth) play(node, columns.indexOf(left)); else node.style.opacity = ""; });
+        const seen = items.filter(({ left }) => left < window.innerWidth);
+        items.forEach(({ node, left }) => { if (left >= window.innerWidth) node.style.opacity = ""; });
+        whenReady(seen.map(({ node }) => node), () => seen.forEach(({ node, left }) => play(node, columns.indexOf(left))));
       });
   }, { rootMargin: "0px 0px -4% 0px" });
   return observer;

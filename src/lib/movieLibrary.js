@@ -26,7 +26,7 @@ export function useWatchlist() {
   const has = useCallback((media) => items.some((item) => mediaKey(item) === mediaKey(media)), [items]);
   const toggle = useCallback((media) => {
     const saved = items.some((item) => mediaKey(item) === mediaKey(media));
-    const { episodes, cast, trailer, progress, ...entry } = media;
+    const { episodes, cast, trailers, progress, ...entry } = media;
     const next = saved ? items.filter((item) => mediaKey(item) !== mediaKey(media)) : [entry, ...items];
     write(WATCHLIST_KEY, next);
     setItems(next);

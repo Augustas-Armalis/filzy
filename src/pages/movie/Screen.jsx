@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import {
-  Captions, CaptionsOff, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
-  SlidersHorizontal, Volume2, VolumeX, X,
+  Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
+  Settings, SlidersHorizontal, Volume2, VolumeX, X,
 } from "lucide-react";
-import { buildPlayerUrl, formatRuntime, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
+import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
 import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
+import { heavyBlur as safari } from "@/pages/movie/motion";
 import { Artwork, icon, TitleArt } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
 
@@ -15,8 +16,12 @@ import { cn } from "@/lib/cn";
   Its keyboard shortcuts are real, though. So a transparent layer keeps every
   click out of the frame, and the frame keeps keyboard focus: Space, M, F and
   the arrows reach Vidup directly and act at once. Buttons that Vidup has no
-  way to receive (pause, seek, captions) stop or reopen the frame at the
-  current second.
+  way to receive (pause, seek, captions, mute) stop or reopen the frame at the
+  current second. Vidup turns quick reloads away, so they are paced. A frame
+  that is not allowed to autoplay with sound starts silent, which is our mute.
+
+  Vidup starts at 1080p until someone picks 2160p in its own menu, and keeps
+  that choice for every film. The page cannot press it, so it leads you there.
 
   Pressing F makes Vidup's own frame full screen. Browsers then ignore clicks
   on everything else, except a modal dialog. So the overlay is a dialog that
@@ -31,11 +36,13 @@ import { cn } from "@/lib/cn";
   only allows it after a tap inside the frame.
 */
 const SLOW_MS = 9000;
-const STALL_MS = 25_000;
+const RETRY_MS = 18_000;
+const STALL_MS = 30_000;
 const BUFFER_MS = 60_000;
 const IDLE_MS = 2600;
 const NEXT_SECONDS = 10;
-const CONTROLS_KEY = "afilm-controls";
+const KEEP_KEY = "afilm-keep-vidup";
+const QUALITY_KEY = "afilm-4k-set";
 const AD_KEY = "afilm-ad-seen";
 const AD_PAUSE = 3_600_000;
 
@@ -49,14 +56,17 @@ function isAppleTouch() {
 const appleTouch = isAppleTouch();
 const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 const adIsDue = () => Date.now() - (Number(stored(AD_KEY)) || 0) > AD_PAUSE;
+// Every time a Vidup frame was opened on this page, whichever film it was.
+const loads = [];
+let offered4k = false;
 const fullscreenNode = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
 export function Screen({ media, details, autoStart, resumeAt, next, covered, onNext, onProgress, onTrack }) {
-  const [source, setSource] = useState(() => ({ startAt: resumeAt, captions: false, sequence: 0 }));
+  const [source, setSource] = useState(() => ({ startAt: resumeAt, captions: false, quiet: false, sequence: 0 }));
   const [phase, setPhase] = useState(autoStart ? "loading" : "poster");
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
   const [audible, setAudible] = useState(true);
-  const [guarded, setGuarded] = useState(() => stored(CONTROLS_KEY) !== "vidup");
+  const [guarded, setGuarded] = useState(() => stored(KEEP_KEY) !== "yes");
   const [adDue, setAdDue] = useState(adIsDue);
   const [chrome, setChrome] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -80,6 +90,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   const filled = useRef(false);
   const leaving = useRef(0);
   const jammed = useRef(false);
+  const queue = useRef({ timer: 0, patch: {} });
+  const retried = useRef(false);
   live.current.phase = phase;
 
   // Without a time Vidup returns to its own saved spot, so "from the start" is 1.
@@ -100,22 +112,34 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     idle.current = window.setTimeout(() => setChrome(false), IDLE_MS);
   }, []);
   useEffect(() => preconnect(VIDUP_ORIGIN), []);
-  useEffect(() => { wake(); return () => { window.clearTimeout(idle.current); window.clearTimeout(clickTimer.current); window.clearTimeout(seekTimer.current); }; }, [wake]);
+  useEffect(() => { wake(); return () => { window.clearTimeout(idle.current); window.clearTimeout(clickTimer.current); window.clearTimeout(seekTimer.current); window.clearTimeout(queue.current.timer); }; }, [wake]);
+  useEffect(() => { if (autoStart) loads.push(Date.now()); }, []);
 
   const open = useCallback((time, patch = {}) => {
     const startAt = Math.max(0, Math.floor(time));
     live.current.time = startAt;
     jammed.current = false;
+    queue.current.patch = { ...queue.current.patch, ...patch };
+    window.clearTimeout(queue.current.timer);
     setClock((current) => ({ ...current, time: startAt }));
     setCountdown(null);
     setStarted(false);
-    setPhase("loading");
-    setSource((current) => ({ ...current, ...patch, startAt, sequence: current.sequence + 1 }));
+    const launch = () => {
+      const change = queue.current.patch;
+      queue.current.patch = {};
+      loads.push(Date.now());
+      setPhase("loading");
+      setSource((current) => ({ ...current, ...change, startAt, sequence: current.sequence + 1 }));
+    };
+    const wait = reloadWait(loads, Date.now());
+    if (!wait) { launch(); return; }
+    setPhase("queued");
+    queue.current.timer = window.setTimeout(launch, wait);
   }, []);
 
-  const pause = useCallback(() => { setPhase("held"); setNotice(""); onTrack("player_pause", { currentTime: live.current.time, duration: live.current.duration, playing: false }); }, [onTrack]);
+  const pause = useCallback(() => { window.clearTimeout(queue.current.timer); setPhase("held"); setNotice(""); onTrack("player_pause", { currentTime: live.current.time, duration: live.current.duration, playing: false }); }, [onTrack]);
   const toggle = useCallback(() => {
-    if (live.current.phase === "playing" || live.current.phase === "loading") pause();
+    if (["playing", "loading", "queued"].includes(live.current.phase)) pause();
     else open(live.current.time);
     wake();
   }, [open, pause, wake]);
@@ -130,6 +154,12 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     seekTimer.current = window.setTimeout(() => { pendingSeek.current = null; open(target); }, 450);
     wake();
   }, [open, wake]);
+  // Safari only gives sound to a press inside the frame, so there it stays with M.
+  const toggleSound = useCallback(() => {
+    if (safari) { setNotice("sound"); focusFrame(true); return; }
+    if (live.current.phase === "held") { setSource((current) => ({ ...current, quiet: audible })); setAudible(!audible); return; }
+    open(live.current.time, { quiet: audible });
+  }, [audible, focusFrame, open]);
   const skip = useCallback((seconds) => seek((pendingSeek.current ?? live.current.time) + seconds), [seek]);
 
   const leaveFullscreen = useCallback(() => {
@@ -193,11 +223,17 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
   }, []);
 
   const switchControls = useCallback((ours) => {
-    store(CONTROLS_KEY, ours ? "afilm" : "vidup");
+    if (ours) store(KEEP_KEY, "no");
     setNotice("");
     setGuarded(ours);
     if (ours) { wake(); window.setTimeout(focusFrame, 0); }
   }, [focusFrame, wake]);
+  // The new quality applies from the next time the film is opened.
+  const finishSetup = useCallback(() => {
+    store(QUALITY_KEY, "yes");
+    switchControls(true);
+    open(live.current.time);
+  }, [open, switchControls]);
 
   // Vidup's ad takes the viewer to a new tab once an hour. After that the
   // reminder has nothing left to say.
@@ -238,6 +274,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
         if (next) setCountdown(NEXT_SECONDS);
       } else if (event === "play") {
         setStarted(true);
+        retried.current = false;
         setPhase((current) => (current === "paused" ? "playing" : current));
       } else if (event === "timeupdate" || event === "seeked" || event === "pause") {
         setPhase(playing ? "playing" : "paused");
@@ -261,18 +298,23 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     if (phase !== "loading") return undefined;
     const slowTimer = window.setTimeout(() => setSlow(true), SLOW_MS);
     const stallTimer = window.setTimeout(() => setPhase("stalled"), started ? BUFFER_MS : STALL_MS);
-    return () => { window.clearTimeout(slowTimer); window.clearTimeout(stallTimer); };
-  }, [phase, source.sequence, started]);
+    const retryTimer = started || retried.current ? 0 : window.setTimeout(() => { retried.current = true; open(live.current.time); }, RETRY_MS);
+    return () => { window.clearTimeout(slowTimer); window.clearTimeout(stallTimer); window.clearTimeout(retryTimer); };
+  }, [open, phase, source.sequence, started]);
   useEffect(() => { if (phase === "playing" || phase === "paused") focusFrame(); }, [focusFrame, phase]);
   useEffect(() => {
     if (!notice || phase === "loading" || phase === "poster") return undefined;
-    const timer = window.setTimeout(() => setNotice(""), notice === "resumed" || appleTouch ? 9000 : 5000);
+    const timer = window.setTimeout(() => setNotice(""), notice === "resumed" || notice === "quality" || appleTouch ? 9000 : 5000);
     return () => window.clearTimeout(timer);
   }, [notice, phase === "loading" || phase === "poster"]);
   // If the browser still started it silent, say how to fix that once.
   useEffect(() => {
-    if (phase === "playing" && !audible && guarded) setNotice("sound");
-  }, [phase === "playing", audible, guarded]);
+    if (phase !== "playing" || !guarded || source.quiet) return;
+    if (!audible) { setNotice("sound"); return; }
+    if (touchOnly || offered4k || stored(QUALITY_KEY)) return;
+    offered4k = true;
+    setNotice((current) => current || "quality");
+  }, [phase === "playing", audible, guarded, source.quiet]);
   useEffect(() => {
     if (countdown == null) return undefined;
     if (countdown <= 0) { onNext(); return undefined; }
@@ -292,7 +334,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
       if (live.current.phase === "poster" && !["Space", "KeyK", "KeyF"].includes(event.code)) return;
       const action = {
         Space: toggle, KeyK: toggle, KeyF: toggleFullscreen, KeyC: () => open(live.current.time, { captions: !source.captions }),
-        ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: () => { if (live.current.phase !== "loading") { setNotice("sound"); focusFrame(true); } },
+        ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: toggleSound,
       }[event.code];
       if (!action) return;
       event.preventDefault();
@@ -305,7 +347,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
     window.addEventListener("keydown", press);
     window.addEventListener("pointerup", release);
     return () => { window.removeEventListener("keydown", press); window.removeEventListener("pointerup", release); };
-  }, [adoptFullscreen, covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen]);
+  }, [adoptFullscreen, covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen, toggleSound]);
 
   const act = (action) => (event) => { event.stopPropagation(); action(); wake(); if (event.detail > 0) window.setTimeout(focusFrame, 0); };
   const pressSurface = (event) => {
@@ -341,13 +383,13 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
         onPointerMove={(event) => { if (event.pointerType === "mouse") wake(); }}
         onPointerLeave={(event) => { if (event.pointerType === "mouse" && phase === "playing") setChrome(false); }}
       >
-        {phase !== "held" && !waiting && (
+        {phase !== "held" && phase !== "queued" && !waiting && (
           <iframe
             key={source.sequence}
             ref={frame}
             src={url}
             title={`${details.title || media.title} player`}
-            allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock"
+            allow={`${source.quiet ? "" : "autoplay; "}fullscreen; picture-in-picture; encrypted-media; screen-wake-lock`}
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
@@ -357,7 +399,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
         {(guarded || waiting || phase === "stalled") && phase !== "playing" && (
           <div className={cn("af-stage__cover", waiting && "is-poster")} style={{ backgroundImage: [backdropUrl(details.background), posterUrl(details.image || media.image, "small")].filter(Boolean).map((url) => `url("${url}")`).join(", ") || undefined }}>
             <Artwork src={details.background || details.image} type={media.mediaType} eager />
-            {phase === "loading" && <div className="af-stage__rest" role="status"><LoaderCircle size={40} strokeWidth={1.5} className="af-spin" aria-label="Loading" />{slow && <span>{started ? "Buffering" : "The server is slow today. Still trying."}</span>}</div>}
+            {(phase === "loading" || phase === "queued") && <div className="af-stage__rest" role="status"><LoaderCircle size={40} strokeWidth={1.5} className="af-spin" aria-label="Loading" />{phase === "queued" ? <span>One moment, that was a lot of skipping</span> : slow && <span>{started ? "Buffering" : "The server is slow today. Still trying."}</span>}</div>}
             {waiting && (
               <div className="af-stage__poster">
                 <button type="button" className="af-stage__play" onClick={act(toggle)} aria-label={`Play ${details.title || media.title}`}><Play size={34} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>
@@ -404,10 +446,10 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
               <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" title="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
               <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" title="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
               {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" title="Next episode"><SkipForward {...icon} size={20} /></button>}
-              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(() => { if (touchOnly && !appleTouch) open(live.current.time); else setNotice("sound"); })} aria-label={`Sound is ${audible ? "on" : "off"}. Press M to change it`} title={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
+              <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={safari ? `Sound is ${audible ? "on" : "off"}. Press M to change it` : audible ? "Mute" : "Unmute"} title={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" title={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
-              <button type="button" onClick={act(() => switchControls(false))} aria-label="Use Vidup's player, with quality, servers and subtitles" title="Vidup's player: quality, servers, subtitles"><SlidersHorizontal {...icon} size={20} /></button>
+              <button type="button" onClick={act(() => switchControls(false))} aria-label="Quality, servers and subtitles, in Vidup's player" title="Quality, servers, subtitles"><Settings {...icon} size={20} /></button>
               <button type="button" onClick={act(toggleFullscreen)} aria-label={fullscreen || immersive ? "Exit full screen" : "Full screen"} title="Full screen (F)"><FullscreenIcon {...icon} size={20} /></button>
             </div>
           </div>
@@ -415,15 +457,25 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, onN
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
         {notice && guarded && !waiting && (
           <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long")} role="status">
-            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
+            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
           </div>
         )}
         </dialog>
       </div>
       {!guarded && !waiting && (
         <div className="af-open-note">
-          <span>{appleTouch ? "Every tap in Vidup's player opens an ad on iPhone. A Safari ad blocker can stop them." : adDue ? "Vidup opens one ad tab on your first click. Close it, and the next hour is clear." : "You're using Vidup's own player."}</span>
-          <button type="button" className="af-button" onClick={() => switchControls(true)}><ShieldCheck {...icon} />Use the ad-free controls</button>
+          {touchOnly ? (
+            <>
+              <span>Every tap here opens an ad, unless your browser blocks ads. Then you get sound and quality too.</span>
+              <button type="button" className="af-button" onClick={() => switchControls(true)}><ShieldCheck {...icon} />Ad-free controls</button>
+              {stored(KEEP_KEY) !== "yes" && <button type="button" className="af-button" onClick={(event) => { store(KEEP_KEY, "yes"); event.currentTarget.hidden = true; }}>Keep this player</button>}
+            </>
+          ) : (
+            <>
+              <span>{adDue && "Your first click opens one ad tab, close it. "}For 4K, open the gear, then Quality, then 2160p. It stays for every film.</span>
+              <button type="button" className="af-button" onClick={finishSetup}><Check {...icon} />Done</button>
+            </>
+          )}
         </div>
       )}
     </div>

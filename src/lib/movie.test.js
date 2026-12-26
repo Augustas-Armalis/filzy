@@ -97,6 +97,6 @@ describe("movie player helpers", () => {
     }));
 
     await expect(fetchMediaDetails({ id: "tt1375666", mediaType: "movie", title: "Inception" }))
-      .resolves.toMatchObject({ trailer: { id: "cdx31ak4KbQ", title: "Official trailer" } });
+      .resolves.toMatchObject({ trailers: [{ id: "cdx31ak4KbQ", title: "Official trailer" }] });
   });
 });

@@ -53,10 +53,10 @@ export async function fetchCinemeta(path, signal) {
 }
 
 export async function fetchMediaDetails(media, { signal } = {}) {
-  if (!media?.id || !/^tt\d+$/.test(String(media.id))) return { ...media, episodes: [], trailer: null };
+  if (!media?.id || !/^tt\d+$/.test(String(media.id))) return { ...media, episodes: [], trailers: [] };
   const type = media.mediaType === "tv" ? "series" : "movie";
   const response = await fetch(`${CINEMETA_ORIGIN}/meta/${type}/${encodeURIComponent(media.id)}.json`, { signal });
-  if (!response.ok) return { ...media, episodes: [], trailer: null };
+  if (!response.ok) return { ...media, episodes: [], trailers: [] };
   const data = await response.json();
   const meta = data.meta || data;
   const details = normalizeCinemetaMedia(meta, type) || media;
@@ -70,14 +70,12 @@ export async function fetchMediaDetails(media, { signal } = {}) {
     released: episode.released || episode.firstAired || "",
     rating: episode.rating && episode.rating !== "0" ? episode.rating : "",
   }));
-  const trailerStream = (meta.trailerStreams || []).find((item) => /^[\w-]{6,}$/.test(String(item?.ytId || "")));
-  const trailerFallback = (meta.trailers || []).find((item) => /^[\w-]{6,}$/.test(String(item?.source || "")));
-  const trailerId = trailerStream?.ytId || trailerFallback?.source || "";
-  const trailer = trailerId ? {
-    id: trailerId,
-    title: trailerStream?.title || `${details.title || media.title} trailer`,
-  } : null;
-  return { ...media, ...details, season: media.season || 1, episode: media.episode || 1, episodes, trailer };
+  const named = new Map();
+  [...(meta.trailerStreams || []).map((item) => [item?.ytId, item?.title]), ...(meta.trailers || []).map((item) => [item?.source])].forEach(([id, title]) => {
+    if (/^[\w-]{6,}$/.test(String(id || "")) && !named.has(id)) named.set(id, title || `${details.title || media.title} trailer`);
+  });
+  const trailers = [...named].map(([id, title]) => ({ id, title }));
+  return { ...media, ...details, season: media.season || 1, episode: media.episode || 1, episodes, trailers };
 }
 
 export const FEATURED_MEDIA = [
@@ -249,6 +247,13 @@ export function buildMovieShareUrl(media, baseUrl) {
     url.searchParams.set("episode", String(Math.max(1, Number(media.episode) || 1)));
   }
   return url.toString();
+}
+
+// Vidup refuses to load for about ten seconds after four quick reloads. Returns
+// how long to wait so the next one is safe, given when the last ones happened.
+export function reloadWait(loads, now, { most = 3, span = 11_000 } = {}) {
+  const recent = loads.filter((time) => now - time < span);
+  return recent.length < most ? 0 : recent[recent.length - most] + span - now;
 }
 
 export function buildPlayerUrl(media, options = {}) {

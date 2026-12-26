@@ -3,9 +3,10 @@ import { ArrowLeft, Check, Clapperboard, Clock, Play, Share2 } from "lucide-reac
 import { buildMovieShareUrl, fetchMediaDetails, saveMovieHistory } from "@/lib/movie";
 import { backdropUrl, mediaKey } from "@/lib/movieCatalog";
 import { motion } from "framer-motion";
-import { EASE, rise, stagger } from "@/pages/movie/motion";
+import { EASE, lift, rise, stagger } from "@/pages/movie/motion";
+import { Extras } from "@/pages/movie/Extras";
 import { Reveal } from "@/pages/movie/Reveal";
-import { Artwork, icon, PosterCard, progressRatio, LetterboxdLink, Rail, Scores, TitleArt } from "@/pages/movie/parts";
+import { Artwork, icon, PosterCard, progressRatio, LetterboxdLink, Rail, Scores, TitleArt, useLogoReady } from "@/pages/movie/parts";
 import { Screen } from "@/pages/movie/Screen";
 import { cn } from "@/lib/cn";
 
@@ -19,23 +20,6 @@ export function preloadDetails(media) {
     detailCache.set(key, request);
   }
   return detailCache.get(key);
-}
-
-function Trailer({ trailer, title }) {
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => setPlaying(false), [trailer.id]);
-  return (
-    <section className="af-section af-trailer" id="trailer">
-      <Reveal as="h2">Trailer</Reveal>
-      <Reveal className="af-trailer__frame">
-        {playing ? (
-          <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailer.id)}?rel=0&autoplay=1`} title={`${title} trailer`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
-        ) : (
-          <button type="button" onClick={() => setPlaying(true)} aria-label={`Play the ${title} trailer`}><Artwork src={`https://i.ytimg.com/vi/${encodeURIComponent(trailer.id)}/hqdefault.jpg`} type="movie" /><span className="af-card__play" aria-hidden="true"><Play size={22} fill="currentColor" strokeWidth={0} /></span></button>
-        )}
-      </Reveal>
-    </section>
-  );
 }
 
 function Episodes({ media, episodes, onEpisode }) {
@@ -76,14 +60,19 @@ function Episodes({ media, episodes, onEpisode }) {
 }
 
 export function Watch({ media, autoStart, related, covered, cardProps, onSelect, onClose, onHistory, onTrack }) {
-  const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailer: null }));
+  const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailers: [] }));
   const [copied, setCopied] = useState(false);
+  const [viewing, setViewing] = useState(false);
+  // A shared link knows nothing but the id, so its title waits for the details.
+  const [answered, setAnswered] = useState(Boolean(media.logo));
+  const logoReady = useLogoReady(details.logo);
+  const titleReady = answered && logoReady;
   const latest = useRef(details);
   latest.current = { ...details, season: media.season, episode: media.episode };
 
   useEffect(() => {
     let current = true;
-    preloadDetails(media).then((found) => { if (current) setDetails({ ...media, ...found, season: media.season, episode: media.episode }); }).catch(() => {});
+    preloadDetails(media).then((found) => { if (current) setDetails({ ...media, ...found, season: media.season, episode: media.episode }); }).catch(() => {}).finally(() => { if (current) setAnswered(true); });
     return () => { current = false; };
   }, [media.id, media.mediaType]);
 
@@ -98,11 +87,11 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
   }, [details.episodes, media.episode, media.mediaType, media.season]);
 
   const playEpisode = useCallback((episode) => {
-    const { episodes, trailer, ...rest } = latest.current;
+    const { episodes, trailers, ...rest } = latest.current;
     onSelect({ ...rest, season: episode.season, episode: episode.episode, progress: undefined }, true);
   }, [onSelect]);
   const saveProgress = useCallback((progress) => {
-    const { episodes, trailer, cast, ...rest } = latest.current;
+    const { episodes, trailers, cast, ...rest } = latest.current;
     onHistory(saveMovieHistory({ ...rest, progress }));
   }, [onHistory]);
   const playNext = useCallback(() => { if (next) playEpisode(next); }, [next, playEpisode]);
@@ -128,26 +117,26 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
-      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
+      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered || viewing} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
       <section className="af-about">
-        <motion.div className="af-about__main" variants={stagger} initial="hidden" animate="shown">
-          <motion.div variants={rise}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>
+        <motion.div className="af-about__main" variants={stagger} initial="hidden" animate={titleReady ? "shown" : "hidden"}>
+          <motion.div variants={lift}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>
           {current && <motion.p variants={rise} className="af-about__episode">Season {media.season || 1}, episode {media.episode || 1}: {current.title}</motion.p>}
           <motion.div variants={rise} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
           <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
           <motion.div variants={rise} className="af-about__actions">
             <LetterboxdLink media={media} />
-            {details.trailer?.id && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />Trailer</button>}
+            {details.trailers?.length > 0 && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />{details.trailers.length > 1 ? "Trailers" : "Trailer"}</button>}
             <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>
           </motion.div>
         </motion.div>
         {facts.length > 0 && <dl className="af-about__facts">{facts.map(([label, value]) => <Reveal key={label}><dt>{label}</dt><dd>{value}</dd></Reveal>)}</dl>}
       </section>
       {media.mediaType === "tv" && <Episodes media={media} episodes={details.episodes || []} onEpisode={playEpisode} />}
+      {details.trailers?.length > 0 && <Extras trailers={details.trailers} film={details.title || media.title} onCover={setViewing} />}
       {related.length > 0 && (
         <section className="af-section"><Reveal as="h2">More like this</Reveal><Rail label="More like this">{related.map((item) => <div key={mediaKey(item)} role="listitem"><PosterCard media={item} {...cardProps(item)} /></div>)}</Rail></section>
       )}
-      {details.trailer?.id && <Trailer trailer={details.trailer} title={details.title || media.title} />}
     </article>
   );
 }

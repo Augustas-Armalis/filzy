@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ReactLenis, useLenis } from "lenis/react";
-import "lenis/dist/lenis.css";
 import { mediaAnalyticsContext, useMovieAnalytics } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieShareSearch, saveMovieHistory } from "@/lib/movie";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
@@ -28,20 +26,19 @@ function withSaved(media) {
   return { ...saved, ...media, title: saved.title || media.title, progress: same ? saved.progress : undefined };
 }
 
-// The artwork inside whatever was just pressed.
+// The frame of whatever was just pressed, with its rounded corners and edge.
 function pressedPicture() {
   const target = window.event?.target;
   if (!(target instanceof Element)) return null;
   const card = target.closest(".af-card__open, .af-resume__open, .af-episode button");
-  return card ? card.querySelector("img.af-art") : target.closest(".af-hero")?.querySelector(".af-hero__art:last-child") || null;
+  return card ? card.querySelector(".af-episode__art") || card : target.closest(".af-hero")?.querySelector(".af-hero__art:last-child") || null;
 }
 
 function preview(media) {
   preloadDetails(media).catch(() => {});
 }
 
-function MovieExperience() {
-  const lenis = useLenis();
+export default function Movie() {
   const [route, setRoute] = useState(readRoute);
   const [home, setHome] = useState(() => loadCachedHome() || { popular: [], fresh: [] });
   const [homeStatus, setHomeStatus] = useState("loading");
@@ -53,6 +50,7 @@ function MovieExperience() {
   const [views] = useState(() => VIEWS.filter((item) => item.id !== "list" || watchlist.items.length > 0));
   const catalogScroll = useRef(0);
   const pressed = useRef(null);
+  const pressedTop = useRef(0);
   const { view, media: active, play } = route;
   const { track } = useMovieAnalytics(active);
 
@@ -74,10 +72,8 @@ function MovieExperience() {
   }, []);
 
   const land = useCallback((top) => {
-    lenis?.resize();
-    if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
-    else window.scrollTo(0, top);
-  }, [lenis]);
+    window.scrollTo({ top, behavior: "instant" });
+  }, []);
   // The page height changes with the view, so wait for layout before moving.
   const jump = useCallback((top) => { window.requestAnimationFrame(() => land(top)); }, [land]);
 
@@ -94,7 +90,7 @@ function MovieExperience() {
     const sameEpisode = !tv || (saved?.season === season && saved?.episode === episode);
     const next = { ...media, season, episode, progress: sameEpisode ? saved?.progress : undefined };
     const picture = pressedPicture();
-    if (!readRoute().media) { catalogScroll.current = window.scrollY; pressed.current = picture; }
+    if (!readRoute().media) { catalogScroll.current = window.scrollY; pressed.current = picture; pressedTop.current = picture?.getBoundingClientRect().top || 0; }
     preloadDetails(next).catch(() => {});
     const history = saveMovieHistory(next);
     window.history.pushState({}, "", buildMovieShareUrl(next, window.location.href));
@@ -120,28 +116,34 @@ function MovieExperience() {
     return nextView;
   }, [active, track]);
   const changeView = useCallback((nextView) => { showView(nextView); track("catalog_filter", { view: nextView }); jump(0); }, [jump, showView, track]);
+  // "Continue watching" may have appeared above in the meantime, so the picture
+  // that was pressed goes back to the same height on the screen.
+  const goBack = useCallback(() => {
+    land(catalogScroll.current);
+    const node = pressed.current;
+    const drift = node?.isConnected && node.offsetParent ? node.getBoundingClientRect().top - pressedTop.current : 0;
+    if (Math.abs(drift) > 1) land(catalogScroll.current + drift);
+  }, [land]);
   const close = useCallback(() => {
     const stage = document.querySelector(".af-stage");
-    morph(onScreen(stage) ? stage : null, () => showView(view), () => {
-      land(catalogScroll.current);
-      return onScreen(pressed.current) ? pressed.current : null;
-    });
-    jump(catalogScroll.current);
-  }, [jump, land, showView, view]);
+    const from = onScreen(stage) ? stage : null;
+    morph(from, () => showView(view), () => { goBack(); return onScreen(pressed.current) ? pressed.current : null; });
+    if (!from) window.requestAnimationFrame(goBack);
+  }, [goBack, showView, view]);
 
   useEffect(() => {
     const sync = () => {
       const next = readRoute();
       setSearchOpen(false);
       setRoute((current) => {
-        if (!next.media) { jump(current.media ? catalogScroll.current : 0); return next; }
+        if (!next.media) { if (current.media) window.requestAnimationFrame(goBack); else jump(0); return next; }
         jump(0);
         return next;
       });
     };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
-  }, [jump]);
+  }, [goBack, jump]);
 
   useEffect(() => {
     const press = (event) => {
@@ -210,13 +212,4 @@ function MovieExperience() {
       <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} onTrack={track} />
     </div>
   );
-}
-
-// Phones already scroll smoothly. Listening to their touches only makes Safari
-// wait for this script before it moves the page.
-const touchFirst = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-export default function Movie() {
-  if (touchFirst) return <MovieExperience />;
-  return <ReactLenis root options={{ autoRaf: true, lerp: 0.13, smoothWheel: true, allowNestedScroll: false }}><MovieExperience /></ReactLenis>;
 }

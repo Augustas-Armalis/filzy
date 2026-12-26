@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Children, memo, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clapperboard, Film, House, Play, Search, Tv,
@@ -55,8 +55,13 @@ export function Scores({ media, className, plain = false }) {
   );
 }
 
-// Set on the node so a loaded picture never costs a render.
-const reveal = (node) => { if (node?.complete && node.naturalWidth) node.dataset.loaded = ""; };
+// Fades a picture in once, when it arrives. A style sheet animation would play
+// again every time the catalogue is shown after a film.
+const arrive = ({ currentTarget: node }) => {
+  if (node.dataset.loaded === node.currentSrc) return;
+  node.dataset.loaded = node.currentSrc;
+  node.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 800, easing: "ease-out" });
+};
 
 export function Artwork({ src, type, eager = false, sizes, srcSet, className }) {
   const [failed, setFailed] = useState(false);
@@ -65,8 +70,7 @@ export function Artwork({ src, type, eager = false, sizes, srcSet, className }) 
   if (!src || failed) return <div className={cn("af-art af-art--empty", className)}><Icon size={26} strokeWidth={1.25} aria-hidden="true" /></div>;
   return (
     <img
-      ref={reveal}
-      onLoad={(event) => reveal(event.currentTarget)}
+      onLoad={arrive}
       className={cn("af-art", className)}
       src={src}
       srcSet={srcSet}
@@ -109,6 +113,36 @@ function isDark(image) {
   }
 }
 
+// True once a logo can be drawn whole. The words around it wait for this, so a
+// title always arrives as one piece. If the logo takes too long the plain name is
+// used instead, and stays: a late logo never replaces words already on screen.
+const drawnLogos = new Set();
+const lateLogos = new Set();
+const LOGO_PATIENCE = 4000;
+export function useLogoReady(logo) {
+  const [ready, setReady] = useState("");
+  const known = !logo || drawnLogos.has(logo);
+  useEffect(() => {
+    if (known) return undefined;
+    let current = true;
+    lateLogos.delete(logo);
+    const done = () => { if (current) setReady(logo); };
+    const giveUp = () => { if (!drawnLogos.has(logo)) lateLogos.add(logo); done(); };
+    // Safari refuses the readable kind when it has a plain copy, so try both.
+    const draw = (readable) => {
+      const image = new Image();
+      image.fetchPriority = "high";
+      if (readable) image.crossOrigin = "anonymous";
+      image.src = logo;
+      return image.decode();
+    };
+    draw(true).catch(() => draw(false)).then(() => { if (!lateLogos.has(logo)) drawnLogos.add(logo); done(); }, giveUp);
+    const timer = window.setTimeout(giveUp, LOGO_PATIENCE);
+    return () => { current = false; window.clearTimeout(timer); };
+  }, [known, logo]);
+  return known || ready === logo;
+}
+
 export function TitleArt({ media, as: Tag = "h1", className }) {
   const [dark, setDark] = useState(false);
   // Reading the pixels needs CORS. A cached copy without it is still shown.
@@ -117,11 +151,10 @@ export function TitleArt({ media, as: Tag = "h1", className }) {
   const [loaded, setLoaded] = useState("");
   const ready = Boolean(media.logo) && loaded === media.logo;
   useEffect(() => setMode("cors"), [media.logo]);
-  const showLogo = media.logo && mode !== "failed";
+  const showLogo = media.logo && mode !== "failed" && !lateLogos.has(media.logo);
   return (
     <Tag className={cn("af-title", showLogo && "has-logo", showLogo && ready && "is-ready", className)}>
-      {showLogo && !ready && <span className="af-title__wait" aria-hidden="true">{media.title}</span>}
-      {showLogo ? <img key={mode} className={cn(ready && dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => { setDark(isDark(event.currentTarget)); setLoaded(media.logo); }} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
+      {showLogo ? <img key={mode} className={cn(ready && dark && "is-dark")} src={media.logo} crossOrigin={mode === "cors" ? "anonymous" : undefined} alt={media.title} onLoad={(event) => { const image = event.currentTarget; const show = () => { setDark(isDark(image)); setLoaded(media.logo); }; image.decode().then(show, show); }} onError={() => setMode(mode === "cors" ? "plain" : "failed")} draggable="false" /> : media.title}
     </Tag>
   );
 }
@@ -162,7 +195,7 @@ function settle(event) {
   event.currentTarget.style.removeProperty("--ry");
 }
 
-export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onPreview, eager, note }) {
+export const PosterCard = memo(function PosterCard({ media, progress, saved, onSelect, onToggleSave, onPreview, eager, note }) {
   const watched = progressRatio(progress);
   const kind = media.mediaType === "tv" ? "Series" : "Film";
   const ref = useReveal();
@@ -183,7 +216,7 @@ export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onP
       </div>
     </article>
   );
-}
+});
 
 export function Rail({ label, className, children }) {
   const ref = useRef(null);
@@ -200,7 +233,7 @@ export function Rail({ label, className, children }) {
     const observer = new ResizeObserver(update);
     observer.observe(node);
     return () => { node.removeEventListener("scroll", update); observer.disconnect(); };
-  }, [children]);
+  }, [Children.count(children)]);
   const move = (direction) => ref.current?.scrollBy({ left: direction * ref.current.clientWidth * 0.82, behavior: "smooth" });
   return (
     <div className={cn("af-rail", className)}>
