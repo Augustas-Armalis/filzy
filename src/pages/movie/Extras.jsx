@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Play, X } from "lucide-react";
-import { checkStill, distinctStills, zoomPastBars } from "@/lib/movieStills";
+import { checkStill, cropTo, distinctStills, zoomPastBars } from "@/lib/movieStills";
 import { Reveal } from "@/pages/movie/Reveal";
 import { arrive, seen, icon, Rail } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
@@ -148,7 +148,7 @@ export function Extras({ trailers, film, onCover }) {
           <Rail label="Stills" className="af-rail--stills">
             {stills.map((still, index) => (
               <Reveal key={still.src} role="listitem" className="af-still">
-                <button type="button" onClick={() => setOpen(index)} aria-label={`Open still ${index + 1} of ${stills.length}`}><Still still={still} /></button>
+                <button type="button" onClick={() => setOpen(index)} aria-label={`Open still ${index + 1} of ${stills.length}`}><Still still={{ ...still, ...cropTo(still) }} /></button>
               </Reveal>
             ))}
           </Rail>

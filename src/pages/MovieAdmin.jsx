@@ -27,6 +27,7 @@ import {
   MOVIE_ANALYTICS_ADMIN_TOKEN_KEY,
   resolveMovieAnalyticsApi,
 } from "@/lib/movieAnalytics";
+import { AFILM_AUTHOR } from "@/content/seoCatalog";
 import { useSeo } from "@/lib/seo";
 import "@/pages/movie-admin.css";
 
@@ -244,7 +245,7 @@ function VisitorProfile({ profile, loading, error, onClose }) {
 }
 
 export default function MovieAdmin() {
-  useSeo({ title: "AFilm Intelligence", description: "Private AFilm audience and playback analytics.", path: "/movie/admin", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
+  useSeo({ title: "AFilm Intelligence", author: AFILM_AUTHOR, description: "Private AFilm audience and playback analytics.", path: "/movie/admin", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
   const api = resolveMovieAnalyticsApi();
   const [token, setToken] = useState(() => window.sessionStorage.getItem(MOVIE_ANALYTICS_ADMIN_TOKEN_KEY) || "");
   const [data, setData] = useState(null);

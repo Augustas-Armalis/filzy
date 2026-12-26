@@ -13,6 +13,7 @@ import {
   PUBLISHED_DATE,
   AFILM_ABOUT,
   AFILM_AUTHOR,
+  AFILM_ICONS,
   AFILM_IMAGE,
   SITE_NAME,
   SITE_URL,
@@ -157,6 +158,11 @@ function replaceMeta(html, attribute, key, value) {
   const pattern = new RegExp(`<meta\\b(?=[^>]*\\b${attribute}=["']${key}["'])[^>]*>`, "i");
   const tag = `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
   return pattern.test(html) ? html.replace(pattern, () => tag) : html.replace("</head>", `    ${tag}\n  </head>`);
+}
+
+function replaceIcons(html, icons) {
+  const tags = icons.map((icon) => `    <link ${Object.entries(icon).map(([key, value]) => `${key}="${value}"`).join(" ")} />\n`).join("");
+  return html.replace(/[ \t]*<link\b(?=[^>]*\brel=["'](?:icon|shortcut icon|apple-touch-icon|manifest)["'])[^>]*>\n?/gi, "").replace("</head>", () => `${tags}  </head>`);
 }
 
 function breadcrumbItems(page) {
@@ -315,6 +321,9 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
     html = replaceMeta(html, "name", "author", page.author);
     html = replaceMeta(html, "name", "creator", page.author);
     html = replaceMeta(html, "property", "og:site_name", "AFilm");
+    html = replaceMeta(html, "name", "application-name", "AFilm");
+    html = replaceMeta(html, "name", "apple-mobile-web-app-title", "AFilm");
+    html = replaceIcons(html, AFILM_ICONS);
   }
   if (page.type === "article") {
     html = replaceMeta(html, "property", "article:published_time", page.datePublished);

@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef } from "react";
-import { rowLetter, rowZ, screenOf, seatName, seatNear, seatsPerRow, seatX } from "@/pages/movie/theatre/rooms";
+import { rowZ, screenOf, seatName, seatNear, seatsPerRow, seatX } from "@/pages/movie/theatre/rooms";
 import { isTurned } from "@/pages/movie/theatre/turned";
 
 /*
@@ -59,7 +59,6 @@ export function SeatMap({ room, seat, aimed, onSeat, onAim }) {
       <g className="af-seats__mine" style={spot(seat)}>
         <rect x={-size * 0.62} y={-size * 0.62} width={size * 1.24} height={size * 1.24} rx={size * 0.36} />
       </g>
-      <title>{`Row ${rowLetter(0)} is closest to the screen`}</title>
     </svg>
   );
 }

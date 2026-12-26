@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { floorAt, hallDepth, rowZ, screenOf } from "@/pages/movie/theatre/rooms";
 import { glowPoints, instances, Parts, place, plain, Prints, shaded } from "@/pages/movie/theatre/parts";
 import { Seating } from "@/pages/movie/theatre/seats";
-import { beam, bloom, emitter, halo, mirror, print, spillOver, surface, wash } from "@/pages/movie/theatre/surfaces";
+import { beam, bloom, dust, emitter, halo, heights, mirror, print, spillOver, surface, wash } from "@/pages/movie/theatre/surfaces";
 import { exitSign, floorShade, letters } from "@/pages/movie/theatre/textures";
 
 /*
@@ -64,7 +64,9 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     finish(seats) {
       seats.seats.forEach(({ x, z }) => spots.push({ x, z: z + 0.1 }));
       const shade = { texture: floorShade({ width: wide, depth, spots, spread: Math.max(0.72, pitch * 0.98) }), width: wide, depth };
-      group.add(floor.mesh(surface(shared, { map: "carpet", span: 0.5, bump: 0.75, sheen: 0.35, floor: shade, ...carpet })));
+      const ground = floor.mesh(surface(shared, { map: "carpet", span: 0.5, bump: 0.75, sheen: 0.35, floor: shade, ...carpet }));
+      ground.userData.height = heights(shared);
+      group.add(ground);
       group.add(strips.mesh(emitter(shared, { color: trim, level: 1.6, always: 0.05 })));
       group.add(glowPoints(halo(shared, { color: trim.map((value) => value * 0.075), size: 0.42, always: 0.05 }), lights));
       group.add(marks.mesh(print(shared, { texture: letters(16), level: letter, always: 0.012, cut: true }), 2));
@@ -102,8 +104,10 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     stage({ deep, high = 0.02, material = polish, light = true }) {
       const front = new Parts().quad([-half, high, deep], [half, high, deep], [half, high, 0], [-half, high, 0], [1, 1, 0.8, 0.8]);
       if (high > 0.05) front.quad([-half, 0, deep], [half, 0, deep], [half, high, deep], [-half, high, deep], [0.4, 0.4, 0.9, 0.9]);
-      group.add(front.mesh(surface(shared, { ...material, mirror: true })));
-      const glass = new Mesh(new PlaneGeometry(wide, deep).rotateX(-Math.PI / 2).translate(0, high + 0.015, deep / 2), mirror(shared));
+      const boards = front.mesh(surface(shared, { ...material, mirror: true }));
+      boards.userData.height = heights(shared);
+      group.add(boards);
+      const glass = new Mesh(new PlaneGeometry(wide, deep).rotateX(-Math.PI / 2).translate(0, high + 0.015, deep / 2), mirror(shared, deep));
       glass.renderOrder = 3;
       group.add(glass);
       if (light) group.add(new Parts().box(wide - 1, 0.018, 0.02, 0, Math.max(0.03, high - 0.03), deep + 0.012).mesh(emitter(shared, { color: trim, level: 0.9, always: 0.012 })));
@@ -156,6 +160,15 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
       geometry.setAttribute("along", new BufferAttribute(new Float32Array(along), 1));
       const cone = new Mesh(geometry, beam(shared));
       cone.renderOrder = 6;
+      const specks = [];
+      for (let i = 0; i < 260; i += 1) {
+        const [a, c, t] = [0.618034, 0.754878, 0.569840].map((step, index) => (0.37 * (index + 1) + i * step) % 1);
+        const far = 0.12 + 0.8 * t;
+        specks.push([(a - 0.5) * width * far, high + (bottom + c * height - high) * far, (depth - 0.1) * (1 - far)]);
+      }
+      const motes = glowPoints(dust(shared), specks);
+      motes.renderOrder = 6;
+      group.add(motes);
       group.add(cone, glowPoints(halo(shared, { color: [0.8, 0.76, 0.7], size: 1, always: 0.3 }), [[0, high, depth - 0.25]]));
       group.add(new Parts().box(2.6, 0.9, 0.1, 0, high, depth - 0.02, { round: 0.03 }).mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.06, rough: 0.04 })));
     },
@@ -183,11 +196,11 @@ const rakeOf = (room, lift = 0) => [room.seats.first, room.seats.rowPitch, room.
 
 /* Vilnia: all black, long curved rows, dotted carpet, a ceiling of pinpoints. */
 function vilnia(room, shared, fine) {
-  const hall = bones(room, shared, { carpet: { tone: [0.03, 0.028, 0.027], pattern: 1, mark: [0.26, 0.235, 0.21] }, trim: [1, 0.86, 0.68] });
+  const hall = bones(room, shared, { carpet: { tone: [0.022, 0.0205, 0.0195] }, trim: [1, 0.86, 0.68] });
   const { group, wide, tall, depth, half } = hall;
   const gap = 2.6;
   hall.shell(surface(shared, { tone: [0.012, 0.012, 0.012] }));
-  hall.lid(surface(shared, { tone: [0.009, 0.009, 0.009], gloss: 0.02, rough: 0.4 }));
+  hall.lid(surface(shared, { tone: [0.009, 0.009, 0.009] }));
   hall.screenWall(surface(shared, { tone: [0.012, 0.012, 0.012], map: "weave", span: 0.4 }));
   // Tall perforated panels with a thin shadow between them.
   const panels = [];
@@ -196,7 +209,7 @@ function vilnia(room, shared, fine) {
   panels.forEach(([side, z]) => {
     for (let y = 0; y < tall; y += 4.1) boards.box(0.2, 4.04, gap - 0.05, side * (half - 0.1), y + 2.05, z, { round: 0.02, shade: (x, high) => 0.75 + 0.25 * (high / tall) });
   });
-  group.add(boards.mesh(surface(shared, { tone: [0.036, 0.034, 0.033], map: "weave", span: 0.35, bump: 0.4, gloss: 0.02, rough: 0.3, pattern: 3, wash: [gap * 2, 1.45 + gap / 2 + gap, 3.1, 9], rake: rakeOf(room) })));
+  group.add(boards.mesh(surface(shared, { tone: [0.062, 0.056, 0.052], map: "weave", span: 0.35, bump: 0.4, pattern: 3, wash: [gap * 2, 1.45 + gap / 2 + gap, 3.1, 34], rake: rakeOf(room) })));
   // A line of light that climbs along the wall with the rows.
   const line = new Parts();
   const rail = new Parts();
@@ -213,31 +226,35 @@ function vilnia(room, shared, fine) {
   // Black rafts hang below the ceiling.
   const rafts = new Parts();
   for (let z = 6; z < depth - 3; z += 6.2) for (const x of [-8.4, 0, 8.4]) rafts.box(7.2, 0.12, 4.6, x, tall - 0.55, z, { round: 0.04, shade: 0.7 });
-  group.add(rafts.mesh(surface(shared, { tone: [0.02, 0.02, 0.02], map: "plaster", span: 2, gloss: 0.015, rough: 0.4 })));
+  group.add(rafts.mesh(surface(shared, { tone: [0.03, 0.028, 0.027], map: "weave", span: 0.5, bump: 0.3 })));
+  // Warm light hidden above every raft, so they float.
+  const glow = new Parts();
+  const tubes = new Parts();
+  for (let z = 6; z < depth - 3; z += 6.2) for (const x of [-8.4, 0, 8.4]) {
+    const [w, d, y, e] = [7.2, 4.6, tall - 0.03, 0.78];
+    glow.quad([x - w / 2, y, z - d / 2], [x + w / 2, y, z - d / 2], [x + w / 2 + e, y, z - d / 2 - e], [x - w / 2 - e, y, z - d / 2 - e], [1, 1, 0, 0]);
+    glow.quad([x - w / 2, y, z + d / 2], [x + w / 2, y, z + d / 2], [x + w / 2 + e, y, z + d / 2 + e], [x - w / 2 - e, y, z + d / 2 + e], [1, 1, 0, 0]);
+    for (const side of [-1, 1]) glow.quad([x + side * w / 2, y, z - d / 2], [x + side * w / 2, y, z + d / 2], [x + side * (w / 2 + e), y, z + d / 2 + e], [x + side * (w / 2 + e), y, z - d / 2 - e], [1, 1, 0, 0]);
+    for (const end of [-1, 1]) { tubes.box(w - 0.1, 0.025, 0.03, x, tall - 0.46, z + end * (d / 2 - 0.04)); tubes.box(0.03, 0.025, d - 0.1, x + end * (w / 2 - 0.04), tall - 0.46, z); }
+  }
+  group.add(tubes.mesh(emitter(shared, { color: [1, 0.74, 0.46], level: 1.5 })), glow.mesh(wash(shared, { color: [0.3, 0.185, 0.095] }), 4));
   hall.stage({ deep: 7.7, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3, bump: 0.012, gloss: 0.075, rough: 0.035 } });
-  const lights = hall.downlights({ gap: [4.2, 6.2], reach: 12.6, from: 9.1, power: 75, extra: fine ? 60 : 24 });
+  const lights = hall.downlights({ gap: [4.2, 6.2], reach: 12.6, from: 9.1, power: 620, extra: fine ? 150 : 50 });
   hall.speakers({ high: 9.6 });
   hall.exits();
   hall.projector(tall - 3.4);
   const seating = new Seating(room, shared, fine);
   hall.finish(seating);
-  return { group, seating, lamps: [[0, tall - 3, 12, 34], [0, tall - 4, 24, 30], [0, 7, 7, 8]], lampColor: [1, 0.87, 0.72], ambient: 0.07, ...lights };
+  return { group, seating, lamps: [[0, tall - 3, 12, 80], [0, tall - 4, 24, 70], [0, 7, 7, 24]], lampColor: [1, 0.82, 0.63], ambient: 0.17, ...lights };
 }
 
 /* Colossus: a hall like a shaft, sound panels seven floors high. */
 function colossus(room, shared, fine) {
   const hall = bones(room, shared, { carpet: { tone: [0.04, 0.036, 0.034] }, trim: [1, 0.8, 0.56] });
   const { group, wide, tall, depth, half } = hall;
-  const { width, height, bottom } = screenOf(room);
   hall.shell(surface(shared, { tone: [0.014, 0.0135, 0.013] }));
   hall.lid(surface(shared, { tone: [0.008, 0.008, 0.008] }));
   hall.screenWall(surface(shared, { tone: [0.01, 0.01, 0.01], map: "weave", span: 0.4 }));
-  // A slim frame around the screen that catches its light.
-  const s = width / 2 + 0.14;
-  group.add(new Parts()
-    .box(0.24, height + 0.5, 0.26, -s, bottom + height / 2, 0.13, { round: 0.03 }).box(0.24, height + 0.5, 0.26, s, bottom + height / 2, 0.13, { round: 0.03 })
-    .box(width + 0.04, 0.24, 0.26, 0, bottom - 0.13, 0.13, { round: 0.03 }).box(width + 0.04, 0.24, 0.26, 0, bottom + height + 0.13, 0.13, { round: 0.03 })
-    .mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.05, rough: 0.2 })));
   // Panels lean in and out like a folded screen, light slips out between them.
   const step = 3.4;
   const panels = new Parts();
@@ -256,19 +273,19 @@ function colossus(room, shared, fine) {
       for (const end of [-1, 1]) washes.quad([x, tall * 0.15, at + end * 0.13], [x, tall * 0.15, at + end * 1.5], [x, tall * 0.85, at + end * 1.5], [x, tall * 0.85, at + end * 0.13], [1, 0, 0, 1]);
     }
   }
-  group.add(panels.mesh(surface(shared, { tone: [0.05, 0.046, 0.043], map: "weave", span: 0.3, bump: 0.55, sheen: 0.4 })), slots.mesh(emitter(shared, { color: [1, 0.78, 0.52], level: 2.2 })), washes.mesh(wash(shared, { color: [0.075, 0.05, 0.03] }), 4));
+  group.add(panels.mesh(surface(shared, { tone: [0.075, 0.067, 0.061], map: "weave", span: 0.3, bump: 0.55, sheen: 0.4 })), slots.mesh(emitter(shared, { color: [1, 0.78, 0.52], level: 2.2 })), washes.mesh(wash(shared, { color: [0.24, 0.15, 0.082] }), 4));
   // Long black baffles across the ceiling.
   const baffles = [];
   for (let z = 3; z < depth - 1; z += 1.25) baffles.push(place(0, tall - 0.7, z));
   group.add(instances(new Parts().box(wide - 2, 1.1, 0.12, 0, 0, 0, { round: 0.04, shade: (x, y) => 0.4 + 0.6 * (0.5 - y) }).geometry(), surface(shared, { tone: [0.03, 0.029, 0.028], map: "weave", span: 0.4, sheen: 0.3 }), baffles));
   hall.stage({ deep: 9.8, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3.4, bump: 0.01, gloss: 0.08, rough: 0.028 } });
-  const lights = hall.downlights({ gap: [5.4, 5.6], reach: 10.9, from: 10, power: 230, size: 0.12 });
+  const lights = hall.downlights({ gap: [5.4, 5.6], reach: 10.9, from: 10, power: 820, size: 0.12 });
   hall.speakers({ high: 13, inset: 0.85, count: 5 });
   hall.exits();
   hall.projector(tall - 6);
   const seating = new Seating(room, shared, fine);
   hall.finish(seating);
-  return { group, seating, lamps: [[0, 16, 14, 34], [0, 18, 26, 30], [-13, 8, 14, 10], [13, 8, 14, 10]], lampColor: [1, 0.82, 0.62], ambient: 0.03, ...lights };
+  return { group, seating, lamps: [[0, 16, 14, 110], [0, 18, 26, 95], [-13, 8, 14, 34], [13, 8, 14, 34]], lampColor: [1, 0.8, 0.59], ambient: 0.11, ...lights };
 }
 
 /* Noir: black lacquer that mirrors the film, and ribbons of light along the walls. */
@@ -277,11 +294,11 @@ function noir(room, shared, fine) {
   const { group, wide, tall, depth, half } = hall;
   const lacquer = { tone: [0.008, 0.0078, 0.0076], map: "plaster", span: 3.6, bump: 0.008, gloss: 0.075, rough: 0.024 };
   hall.shell(surface(shared, { tone: [0.01, 0.01, 0.01] }));
-  hall.lid(surface(shared, { tone: [0.006, 0.006, 0.006], gloss: 0.02, rough: 0.2 }));
+  hall.lid(surface(shared, { tone: [0.006, 0.006, 0.006] }));
   hall.screenWall(surface(shared, { tone: [0.008, 0.008, 0.008], map: "weave", span: 0.4 }));
   const boards = new Parts();
   for (let z = 1.6; z < depth; z += 3.2) for (const side of [-1, 1]) boards.box(0.24, tall, 3.16, side * (half - 0.12), tall / 2, z, { round: 0.018 });
-  group.add(boards.mesh(surface(shared, lacquer)));
+  group.add(boards.mesh(surface(shared, { ...lacquer, tone: [0.013, 0.0115, 0.0105], gloss: 0.03, rough: 0.07 })));
   // The ribbons start low at the back, sweep up and run into the screen wall.
   const ribbons = new Parts();
   const washes = new Parts();
@@ -303,7 +320,7 @@ function noir(room, shared, fine) {
       }
     }
   }
-  group.add(ribbons.mesh(emitter(shared, { color: [1, 0.5, 0.2], level: 2.4, always: 0.012 })), washes.mesh(wash(shared, { color: [0.12, 0.045, 0.014], always: 0.01 }), 4));
+  group.add(ribbons.mesh(emitter(shared, { color: [1, 0.5, 0.2], level: 2.4, always: 0.012 })), washes.mesh(wash(shared, { color: [0.3, 0.115, 0.036], always: 0.02 }), 4));
   // A ceiling in three steps, light hidden behind every edge.
   const steps = new Parts();
   const coves = new Parts();
@@ -317,21 +334,21 @@ function noir(room, shared, fine) {
       spill.quad([side * (across / 2 - 0.1), above, depth / 2 + 1 - long / 2], [side * (across / 2 + 1.9), above, depth / 2 + 1 - long / 2], [side * (across / 2 + 1.9), above, depth / 2 + 1 + long / 2], [side * (across / 2 - 0.1), above, depth / 2 + 1 + long / 2], [1, 0, 0, 1]);
     }
   });
-  group.add(steps.mesh(surface(shared, { tone: [0.014, 0.0135, 0.013], gloss: 0.045, rough: 0.09 })), coves.mesh(emitter(shared, { color: [1, 0.52, 0.22], level: 1.6 })), spill.mesh(wash(shared, { color: [0.15, 0.062, 0.022] }), 4));
+  group.add(steps.mesh(surface(shared, { tone: [0.02, 0.0185, 0.0175], map: "plaster", span: 2 })), coves.mesh(emitter(shared, { color: [1, 0.52, 0.22], level: 1.6 })), spill.mesh(wash(shared, { color: [0.34, 0.145, 0.052] }), 4));
   hall.stage({ deep: 7, material: lacquer });
-  const lights = hall.downlights({ gap: [4.4, 4.1], reach: 8.9, from: 8.2, power: 34, size: 0.05 });
+  const lights = hall.downlights({ gap: [4.4, 4.1], reach: 8.9, from: 8.2, power: 330, size: 0.05 });
   hall.exits();
   hall.projector(tall - 2.3);
   const seating = new Seating(room, shared, fine);
   hall.finish(seating);
   const lamps = [];
-  for (const side of [-1, 1]) for (const z of [7, 16, 25]) lamps.push([side * (half - 1.4), 3 + floorAt(room, Math.max(0, (z - 8) / 2)), z, 2.2]);
-  return { group, seating, lamps, lampColor: [1, 0.72, 0.5], ambient: 0.03, ...lights };
+  for (const side of [-1, 1]) for (const z of [7, 16, 25]) lamps.push([side * (half - 1.4), 3 + floorAt(room, Math.max(0, (z - 8) / 2)), z, 9]);
+  return { group, seating, lamps, lampColor: [1, 0.7, 0.46], ambient: 0.1, ...lights };
 }
 
 /* Palace: a premiere theatre. Red velvet, walnut slats, bronze, a real curtain. */
 function palace(room, shared, fine) {
-  const hall = bones(room, shared, { carpet: { tone: [0.07, 0.009, 0.011], pattern: 2, mark: [0.2, 0.095, 0.035] }, trim: [1, 0.68, 0.38] });
+  const hall = bones(room, shared, { carpet: { tone: [0.045, 0.007, 0.009], pattern: 2, mark: [0.1, 0.05, 0.02] }, trim: [1, 0.68, 0.38] });
   const { group, wide, tall, depth, half } = hall;
   const { width, height, bottom } = screenOf(room);
   const walnut = { tone: [0.13, 0.058, 0.028], map: "wood", span: 1.5, bump: 0.12, gloss: 0.035, rough: 0.14 };
@@ -362,7 +379,7 @@ function palace(room, shared, fine) {
       const y = 3.4 + floorAt(room, Math.max(0, (z - 9) / room.seats.rowPitch));
       gold.box(0.12, 0.07, 0.4, side * (half - 0.66), y + 0.5, z, { round: 0.02 }).box(0.12, 0.07, 0.4, side * (half - 0.66), y - 0.5, z, { round: 0.02 });
       globes.push([side * (half - 0.74), y, z]);
-      if (index % 2 && lamps.length < 4) lamps.push([side * (half - 1.6), y, z, 5]);
+      if (index % 2 && lamps.length < 4) lamps.push([side * (half - 1.6), y, z, 15]);
     }
   }
   const glass = new Parts();
@@ -417,13 +434,13 @@ function palace(room, shared, fine) {
   curtain.frustumCulled = false;
   group.add(curtain);
   hall.stage({ deep: 4.6, high: 0.85, material: { ...walnut, tone: [0.07, 0.03, 0.015], span: 2.4, bump: 0.03, gloss: 0.06, rough: 0.045 } });
-  const lights = hall.downlights({ gap: [fw / 2, fd / 2], reach: fw + 0.1, from: 3.8 + fd, power: 50, size: 0.05 });
+  const lights = hall.downlights({ gap: [fw / 2, fd / 2], reach: fw + 0.1, from: 3.8 + fd, power: 250, size: 0.05 });
   hall.exits();
   hall.projector(tall - 3.6);
   const seating = new Seating(room, shared, fine);
   hall.finish(seating);
-  lamps.push([0, tall - 4, 14, 20], [0, tall - 3.6, 24, 12]);
-  return { group, seating, lamps, lampColor: [1, 0.72, 0.46], ambient: 0.05, ...lights };
+  lamps.push([0, tall - 4, 14, 62], [0, tall - 3.6, 24, 44]);
+  return { group, seating, lamps, lampColor: [1, 0.72, 0.46], ambient: 0.11, ...lights };
 }
 
 const BUILDERS = { vilnia, colossus, noir, palace };

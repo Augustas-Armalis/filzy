@@ -29,6 +29,29 @@ export function zonesFrom(data, width, height) {
   });
 }
 
+// Pulls a picture's light most of the way to plain white.
+export function calmer({ zones, canvas, ...rest }) {
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width; copy.height = canvas.height;
+  const pen = copy.getContext("2d");
+  pen.drawImage(canvas, 0, 0);
+  pen.globalCompositeOperation = "saturation"; pen.globalAlpha = 0.7; pen.fillStyle = "#888";
+  pen.fillRect(0, 0, copy.width, copy.height);
+  return { ...rest, canvas: copy, zones: zones.map(([r, g, b]) => { const grey = r * 0.3 + g * 0.59 + b * 0.11; return [r, g, b].map((value, index) => value * 0.28 + grey * 0.72 * [1.05, 1, 0.94][index]); }) };
+}
+
+// One moment of the real film. A dark scene leaves the hall dark, a bright one lights it.
+export function lightOf(data, width, height) {
+  const zones = Array.from({ length: 6 }, () => [0, 0, 0]);
+  const share = 6 / (width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = (y * width + x) * 4;
+    const zone = zones[Math.min(2, Math.floor((x / width) * 3)) + (y < height / 2 ? 0 : 3)];
+    for (let channel = 0; channel < 3; channel += 1) zone[channel] += (data[at + channel] / 255) ** 2.2 * share;
+  }
+  return zones.map((zone) => zone.map((value) => Math.min(2.4, 0.012 + value * 3.4)));
+}
+
 const middle = (zones) => zones.reduce((sum, zone) => sum + zone[0] * 0.3 + zone[1] * 0.59 + zone[2] * 0.11, 0) / zones.length;
 
 // The picture small, as light: six colours for the walls and a copy to mirror.

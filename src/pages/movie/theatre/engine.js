@@ -1,8 +1,8 @@
-import { BufferAttribute, CanvasTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector2, WebGLRenderer } from "three";
+import { BufferAttribute, CanvasTexture, LinearFilter, HalfFloatType, LinearMipmapLinearFilter, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector2, WebGLRenderer, WebGLRenderTarget } from "three";
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
-import { keepInside, screenOf, seatView } from "@/pages/movie/theatre/rooms";
+import { hallDepth, keepInside, screenOf, seatView } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
 /*
@@ -70,7 +70,7 @@ export class RoomEngine {
     this.shared = createShared();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "melt"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "filmWidth", "filmHeight", "melt"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
     this.drifting = false;
     this.flicker = false;
@@ -96,6 +96,9 @@ export class RoomEngine {
     this.scene.add(this.opening, this.still, ...this.masks);
     this.peek = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
     this.peek.rotation.order = "YXZ";
+    this.above = new OrthographicCamera(-1, 1, 1, -1, 0.1, 80);
+    this.above.rotation.x = -Math.PI / 2;
+    this.above.layers.set(1);
     this.ray = new Raycaster();
     this.point = new Vector2();
     this.hot = [];
@@ -107,6 +110,8 @@ export class RoomEngine {
     if (!width || !height) return;
     this.size = { width, height };
     this.density = Math.min(density, width < 900 ? 2 : 1.75);
+    // A small screen never drops so far that edges turn to steps.
+    this.least = width < 900 ? 0.7 : 0.5;
     this.renderer.setPixelRatio(this.density * this.ratio * (this.light ? 0.75 : 1));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
@@ -116,11 +121,15 @@ export class RoomEngine {
 
   show(room) {
     this.room = room;
+    // Building a hall takes a moment, which says nothing about how fast it draws.
+    this.seen = -45; this.slow = 16;
     const { shared } = this;
     if (!this.rooms.has(room.id)) {
       const built = buildRoom(room, shared, !this.light);
       this.rooms.set(room.id, built);
       this.scene.add(built.group);
+      built.casts = [];
+      built.group.traverse((mesh) => { if (mesh.userData.height) { mesh.layers.enable(1); built.casts.push(mesh); } });
     }
     for (const [id, built] of this.rooms) built.group.visible = id === room.id;
     const { lamps, lampColor, ambient, down, downEdge } = this.rooms.get(room.id);
@@ -356,13 +365,49 @@ export class RoomEngine {
     if (moving || breathing) this.schedule(); else this.last = 0;
   }
 
+  // The hall from straight above, how high everything stands. Drawn again only
+  // when rows are lowered, people come or go, or you change seats.
+  heights() {
+    const { renderer, room, above, shared } = this;
+    const { x, y, z, w } = shared.uMine.value;
+    const key = [room.id, x, y, z.toFixed(2), w.toFixed(2)].join();
+    if (key === this.shaded) return;
+    this.shaded = key;
+    const { width: wide, height: tall } = room.room;
+    const depth = hallDepth(room);
+    const across = this.light ? 768 : 1536;
+    const down = Math.round((across * depth) / wide);
+    if (this.map?.width !== across || this.map.height !== down) {
+      this.map?.dispose();
+      this.map = new WebGLRenderTarget(across, down, { type: HalfFloatType, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true });
+    }
+    Object.assign(above, { left: -wide / 2, right: wide / 2, top: depth / 2, bottom: -depth / 2 });
+    above.position.set(0, 60, depth / 2);
+    above.updateProjectionMatrix(); above.updateMatrixWorld();
+    const { casts } = this.rooms.get(room.id);
+    const skins = casts.map((mesh) => mesh.material);
+    casts.forEach((mesh) => { mesh.material = mesh.userData.height; });
+    renderer.setRenderTarget(this.map);
+    renderer.render(this.scene, above);
+    renderer.setRenderTarget(null);
+    casts.forEach((mesh, index) => { mesh.material = skins[index]; });
+    shared.uHeights.value = this.map.texture;
+    shared.uHall.value.set(wide / 2, depth, tall, 1);
+  }
+
   // If the device cannot keep up, draw fewer pixels rather than fewer frames.
   measure(gap) {
     if (gap > 250 || document.hidden) return;
-    this.slow = this.slow * 0.94 + gap * 0.06;
     this.seen = (this.seen || 0) + 1;
-    if (this.seen < 50 || this.slow < 23 || this.ratio <= 0.5) return;
-    this.ratio = Math.max(0.5, this.ratio * 0.8);
+    if (this.seen < 0) return;
+    this.slow = this.slow * 0.94 + gap * 0.06;
+    // After a busy moment on the device the picture may get sharp again, twice at most.
+    if (this.seen > 240 && this.slow < 17.6 && this.ratio < 1 && (this.raised || 0) < 2) { this.raised = (this.raised || 0) + 1; this.scale(Math.min(1, this.ratio * 1.25)); return; }
+    if (this.seen < 50 || this.slow < 23 || this.ratio <= this.least) return;
+    this.scale(Math.max(this.least, this.ratio * 0.8));
+  }
+  scale(ratio) {
+    this.ratio = ratio;
     this.seen = 0;
     this.slow = 16;
     this.resize(this.size.width, this.size.height, this.density);
@@ -386,6 +431,7 @@ export class RoomEngine {
     this.seating.people.visible = s.people.value > 0.001;
     this.seating.sort(camera.position);
     shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, this.screen.middle);
+    this.heights();
     this.paint();
     this.mask(s.openWidth.value, s.openHeight.value);
     this.drawPreview();
@@ -409,6 +455,7 @@ export class RoomEngine {
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
+    this.map?.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import {
-  Armchair, Captions, CaptionsOff, Check, Crop, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
+  Armchair, Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
   Settings, SlidersHorizontal, Volume2, VolumeX, X,
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
 import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
-import { nextShape, SHAPES, shapeLabel } from "@/pages/movie/theatre/shapes";
+import { SHAPES } from "@/pages/movie/theatre/shapes";
+import { ShapeMenu } from "@/pages/movie/ShapeMenu";
 import { heavyBlur as safari } from "@/pages/movie/motion";
 import { Artwork, icon, useWhole } from "@/pages/movie/parts";
+import { filmShape } from "@/lib/movieStills";
 import { cn } from "@/lib/cn";
 
 /*
@@ -88,6 +90,10 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const [countdown, setCountdown] = useState(null);
   const [started, setStarted] = useState(false);
   const [slow, setSlow] = useState(false);
+  const stand = useRef(null);
+  const [shaping, setShaping] = useState(false);
+  const choosing = useRef(false);
+  useEffect(() => { choosing.current = shaping && window.matchMedia("(hover: hover)").matches; }, [shaping]);
   const [shape, setShape] = useState(() => (SHAPES.some(({ id }) => id === stored(SHAPE_KEY)) ? stored(SHAPE_KEY) : "original"));
   const [Theatre, setTheatre] = useState(null);
   // "tour", "seats" or "watch" inside the theatre, null on the page.
@@ -127,7 +133,9 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const wake = useCallback(() => {
     setChrome(true);
     window.clearTimeout(idle.current);
-    idle.current = window.setTimeout(() => setChrome(false), IDLE_MS);
+    // While the mouse rests on the shape menu, nothing goes away under it.
+    const sleep = () => { if (choosing.current) idle.current = window.setTimeout(sleep, IDLE_MS); else setChrome(false); };
+    idle.current = window.setTimeout(sleep, IDLE_MS);
   }, []);
   const rest = useCallback(() => setChrome(false), []);
   useEffect(() => preconnect(VIDUP_ORIGIN), []);
@@ -244,11 +252,14 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     stage.current.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
   }, []);
 
-  const changeShape = useCallback(() => {
-    if (source.captions) { setNotice("shape"); return; }
-    setShape((current) => { const chosen = nextShape(current); store(SHAPE_KEY, chosen); return chosen; });
-    setNotice("shape");
-  }, [source.captions]);
+  const chooseShape = useCallback((id) => { setShape(id); store(SHAPE_KEY, id); wake(); }, [wake]);
+
+  // The theatre builds a screen in the film's own shape, so measure it early.
+  useEffect(() => {
+    if (!details.trailers?.length) return undefined;
+    const timer = window.setTimeout(() => filmShape(details.trailers.map(({ id }) => id)), 300);
+    return () => window.clearTimeout(timer);
+  }, [details.trailers]);
 
   useEffect(() => {
     if (!cinema || Theatre) return undefined;
@@ -436,7 +447,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     <div className="af-theatre">
       <div
         ref={stage}
-        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", step && "is-cinema", !guarded && "is-open", visible && "has-chrome")}
+        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome")}
         data-phase={phase}
         data-shape={guarded && !source.captions ? shape : "original"}
         data-step={step || undefined}
@@ -457,7 +468,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {cinema && Theatre && (
           <Theatre
             stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={shape} captions={source.captions} controls={visible} resumeAt={resumeAt}
-            premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={pressSurface} onStart={startFilm} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
+            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={pressSurface} onStart={startFilm} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
@@ -513,7 +524,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
               <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" data-tip={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>
-              <button type="button" className="af-chrome__shape" onClick={act(changeShape)} aria-label={`Screen shape, ${source.captions ? "original while captions are on" : shapeLabel(shape)}`} data-tip="Screen shape"><Crop {...icon} size={20} /></button>
+              <ShapeMenu shape={shape} shown={visible} locked={source.captions} onChoose={chooseShape} onLocked={() => setNotice("shape")} onShaping={setShaping} onDone={focusFrame} />
+              {step === "watch" && <button type="button" className="af-chrome__seat" onClick={act(() => stand.current?.())} aria-label="Change seat, the film plays on" data-tip="Change seat"><Armchair {...icon} size={20} /></button>}
               {!step && <button type="button" className="af-chrome__theatre" onClick={act(() => onCinema(true))} aria-label="Theatre" data-tip="Theatre"><Armchair {...icon} size={20} /></button>}
               <button type="button" className="af-chrome__gear" onClick={act(() => switchControls(false))} aria-label="Quality, servers and subtitles, in Vidup's player" data-tip="Quality, servers, subtitles"><Settings {...icon} size={20} /></button>
               <button type="button" onClick={act(toggleFullscreen)} aria-label={fullscreen || immersive ? "Exit full screen" : "Full screen"} data-tip="Full screen (F)"><FullscreenIcon {...icon} size={20} /></button>
@@ -523,7 +535,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
         {notice && guarded && !waiting && (
           <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long", notice === "sound" && !appleTouch && !audible && "is-sound")} role="status">
-            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "shape" ? <>{source.captions ? "Original shape while captions are on" : shapeLabel(shape)}</> : notice === "room" ? <>The theatre could not open in this browser</> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
+            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "shape" ? <>Original shape while captions are on</> : notice === "room" ? <>The theatre could not open in this browser</> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
           </div>
         )}
         </dialog>

@@ -47,6 +47,13 @@ export function zoomPastBars(image) {
   }
 }
 
+// Cuts a still to the shape of a card from its middle, without its black bars.
+export function cropTo({ box, shape }, target = 16 / 9) {
+  const width = (1 - 2 * box.x) * Math.min(1, target / shape);
+  const height = (1 - 2 * box.y) * Math.min(1, shape / target);
+  return { box: { x: (1 - width) / 2, y: (1 - height) / 2 }, shape: target };
+}
+
 export function checkStill(image) {
   if (!image) return null;
   try {
@@ -57,6 +64,37 @@ export function checkStill(image) {
   } catch {
     return null;
   }
+}
+
+// The film's own shape, from frames of its trailers. The middle value counts, so
+// one dark scene or a title card does not decide.
+export function commonShape(shapes) {
+  const good = shapes.filter((shape) => shape > 1.2 && shape < 2.9).sort((a, b) => a - b);
+  return good.length > 1 ? good[Math.floor(good.length / 2)] : 0;
+}
+const SHAPES_KEY = "afilm-film-shapes";
+const known = () => { try { return JSON.parse(localStorage.getItem(SHAPES_KEY)) || {}; } catch { return {}; } };
+const recall = (key) => (known()[key] > 0 ? Promise.resolve(known()[key]) : null);
+const remember = (key, shape) => { if (shape) try { localStorage.setItem(SHAPES_KEY, JSON.stringify(Object.fromEntries([...Object.entries(known()), [key, shape]].slice(-200)))); } catch { /* It is measured again next time. */ } };
+const measured = new Map();
+export function filmShape(ids) {
+  const key = ids.slice(0, 2).join(" ");
+  if (!measured.has(key)) measured.set(key, recall(key) || measure(ids.slice(0, 2)).then((shape) => { remember(key, shape); return shape; }));
+  return measured.get(key);
+}
+async function measure(ids) {
+  const shapes = await Promise.all(ids.flatMap((id) => [1, 2, 3].map(async (number) => {
+    try {
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.src = `https://i.ytimg.com/vi/${encodeURIComponent(id)}/hq${number}.jpg`;
+      await image.decode();
+      if (!readFrame(brightness(image, WIDTH, HEIGHT, { x: 0, y: 0.13 }))) return 0;
+      const { x, y } = pictureBox(brightness(image, 120, 360), 120, 360);
+      return (image.naturalWidth * (1 - 2 * x)) / (image.naturalHeight * (1 - 2 * y));
+    } catch { return 0; }
+  })));
+  return commonShape(shapes);
 }
 
 export function distinctStills(stills) {

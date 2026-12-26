@@ -262,13 +262,36 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 @container (max-aspect-ratio: 180/100) {
   .is-cropped > iframe { top: -84px; height: calc(100% + 168px); }
 }
-/* Screen shapes. The frame always fits its whole picture inside itself, so a
-   bigger frame trims the edges and a clip makes the wide band. The same rule for
-   the 3D rooms is in theatre/shapes.js. */
-.af-stage[data-shape="wide"] { width: min(100%, calc((100svh - 176px) * 2.39)); aspect-ratio: 2.39; }
-.af-stage:is([data-shape="fill"], [data-shape="wide"]) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
-.af-stage[data-shape="fill"] > iframe { --across: max(100cqw, 239cqh); }
-.af-stage[data-shape="wide"] > iframe { --across: min(100cqw, 239cqh); clip-path: inset(calc((var(--tall) - var(--across) / 2.39) / 2) 0); }
+/* Screen shapes. The stage keeps its size and only the picture changes, so the
+   controls stay under the pointer. The frame always fits its whole picture
+   inside itself: a bigger frame trims the edges, a clip makes the wide band.
+   The same rule for the 3D rooms is in theatre/shapes.js. */
+@container (max-aspect-ratio: 180/100) {
+  .is-cropped > iframe { clip-path: inset(84px 0); }
+  .af-stage[data-shape="fill"] > iframe { scale: tan(atan2(max(100cqw, 239cqh), 100cqw)); }
+  .af-stage[data-shape="wide"] > iframe { clip-path: inset(calc((100cqh + 168px - 100cqw / 2.39) / 2) 0); }
+}
+@container (min-aspect-ratio: 180001/100000) {
+  .is-cropped > iframe { clip-path: inset(0); }
+  .af-stage:is([data-shape="fill"], [data-shape="wide"]) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
+  .af-stage[data-shape="fill"] > iframe { --across: max(100cqw, 239cqh); }
+  .af-stage[data-shape="wide"] > iframe { --across: min(100cqw, 239cqh); clip-path: inset(calc((var(--tall) - var(--across) / 2.39) / 2) 0); }
+}
+.is-shaping > iframe { transition: 520ms var(--out); transition-property: scale, clip-path, top, left, width, height; }
+.is-cinema > iframe { scale: none !important; transition: none !important; }
+
+.af-shape { transform: none !important; }
+.af-shape::before { position: absolute; right: 0; bottom: 100%; width: 312px; height: 12px; pointer-events: none; content: ""; }
+.af-shape.is-live::before { pointer-events: auto; }
+.af-shape__menu { position: absolute; z-index: 2; right: 0; bottom: calc(100% + 10px); display: grid; grid-template-columns: repeat(3, 100px); padding: 6px; border-radius: 16px; background: rgba(18, 18, 18, 0.94); opacity: 0; visibility: hidden; transform: translateY(6px) scale(0.98); transform-origin: 62% 100%; transition: opacity 140ms ease, transform 220ms var(--out), visibility 0s 140ms; }
+.is-live .af-shape__menu { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.af-shape__menu::before { position: absolute; inset: 6px auto 6px 6px; width: 100px; border-radius: 11px; background: rgba(255, 255, 255, 0.15); transform: translateX(calc(var(--at) * 100%)); transition: transform 260ms var(--out); content: ""; }
+.af-chrome__row .af-shape__menu button { min-width: 0; height: 68px; align-content: center; gap: 9px; border-radius: 11px; background: none; color: var(--soft); font-size: 13px; font-weight: 500; white-space: nowrap; transition: color 120ms ease; }
+.af-chrome__row .af-shape__menu button[aria-checked="true"] { color: #fff; }
+.af-shape__menu i { position: relative; width: 36px; height: 21px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px currentColor; }
+.af-shape__menu i::after { position: absolute; inset: 5px 4px; border-radius: 1.5px; background: currentColor; content: ""; }
+.af-shape__menu [data-shape="fill"] i::after { inset: 0; border-radius: 4px; }
+.af-shape__menu [data-shape="wide"] i::after { inset: 5px 0; border-radius: 0; }
 .has-captions .af-chrome { background: linear-gradient(transparent, #000 45%); }
 .af-overlay { position: absolute; z-index: 1; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; outline: 0; background: none; color: inherit; pointer-events: none; }
 .af-overlay::backdrop { background: none; }
@@ -320,7 +343,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-chrome__row > *, .af-chrome__seek > input { opacity: 0; transform: translateY(8px); transition: opacity 260ms ease, transform 320ms var(--out); }
 .has-chrome :is(.af-chrome__row > *, .af-chrome__seek > input) { transition-duration: 110ms, 320ms; }
 :is(.has-chrome .af-chrome, .af-chrome:focus-within) :is(.af-chrome__row > *, .af-chrome__seek > input) { opacity: 1; transform: none; }
-.af-chrome__row { display: flex; align-items: center; gap: 2px; }
+.af-chrome__row { position: relative; display: flex; align-items: center; gap: 2px; }
 .af-chrome__row button { position: relative; display: grid; min-width: 44px; height: 44px; place-items: center; border-radius: 10px; }
 /* Labels show at once. The browser's own wait a full second. */
 .af-chrome__row [data-tip]::after { position: absolute; bottom: calc(100% + 8px); left: 50%; padding: 6px 10px; border-radius: 8px; background: #fff; color: #000; font: 500 13px/1.3 "Geist", sans-serif; white-space: nowrap; opacity: 0; pointer-events: none; transform: translate(-50%, 4px); transition: opacity 90ms ease, transform 180ms var(--out); content: attr(data-tip); }
@@ -363,13 +386,11 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-trailer__frame button, .af-trailer__frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .af-trailer .af-card__play { opacity: 1; transform: translate(-50%, -50%); }
 .af-trailer p { overflow: hidden; margin-top: 12px; color: var(--soft); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.af-rail--trailers .af-rail__track { grid-auto-columns: min(380px, 78vw); }
-/* Stills share a height and keep their own width, so nothing is cut off. */
-.af-rail--stills .af-rail__track { grid-auto-columns: max-content !important; }
-.af-still button { display: block; overflow: hidden; border-radius: 14px; background: #111; }
+.af-rail:is(.af-rail--trailers, .af-rail--stills) .af-rail__track { grid-auto-columns: min(380px, 78vw); }
+.af-still button { display: block; width: 100%; overflow: hidden; border-radius: 16px; background: #111; }
 .af-frame { position: relative; display: block; overflow: hidden; aspect-ratio: var(--shape); }
 .af-frame img { position: absolute; max-width: none; object-fit: fill; }
-.af-still .af-frame { height: clamp(140px, 36vw, 230px); transition: transform 700ms var(--out); }
+.af-still .af-frame { width: 100%; transition: transform 700ms var(--out); }
 
 .af-lightbox { position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; padding: 0; border: 0; background: #000; color: #fff; animation: af-fade 420ms ease; }
 .af-lightbox::backdrop { background: none; }
@@ -528,7 +549,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
   .af-chrome__time { margin: 0 auto 0 4px; font-size: 13px; white-space: nowrap; }
   .af-chrome__theatre { display: none !important; }
   /* The row is full on a phone, so the time sits above the line there. */
-  .af-stage:not(.is-immersive, .is-cinema, :fullscreen) .af-chrome__time { position: absolute; bottom: 70px; left: 16px; margin: 0; }
+  .af-stage:not(.is-immersive, .is-cinema, :fullscreen) .af-chrome__time { position: absolute; bottom: 66px; left: 8px; margin: 0; }
   .af-chrome__time i { margin-left: 6px; }
   .af-chrome__sound:not(.is-off), .af-chrome__sound kbd { display: none !important; }
   .af-chrome__row { gap: 0; justify-content: space-between; }

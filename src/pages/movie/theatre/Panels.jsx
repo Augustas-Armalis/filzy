@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Share2 } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
 import { icon } from "@/pages/movie/parts";
+import { CINEMA } from "@/pages/movie/theatre/cinema";
+import { handheld } from "@/pages/movie/theatre/motion";
 import { countdownText, premiereState, quickTimes, whenText } from "@/pages/movie/theatre/premiere";
 import { rowLetter } from "@/pages/movie/theatre/rooms";
 import { cn } from "@/lib/cn";
@@ -26,10 +28,12 @@ function Toggle({ label, note, on, disabled, onChange }) {
   );
 }
 
-export function RoomPanel({ feel, onFeel, onClose }) {
+export function RoomPanel({ feel, onFeel, move, moveNote, onMove, touch, boom, boomNote, onBoom, onClose }) {
   const change = (name) => (value) => onFeel({ ...feel, [name]: value });
   return (
     <Panel label="Hall" onClose={onClose}>
+      {move != null && <Toggle label={`Look by moving the ${handheld()}`} note={moveNote || "Turn it like a window into the hall"} on={move} disabled={!feel.room} onChange={onMove} />}
+      {(CINEMA || !touch) && <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Deep bass, the hall's echo and light from the film itself. Chrome asks to share this tab" : "Needs Chrome on a computer")} on={boom} disabled={!CINEMA} onChange={onBoom} />}
       <Toggle label="Cinema hall" note="Off leaves only the film" on={feel.room} onChange={change("room")} />
       <label className={cn("af-panel__row af-panel__dial", !feel.room && "is-off")}>
         <span>House lights</span>
@@ -38,8 +42,8 @@ export function RoomPanel({ feel, onFeel, onClose }) {
       <Toggle label="Screen glow" note="Colours from the artwork" on={feel.glow} disabled={!feel.room} onChange={change("glow")} />
       <Toggle label="Seats in front" on={feel.rows} disabled={!feel.room} onChange={change("rows")} />
       <Toggle label="People" note="Drawn, not real guests" on={feel.people} disabled={!feel.room} onChange={change("people")} />
-      <Toggle label="Opening sound" note="A deep chord as the lights go down" on={feel.swell} onChange={change("swell")} />
-      <Toggle label="Live reflections" note="The film mirrored in the hall" on={feel.live} disabled={!feel.room} onChange={change("live")} />
+      <Toggle label="Opening sound" note="Chords as you enter and the lights go down" on={feel.swell} onChange={change("swell")} />
+      {!touch && <Toggle label="Live reflections" note="The film mirrored in the hall" on={feel.live} disabled={!feel.room} onChange={change("live")} />}
       <Toggle label="Room tone" note="Quiet air, apart from the film" on={feel.tone} onChange={change("tone")} />
     </Panel>
   );

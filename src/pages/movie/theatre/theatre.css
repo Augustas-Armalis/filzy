@@ -66,7 +66,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__back, .af-room__join { display: inline-flex; height: 44px; align-items: center; gap: 8px; padding: 0 12px 0 4px !important; border-radius: 12px; font-weight: 500 !important; transition: background-color 160ms ease, transform 160ms var(--out); }
 .af-room__join { padding: 0 16px !important; background: #fff !important; color: #000 !important; }
 
-.af-room__foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 150px max(40px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left)); background: radial-gradient(70% 90% at 0 100%, #000000c4, transparent 72%), radial-gradient(46% 100% at 100% 100%, #000000b0, transparent 76%); pointer-events: none; }
+.af-room__foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 150px max(40px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left)); background: linear-gradient(transparent 45%, #00000073), radial-gradient(50% 96% at 0 100%, #000000c7, #0000007a 48%, transparent 78%), radial-gradient(40% 98% at 100% 100%, #000000bd, #00000078 50%, transparent 78%); pointer-events: none; }
 .af-room__foot > * { animation: af-room-in 900ms var(--out) 260ms both; }
 .af-room__foot > :nth-child(2) { animation-delay: 340ms; }
 .af-room__foot > :nth-child(3) { animation-delay: 420ms; }
@@ -96,7 +96,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__keys kbd { min-width: 22px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-size: 12px; font-weight: 500; text-align: center; }
 .af-seats { display: block; width: 100%; height: auto; max-height: 30cqh; overflow: visible; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .af-seats__screen { fill: none; stroke: rgba(255, 255, 255, 0.8); stroke-width: 2.5; stroke-linecap: round; }
-.af-seats__all { fill: rgba(255, 255, 255, 0.34); }
+.af-seats__all { fill: rgba(255, 255, 255, 0.46); }
 .af-seats__aimed { fill: #fff; }
 .af-seats__mine { fill: #fff; transition: transform 260ms var(--out); }
 .af-room__soon { position: absolute; bottom: max(34px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: var(--soft); white-space: nowrap; transform: translateX(-50%); }
@@ -130,6 +130,18 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-panel__actions .af-button { flex: 1; }
 .af-panel__actions .af-button:disabled { opacity: 0.4; }
 
+/* Flying with fingers. */
+.af-stick, .af-lift { position: absolute; bottom: max(34px, calc(env(safe-area-inset-bottom) + 22px)); pointer-events: auto !important; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; animation: af-fade 400ms ease both; }
+.af-stick { left: max(26px, env(safe-area-inset-left)); display: grid; width: 132px; height: 132px; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.5); }
+.af-stick i { width: 56px; height: 56px; border-radius: 50%; background: #fff; }
+.af-lift { right: max(26px, env(safe-area-inset-right)); display: grid; gap: 10px; }
+.af-lift button { display: grid; width: 60px; height: 60px; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.5); touch-action: none; }
+.af-lift button:active { background: #fff; color: #000; }
+.af-room__tip { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); left: max(20px, env(safe-area-inset-left)); margin: 0 !important; font-size: 14px; line-height: 44px; animation: af-fade 400ms ease both; }
+.af-room__land { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); right: max(20px, env(safe-area-inset-right)); height: 44px; padding: 0 18px !important; border-radius: 12px; background: #fff !important; color: #000 !important; font-weight: 600 !important; }
+.af-room__icon[aria-pressed="true"]:is(.is-switch, :has(.lucide-audio-lines)) { background: #fff !important; color: #000 !important; }
+@container (max-width: 1240px) { .af-room__hint { display: none; } }
+
 /* A finger has no hover, so there is nothing to preview. */
 @media (pointer: coarse) { .af-room__peek { display: none; } .af-room__hint { animation: af-hint 5s ease 1200ms both; } }
 @keyframes af-hint { 0%, 100% { opacity: 0; } 14%, 80% { opacity: 1; } }
@@ -152,7 +164,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
   .af-room__foot .af-button { width: 100%; height: 50px; font-size: 16px; }
   .af-seats { max-height: 20cqh; }
   .af-stage.is-cinema .af-chrome { padding: 90px 10px max(14px, env(safe-area-inset-bottom)); }
-  .af-panel { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: 82%; padding: 14px 20px max(20px, calc(env(safe-area-inset-bottom) + 6px)); border-radius: 24px 24px 0 0; animation-name: af-panel-up; }
+  .af-panel { top: auto; right: 0; bottom: 0; left: 0; width: 100%; max-height: 82%; padding: 14px 20px max(20px, calc(env(safe-area-inset-bottom) + 6px)); border-radius: 24px 24px 0 0; background: #0b0b0b; animation-name: af-panel-up; }
 }
 @keyframes af-panel-up { from { opacity: 0; transform: translateY(32px); } }
 /* Phones on their side: little height, so the map and words get smaller. */
@@ -166,8 +178,23 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
   .af-room__rooms i { zoom: 0.55; }
   .af-room__pick { width: 200px; gap: 12px; }
   .af-room__peek, [data-step="tour"] .af-seats { display: none; }
-  .af-seats { max-height: 36cqh; }
+  .af-seats, [data-step="seats"] .af-seats { max-height: 46cqh; }
   .af-panel { top: 52px; max-height: calc(100% - 60px); }
   .af-panel__row { min-height: 46px; }
 }
 .af-panel:focus, .af-panel:focus-visible { outline: none; }
+
+/* On a phone the words sit below the hall's own buttons, and "Stand up" at the top changes the seat. */
+@media (pointer: coarse) { .is-cinema .af-notice { top: calc(env(safe-area-inset-top) + 72px); } }
+@media (max-width: 760px) { .is-cinema .af-chrome__seat { display: none; } }
+@media (max-width: 440px) { .is-cinema .af-chrome__time i { display: none; } }
+
+/* Small words stay readable over lit seats. */
+.af-room__hint, .af-room__tip, .af-room__pick p, .af-room__rooms { text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 22px #000; }
+
+/* Offered once, on phones: the hall turns with the phone in your hand. */
+.af-room__offer { position: absolute; bottom: 44cqh; left: 50%; display: inline-flex; height: 44px; align-items: center; gap: 9px; margin: 0; padding: 0 16px 0 13px !important; border-radius: 12px; background: rgba(0, 0, 0, 0.62) !important; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); color: #fff !important; font-size: 15px; font-weight: 500 !important; white-space: nowrap; transform: translateX(-50%); animation: af-fade 600ms ease 900ms both; }
+.af-room__offer.is-said { pointer-events: none; animation: af-hint 5s ease 900ms both; }
+@container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__offer { top: max(8px, env(safe-area-inset-top)); bottom: auto; } }
+@media (pointer: coarse) { .af-panel { background: #0b0b0b; } .af-chrome__row kbd { display: none; } }
+@container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__foot { background: linear-gradient(transparent, #000000a6 55%, #000000d1); } }

@@ -75,8 +75,33 @@ export function createTone() {
     });
   };
 
+  // Coming in: a soft warm chord that breathes once while the lights go up.
+  const welcome = () => {
+    if (!context && !build()) return;
+    context.resume?.();
+    const now = context.currentTime + 0.05;
+    const out = context.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(0.1, now + 1.8);
+    out.gain.setTargetAtTime(0.0001, now + 2.6, 1.3);
+    const warm = context.createBiquadFilter();
+    warm.type = "lowpass"; warm.frequency.value = 620;
+    warm.connect(out).connect(context.destination);
+    [73.42, 110, 164.81, 220, 277.18].forEach((note, index) => {
+      for (const side of [-1, 1]) {
+        const voice = context.createOscillator();
+        voice.type = "triangle"; voice.frequency.value = note * (1 + side * 0.0016);
+        const own = context.createGain(); own.gain.value = 0.34 / (1 + index * 0.5);
+        voice.connect(own);
+        if (context.createStereoPanner) { const place = context.createStereoPanner(); place.pan.value = side * 0.6; own.connect(place).connect(warm); } else own.connect(warm);
+        voice.start(now); voice.stop(now + 9);
+      }
+    });
+  };
+
   return {
     swell,
+    welcome,
     // Call this from a press, or browsers keep it silent.
     play(on) {
       if (on && !context && !build()) return false;

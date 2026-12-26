@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from "react";
 import {
+  AFILM_ICONS,
+  SITE_ICONS,
   DEFAULT_SOCIAL_IMAGE,
   SITE_NAME,
   SITE_URL,
@@ -169,6 +171,18 @@ function withSiteEntities(jsonLdText) {
   });
 }
 
+// AFilm and Filzy share one app, so the tab icon follows the page being shown.
+function setIcons(icons) {
+  const now = [...document.head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"], link[rel="manifest"]')];
+  if (now.length === icons.length && now.every((link, index) => decodeURI(link.getAttribute("href")) === decodeURI(icons[index].href))) return;
+  now.forEach((link) => link.remove());
+  for (const icon of icons) {
+    const link = document.createElement("link");
+    for (const [key, value] of Object.entries(icon)) link.setAttribute(key, value);
+    document.head.appendChild(link);
+  }
+}
+
 // Runtime metadata mirrors the static HTML generated for every indexable route.
 // Keeping the values identical prevents JavaScript from changing canonicals after
 // a crawler has already read the initial document.
@@ -219,6 +233,8 @@ export function useSeo({
       setMeta("property", "article:modified_time", dateModified);
     }
     setCanonical(url);
+    setIcons(author ? AFILM_ICONS : SITE_ICONS);
+    for (const key of ["application-name", "apple-mobile-web-app-title"]) setMeta("name", key, author ? "AFilm" : SITE_NAME);
 
     document.head.querySelectorAll('script[data-site-schema], script[data-seo="page"]').forEach((element) => element.remove());
     if (completeJsonLdText) {

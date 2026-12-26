@@ -2,9 +2,10 @@
   The four halls, in metres. The screen hangs at z = 0 and faces +z, the seats
   climb away from it, x runs to the right as you look at the screen.
 
+  The first hall is built around the film: its screen takes the film's own shape.
   Names are invented, sizes are not: Colossus follows the tallest film screens
   (about 30 by 21 m), Vilnia the biggest hall in Lithuania (long curved rows of
-  black leather, a black ceiling full of pinpoint lights), Noir the blacked-out
+  black velvet, a black ceiling full of pinpoint lights), Noir the blacked-out
   premium halls with light running along the walls, and Palace the grand
   premiere theatres in red velvet and walnut.
 
@@ -19,14 +20,15 @@ export const ROOMS = [
   {
     id: "vilnia",
     name: "Vilnia",
-    line: "Black leather, long curved rows",
+    line: "Black velvet, a ceiling of stars",
+    own: true,
     aspect: 1.9,
     screen: { width: 23, bottom: 1 },
     room: { width: 30, height: 16.4, back: 3.4 },
     seats: { rows: 13, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.35, first: 8.8, rowPitch: 1.3, rise: 0.42, curve: 0.013 },
     best: { row: 7, seat: 16 },
     price: 14,
-    glow: 8,
+    glow: 10,
   },
   {
     id: "colossus",
@@ -38,19 +40,19 @@ export const ROOMS = [
     seats: { rows: 15, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.4, first: 11, rowPitch: 1.34, rise: 0.62, curve: 0.01 },
     best: { row: 9, seat: 16 },
     price: 17,
-    glow: 7,
+    glow: 7.5,
   },
   {
     id: "noir",
     name: "Noir",
-    line: "Pitch black, recliners, wide screen",
+    line: "Recliners, ribbons of light",
     aspect: 2.39,
     screen: { width: 21, bottom: 1.5 },
     room: { width: 27, height: 12.6, back: 3.2 },
     seats: { rows: 9, perSide: 4, middle: 10, pitch: 1.02, aisle: 1.4, first: 8.4, rowPitch: 2.05, rise: 0.5, curve: 0.012 },
     best: { row: 4, seat: 9 },
     price: 19,
-    glow: 9,
+    glow: 12,
   },
   {
     id: "palace",
@@ -62,7 +64,7 @@ export const ROOMS = [
     seats: { rows: 15, perSide: 7, middle: 18, pitch: 0.64, aisle: 1.35, first: 9.6, rowPitch: 1.16, rise: 0.36, curve: 0.012 },
     best: { row: 8, seat: 16 },
     price: 12,
-    glow: 4.6,
+    glow: 8,
   },
 ];
 
@@ -80,6 +82,14 @@ export function keepInside(room, { x, y, z }) {
   const row = Math.min(room.seats.rows, (inside.z + room.seats.curve * inside.x * inside.x - room.seats.first) / room.seats.rowPitch + 0.5);
   const low = Math.max(stageOf(room) + 0.5, floorAt(room, row) + 0.7);
   return { ...inside, y: Math.max(low, Math.min(height - 1, y)) };
+}
+
+// The shapes films are made in.
+const FORMATS = [1.33, 1.66, 1.78, 1.85, 2, 2.2, 2.39];
+export function fitRoom(room, shape) {
+  if (!room.own || !shape) return room;
+  const aspect = FORMATS.reduce((best, format) => (Math.abs(format - shape) < Math.abs(best - shape) ? format : best));
+  return { ...room, aspect, fitted: true, screen: { ...room.screen, width: Math.min(12.4 * aspect, 25.4) } };
 }
 
 export const roomById = (id) => ROOMS.find((room) => room.id === id) || ROOMS[0];
@@ -232,10 +242,12 @@ export function overview(room, aspect, fly = 0) {
   const tall = aspect < 1;
   const eye = { x: 0, y: top + 3.4 - fly * (top - 1.6), z: back + (7 - back) * fly };
   // From the top of the screen down to a row a little ahead of you.
-  const high = Math.atan2(bottom + height * (tall ? 1.12 : 1.05) - eye.y, eye.z);
+  const high = Math.atan2(bottom + height * (tall ? 1.12 : 1.16) - eye.y, eye.z);
   const low = -(tall ? 0.72 : 0.6) * (1 - fly) + Math.atan2(bottom - eye.y, eye.z) * fly;
   const across = Math.atan((width * (tall ? 0.53 : 0.62)) / eye.z / aspect);
-  const half = Math.min(tall ? 0.86 : 0.68, Math.max((high - low) / 2, across));
+  const half = Math.min(tall ? 0.86 : 0.74, Math.max((high - low) / 2, across));
   const pitch = (high + low) / 2 + fly * Math.atan2(middle - eye.y, eye.z) * 0.3;
-  return { eye, yaw: 0, pitch, lens: (half * 360) / Math.PI };
+  // How far the picture may slide up to leave room for the words below.
+  const edge = Math.tan(Math.atan2(bottom + height - eye.y, eye.z) - pitch) / Math.tan(half);
+  return { eye, yaw: 0, pitch, lens: (half * 360) / Math.PI, spare: Math.min(0.3, Math.max(0, 0.84 - edge)) };
 }

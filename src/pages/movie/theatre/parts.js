@@ -31,12 +31,14 @@ export function cushion(width, height, depth, { cuts = [6, 6, 2], round = 0.05, 
   let geometry = new BoxGeometry(width, height, depth, ...cuts);
   geometry.deleteAttribute("uv"); geometry.deleteAttribute("normal");
   geometry = mergeVertices(geometry, 1e-5);
+  // Corners need the points more than flat middles do.
+  const crowd = (value, size, count) => (count < 5 ? value : Math.sign(value) * (size / 2) * (1 - (1 - Math.min(1, Math.abs(value) / (size / 2))) ** 1.7));
   const at = geometry.attributes.position;
   const half = [width / 2, height / 2, depth / 2];
   const point = new Vector3();
   const core = new Vector3();
   for (let i = 0; i < at.count; i += 1) {
-    point.fromBufferAttribute(at, i);
+    point.set(crowd(at.getX(i), width, cuts[0]), crowd(at.getY(i), height, cuts[1]), crowd(at.getZ(i), depth, cuts[2]));
     core.set(...point.toArray().map((value, axis) => Math.max(-(half[axis] - round), Math.min(half[axis] - round, value))));
     point.sub(core);
     if (point.lengthSq() > 1e-9) point.setLength(round);

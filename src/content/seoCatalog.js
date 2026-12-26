@@ -4,6 +4,21 @@ export const DEFAULT_SOCIAL_IMAGE = `${SITE_URL}/branding/og-image.png`;
 export const AFILM_AUTHOR = "Varkių Entertainment";
 export const AFILM_IMAGE = "/branding/afilm-share.jpg";
 export const AFILM_ABOUT = "Watch films and series. New releases, trailers and scores.";
+// Each side of the site has its own tab icon. The first list matches index.html.
+export const SITE_ICONS = [
+  { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+  { rel: "icon", type: "image/png", sizes: "32x32", href: "/branding/favicon-32x32%201.png" },
+  { rel: "icon", type: "image/png", sizes: "16x16", href: "/branding/favicon-16x16%201.png" },
+  { rel: "shortcut icon", href: "/favicon.ico" },
+  { rel: "apple-touch-icon", sizes: "180x180", href: "/branding/apple-touch-icon%201.png" },
+  { rel: "manifest", href: "/site.webmanifest" },
+];
+export const AFILM_ICONS = [
+  { rel: "icon", type: "image/png", sizes: "96x96", href: "/branding/afilm-icon-96.png" },
+  { rel: "icon", type: "image/png", sizes: "32x32", href: "/branding/afilm-icon-32.png" },
+  { rel: "apple-touch-icon", sizes: "180x180", href: "/branding/afilm-icon-180.png" },
+  { rel: "manifest", href: "/afilm.webmanifest" },
+];
 export const PUBLISHED_DATE = "2026-07-15";
 
 const label = (value) => value.toUpperCase();

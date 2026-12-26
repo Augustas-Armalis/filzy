@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distinctStills, pictureBox, readFrame } from "@/lib/movieStills";
+import { distinctStills, cropTo, pictureBox, readFrame } from "@/lib/movieStills";
 import { reloadWait } from "@/lib/movie";
 
 const frame = (paint) => Array.from({ length: 32 * 18 }, (_, index) => paint(index % 32, Math.floor(index / 32)));
@@ -37,5 +37,14 @@ describe("pacing the player", () => {
     const light = Array.from({ length: 40 * 20 }, (_, index) => (Math.floor(index / 40) === 2 && index % 40 === 5 ? 200 : Math.floor(index / 40) > 5 && Math.floor(index / 40) < 14 ? 90 : 0));
     expect(pictureBox(light, 40, 20).y).toBeGreaterThan(0.2);
     expect(pictureBox(light, 40, 20, { strict: true }).y).toBeLessThan(0.2);
+  });
+
+  it("cuts wide and narrow stills to the same card", () => {
+    const wide = cropTo({ box: { x: 0, y: 0.13 }, shape: 2.4 });
+    expect(wide.box.y).toBeCloseTo(0.13);
+    expect(((1 - 2 * wide.box.x) * 16) / ((1 - 2 * wide.box.y) * 9)).toBeCloseTo(16 / 9, 1);
+    const narrow = cropTo({ box: { x: 0.125, y: 0 }, shape: 4 / 3 });
+    expect(narrow.box.x).toBeCloseTo(0.125);
+    expect(narrow.box.y).toBeCloseTo(0.125);
   });
 });

@@ -4,6 +4,13 @@ import { material } from "@/pages/movie/theatre/textures";
 /*
   One shader lights every surface.
 
+  Shadows come from one small drawing: the hall from straight above, storing how
+  high everything is (see "heights" in engine.js). Seats and steps hardly move, so
+  it is drawn once. From it a surface can tell three things: how much of the air
+  around it is walled in (soft dark corners, gaps between seats), whether something
+  hangs over it (hard shade from the lamps above) and whether a row in front stands
+  between it and the screen.
+
   The screen is a real area light, cut into six patches that carry the colours
   of the picture, so the left wall glows with the left side of the film. The same
   picture is mirrored in everything with a shine: leather, lacquer, the polished
@@ -47,6 +54,10 @@ export function createShared() {
     // colours and not a sharp picture that is no longer on the screen.
     uMoving: { value: 0 },
     uTime: { value: 0 },
+    // The hall seen from above, how high everything is. All shadows come from it.
+    uHeights: { value: blank() },
+    // Half its width, its depth, its height, how strong the shadows are.
+    uHall: { value: new Vector4(10, 30, 10, 0) },
     uCurtain: { value: 1 },
     uCurtainFrom: { value: new Vector4(1, 1, 1, 0) },
     // x: the chosen row, y: the chosen seat, z: how far rows in front are lowered, w: how many people show.
@@ -209,6 +220,45 @@ const FRAGMENT = /* glsl */ `
   varying vec2 vTurn;
   varying float vShade;
 
+  uniform sampler2D uHeights;
+  uniform vec4 uHall;
+  float heightAt(vec2 p, float blur) { return textureLod(uHeights, vec2(p.x / (uHall.x * 2.0) + 0.5, 1.0 - p.y / uHall.y), blur).r; }
+  // x: open air around, y: seen by the lamps above, z: seen by the screen.
+  vec3 shadows(vec3 n) {
+    vec3 at = vAt + n * 0.025;
+    // Where walls, ceiling and screen wall meet.
+    vec3 near = vec3(uHall.x - abs(at.x), uHall.z - at.y, min(at.z, uHall.y - at.z));
+    vec3 corner = exp(-max(near, 0.0) * 0.95) * (1.0 - smoothstep(0.35, 0.8, abs(n)));
+    float open = (1.0 - 0.5 * corner.x) * (1.0 - 0.5 * corner.y) * (1.0 - 0.35 * corner.z);
+    float above = at.y - heightAt(at.xz + n.xz * 0.12, 1.5);
+    // High on a wall or at the ceiling nothing can throw a shadow.
+    if (uHall.w < 0.5 || above > 1.7) return vec3(open, 1.0, 1.0);
+    float walled = 0.0;
+    float under = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float turn = float(i) * 1.5708 + 0.6;
+      vec2 way = vec2(cos(turn), sin(turn));
+      under += smoothstep(0.015, 0.11, heightAt(at.xz + way * 0.045 + n.xz * 0.05, 0.5) - at.y);
+      walled += clamp((heightAt(at.xz + (way.yx + n.xz * 0.8) * (i < 2 ? 0.17 : 0.45), i < 2 ? 2.2 : 3.6) - at.y) / (i < 2 ? 0.3 : 0.7), 0.0, 1.0) * 0.27;
+    }
+    under *= 0.25;
+    // Feet of walls, seats and steps.
+    float foot = (1.0 - abs(n.y)) * 0.5 * exp(-max(above, 0.0) * 3.2);
+    open *= (1.0 - min(walled, 0.93)) * (1.0 - foot) * (1.0 - 0.45 * under);
+    float hidden = 0.0;
+    if (uGlow > 0.001) {
+      // Towards the screen: a big soft light, so shade blurs with distance.
+      vec3 to = normalize(vec3(uScreen.x * clamp(at.x / uScreen.x, -0.35, 0.35), uScreen.z + uScreen.y * 0.12, 0.0) - at);
+      float far = 0.18;
+      for (int i = 0; i < 4; i++) {
+        vec3 on = at + to * far;
+        hidden = max(hidden, smoothstep(-0.02 - far * 0.05, 0.05 + far * 0.2, heightAt(on.xz, 1.0 + far * 0.9) - on.y));
+        far *= 2.2;
+      }
+    }
+    return vec3(open, 1.0 - under * 0.94, 1.0 - hidden * 0.9);
+  }
+
   float disc(vec2 p, float r) { float d = length(p); float w = fwidth(d) + 0.0001; return 1.0 - smoothstep(r - w, r + w, d); }
 
   void main() {
@@ -223,7 +273,7 @@ const FRAGMENT = /* glsl */ `
     float open = 1.0;
     #ifdef PERSON
       // Dark, brown and fair hair, plain clothes.
-      tone *= mix(vec3(0.45, 0.42, 0.45), vec3(1.25, 1.05, 0.85), pow(fract(vOdd * 53.0), 3.0));
+      tone *= mix(vec3(0.45, 0.42, 0.45), vec3(1.5, 1.2, 0.9), pow(fract(vOdd * 53.0), 3.0));
     #endif
 
     // Texture runs along the two axes a face lies in. Seats use their own axes.
@@ -241,6 +291,9 @@ const FRAGMENT = /* glsl */ `
     else { across = where.xy; along = vec3(1.0, 0.0, 0.0); up = vec3(0.0, 1.0, 0.0); }
     #ifdef MAPPED
       vec4 grain = texture2D(uMap, across / uSpan);
+      // Up close a second, finer layer keeps cloth from looking blurred.
+      float close = 1.0 - smoothstep(0.6, 2.6, length(cameraPosition - vAt));
+      if (close > 0.0) grain = mix(grain, grain * 0.45 + texture2D(uMap, across.yx / uSpan * 4.3) * 0.55, close);
       vec2 slope = (grain.xy - 0.5) * 2.0 * uBump;
       #ifdef USE_INSTANCING
         along = vec3(along.x * vTurn.x - along.z * vTurn.y, along.y, along.x * vTurn.y + along.z * vTurn.x);
@@ -285,8 +338,10 @@ const FRAGMENT = /* glsl */ `
 
     float occlusion = vShade;
     #ifdef FLOOR
-      occlusion *= mix(1.0, texture2D(uFloor, vec2(vAt.x / uFloorSize.x + 0.5, vAt.z / uFloorSize.y)).r, step(0.5, flat_.y));
+      occlusion *= mix(1.0, texture2D(uFloor, vec2(vAt.x / uFloorSize.x + 0.5, vAt.z / uFloorSize.y)).r, step(0.5, flat_.y) * (1.0 - 0.7 * uHall.w));
     #endif
+    vec3 seen = shadows(flat_);
+    occlusion = mix(occlusion, sqrt(occlusion), 0.35 * uHall.w);
 
     vec3 light = vec3(0.0);
     vec3 shine = vec3(0.0);
@@ -309,8 +364,8 @@ const FRAGMENT = /* glsl */ `
         float edge = pow(1.0 - max(dot(flat_, eye), 0.0), 4.0) * max(eye.z, 0.0);
         light += all * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
       #endif
-      light = (light * uSpill + all * 0.0011) * uGlow;
-      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough + uMoving * 0.3) * fresnel * min(uGlow, 1.6) * (0.62 - 0.3 * uMoving) * (1.0 - uLive * uMirror);
+      light = (light * uSpill * seen.z * 1.35 * (0.35 + 0.65 * seen.x) + all * 0.0009 * seen.x) * uGlow;
+      if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough + uMoving * 0.3) * fresnel * min(uGlow, 1.6) * (0.62 - 0.3 * uMoving) * (1.0 - uLive * uMirror) * seen.z;
     }
 
     vec3 house = vec3(0.0);
@@ -321,7 +376,7 @@ const FRAGMENT = /* glsl */ `
         if (uLamp[i].w <= 0.0) continue;
         vec3 to = uLamp[i].xyz - vAt;
         float far = dot(to, to) + 0.05;
-        house += uLamp[i].w * max((dot(n, to * inversesqrt(far)) + 0.25) / 1.25, 0.0) / far;
+        house += uLamp[i].w * max((dot(n, to * inversesqrt(far)) + 0.12) / 1.12, 0.0) / far * seen.x * (0.3 + 0.7 * seen.y);
       }
       if (uDown.w > 0.0) {
         vec2 cell = vec2(vAt.x, vAt.z - uDownEdge.w) / uDown.xy;
@@ -333,11 +388,11 @@ const FRAGMENT = /* glsl */ `
           float far = dot(to, to);
           vec3 l = to * inversesqrt(far);
           float cone = smoothstep(0.86, 0.985, l.y);
-          house += uDown.w * cone * max(dot(n, l), 0.0) / far;
+          house += uDown.w * cone * max(dot(n, l), 0.0) / far * seen.y;
           shine += uLampColor * uHouse * uDown.w * cone / far * fresnel * pow(max(dot(ray, l), 0.0), sharp) * sharp * 0.16;
         }
       }
-      house = house + uAmbient * (0.7 + 0.5 * n.y);
+      house = house + uAmbient * (0.7 + 0.5 * n.y) * seen.x * seen.x;
       #ifdef WASHED
         // Narrow beams that climb the wall from small fittings above the seats.
         float run = floor((vAt.z - uWash.y) / uWash.x + 0.5) * uWash.x + uWash.y;
@@ -358,9 +413,20 @@ const FRAGMENT = /* glsl */ `
     #ifdef SEATED
       color += vec3(1.0, 0.93, 0.84) * vHot * (0.012 + 0.34 * pow(1.0 - max(dot(flat_, eye), 0.0), 2.2) + 0.1 * max(flat_.y, 0.0)) * (0.35 + 0.65 * vShade);
     #endif
+    // Air: far things sink a little into the light that hangs in the hall.
+    float air = 1.0 - exp(-length(cameraPosition - vAt) * 0.011);
+    color = mix(color, uLampColor * uHouse * 0.012 + all * uGlow * 0.00012, air);
     gl_FragColor = vec4(finish(color), 1.0);
   }
 `;
+
+// Draws how high a surface is, for the view from above.
+export function heights(shared, { seated = false, person = false } = {}) {
+  const defines = {};
+  if (seated || person) defines.SEATED = "";
+  if (person) defines.PERSON = "";
+  return new ShaderMaterial({ defines, side: DoubleSide, vertexShader: VERTEX, fragmentShader: "varying vec3 vAt; void main() { gl_FragColor = vec4(vAt.y, 0.0, 0.0, 1.0); }", uniforms: { uMine: shared.uMine, uHot: shared.uHot } });
+}
 
 const pick = (shared, names) => Object.fromEntries(names.map((name) => [name, shared[name]]));
 
@@ -466,7 +532,7 @@ export function bloom(shared) {
         vec2 beyond = max(abs(p) - uScreen.xy * 0.5, 0.0);
         float far = length(beyond) / uScreen.y;
         if (far <= 0.0) discard;
-        float fall = 0.2 * exp(-far * 26.0) + 0.05 * exp(-far * 6.0);
+        float fall = 0.16 * exp(-far * 18.0) + 0.09 * exp(-far * 4.5);
         vec3 tint = picture(clamp(p / uScreen.xy + 0.5, 0.04, 0.96), 5.2);
         vec3 light = tint * fall * min(uGlow, 2.0) * 0.5 * (1.0 - 0.7 * uLive);
         gl_FragColor = vec4(max(light * uPresence + (hash(gl_FragCoord.xy) - 0.5) * 1.6 / 255.0 * step(0.0015, max(light.r, max(light.g, light.b))), 0.0), 0.0);
@@ -483,17 +549,23 @@ const seeThrough = {
 };
 
 // The polished floor: a plain mirror of the moving film, stronger at a flat angle.
-export function mirror(shared) {
+export function mirror(shared, deep) {
   return new ShaderMaterial({
     ...seeThrough,
     vertexShader: "varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }",
-    fragmentShader: `uniform float uLive; uniform float uPresence; varying vec3 vAt;
+    fragmentShader: `uniform float uLive; uniform float uPresence; uniform vec3 uScreen; uniform float uDeep; varying vec3 vAt;
       void main() {
         float facing = max(normalize(cameraPosition - vAt).y, 0.0);
         float shine = 0.13 + 0.82 * pow(1.0 - facing, 3.0);
+        // Only where a real ray would meet the film, and softer at its edges.
+        vec3 ray = reflect(normalize(vAt - cameraPosition), vec3(0.0, 1.0, 0.0));
+        float side = abs(vAt.x + ray.x * vAt.z / max(-ray.z, 0.02)) / (uScreen.x * 0.5);
+        float soft = 0.05 + vAt.z * 0.035;
+        shine *= 1.0 - smoothstep(1.0 - soft * 2.0, 1.0, side);
+        shine *= 1.0 - smoothstep(0.35, 1.0, vAt.z / uDeep);
         gl_FragColor = vec4(0.0, 0.0, 0.0, shine * uLive * uPresence);
       }`,
-    uniforms: pick(shared, ["uLive", "uPresence"]),
+    uniforms: { ...pick(shared, ["uLive", "uPresence", "uScreen"]), uDeep: { value: deep } },
   });
 }
 
@@ -507,9 +579,27 @@ export function spillOver(shared) {
         vec2 beyond = max(abs(vec2(vAt.x, vAt.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
         float far = length(beyond) / uScreen.y;
         if (far <= 0.0) discard;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.5 * exp(-far * 22.0) + 0.3 * exp(-far * 7.0)) * uLive * uPresence);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.34 * exp(-far * 16.0) + 0.4 * exp(-far * 5.0)) * uLive * uPresence);
       }`,
     uniforms: pick(shared, ["uLive", "uPresence", "uScreen"]),
+  });
+}
+
+// Dust that drifts through the projector's light.
+export function dust(shared) {
+  return new ShaderMaterial({
+    ...additive,
+    vertexShader: `uniform float uPixels; uniform float uTime; varying float vLit;
+      void main() {
+        vec3 at = position; float own = fract(position.x * 7.13 + position.y * 3.7);
+        at += vec3(sin(uTime * 0.13 + own * 40.0), sin(uTime * 0.09 + own * 70.0) * 0.8, sin(uTime * 0.11 + own * 25.0)) * 0.55;
+        vec4 seen = modelViewMatrix * vec4(at, 1.0); gl_Position = projectionMatrix * seen;
+        vLit = (0.35 + 0.65 * sin(uTime * (0.3 + own * 0.5) + own * 50.0) * 0.5 + 0.3) * smoothstep(0.8, 3.0, -seen.z);
+        gl_PointSize = clamp((0.012 + 0.016 * own) * uPixels * projectionMatrix[1][1] / -seen.z, 1.2, 7.0);
+      }`,
+    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; varying float vLit;
+      void main() { float r = length(gl_PointCoord - 0.5) * 2.0; vec3 tint = (uZone[0] + uZone[1] + uZone[2]) / 3.0 + 0.25; gl_FragColor = vec4(tint * pow(max(1.0 - r, 0.0), 1.6) * max(vLit, 0.0) * min(uGlow, 3.0) * 0.07 * uPresence, 0.0); }`,
+    uniforms: { ...pick(shared, ["uZone", "uGlow", "uPresence", "uTime"]), uPixels: shared.uPixels },
   });
 }
 
