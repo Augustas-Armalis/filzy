@@ -1,13 +1,14 @@
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { LockKeyhole } from "lucide-react";
-import { DropReceiveCard, TransferLoading } from "@/components/TransferUI";
-import { CtaButton, StackIcon } from "@/components/ui";
+import { Unlink } from "lucide-react";
+import { DropReceiveCard, Notice, PasswordGate, TransferLoading } from "@/components/TransferUI";
+import { CtaButton, GlassCard, Phases } from "@/components/ui";
 import { getDropShare, unlockDropShare } from "@/lib/drops";
 import { useSeo } from "@/lib/seo";
 
 export default function DropReceivePage() {
   const { transferId = "" } = useParams();
+  const navigate = useNavigate();
   const valid = /^[A-Za-z0-9_-]+$/.test(transferId);
   const [share, setShare] = useState(null);
   const [error, setError] = useState("");
@@ -21,7 +22,7 @@ export default function DropReceivePage() {
   });
 
   useEffect(() => {
-    if (!valid) return;
+    if (!valid) { setError("This link is not complete. Check that you copied all of it."); return undefined; }
     let alive = true;
     getDropShare(transferId, accessToken).then((value) => { if (alive) setShare({ ...value, id: transferId }); }).catch((cause) => { if (alive) setError(cause?.message || "This transfer is unavailable."); });
     return () => { alive = false; };
@@ -39,17 +40,19 @@ export default function DropReceivePage() {
   };
 
   return (
-    <div className="flex min-h-[100svh] items-center justify-center px-[10px] pb-[44px] pt-[60px] [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-      {share?.locked ? (
-        <div className="glass-surface flex w-full max-w-[280px] flex-col gap-[8px] rounded-2xl border border-white/30 bg-white/55 p-[8px]">
-          <div className="flex min-h-[112px] flex-col items-center justify-center gap-[8px] rounded-[12px] border border-border bg-bg px-[18px] text-center"><StackIcon Icon={LockKeyhole} /><div><p className="text-[14px] text-text">Password required</p><p className="text-[11px] text-alt-text">Enter it to open these files.</p></div></div>
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => event.key === "Enter" && password.length >= 4 && void unlock()} placeholder="Password" autoFocus className="h-[38px] rounded-[11px] border border-border bg-white px-[11px] text-[13px] text-text outline-none placeholder:text-dalt-text focus:border-text/50" />
-          {error && <p className="px-[4px] text-center text-[11px] text-red-600">{error}</p>}
-          <CtaButton label="Open files" disabled={password.length < 4} onClick={unlock} />
-        </div>
-      ) : share ? <DropReceiveCard share={share} accessToken={accessToken} /> : error ? (
-        <div className="glass-surface flex w-full max-w-[280px] flex-col gap-[8px] rounded-2xl border border-white/30 bg-white/55 p-[8px]"><div className="flex min-h-[142px] items-center justify-center rounded-[12px] border border-border bg-bg px-[18px] text-center text-[13px] text-alt-text">{error}</div><CtaButton label="Return to Filzy" onClick={() => { window.location.href = "/"; }} /></div>
-      ) : <TransferLoading />}
+    <div className="flex min-h-[100svh] items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
+      <GlassCard>
+        <Phases id={share?.locked ? "locked" : share ? "files" : error ? "error" : "loading"}>
+          {share?.locked ? (
+            <PasswordGate title="Enter it to open these files." cta="Open files" password={password} setPassword={setPassword} error={error} onUnlock={unlock} />
+          ) : share ? <DropReceiveCard share={share} accessToken={accessToken} /> : error ? (
+            <>
+              <Notice Icon={Unlink}>{error}</Notice>
+              <CtaButton label="Send something" onClick={() => navigate("/")} />
+            </>
+          ) : <TransferLoading />}
+        </Phases>
+      </GlassCard>
     </div>
   );
 }

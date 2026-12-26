@@ -17,6 +17,7 @@ const STATUS_MAP = {
 // connection label. (We don't do geo-IP — that would need a 3rd-party service.)
 function locationLabel(r) {
   if (r.region) return r.region; // real geo from the recipient's IP
+  if (r.status === "disconnected") return "Waiting for them to return";
   if (r.status === "extracting") return `${formatBytes(r.speed || 0)}/s`;
   return "Locating…";
 }
@@ -118,14 +119,17 @@ export function useBeamHost() {
     };
   }, [live]);
 
-  // Tear down a live host if the page unmounts.
-  useEffect(
-    () => () => {
+  // Tear down a live host if the page unmounts, and tell people right away
+  // when the tab closes instead of leaving them on "Reconnecting…".
+  useEffect(() => {
+    const leave = (event) => { if (!event.persisted) hostRef.current?.close(); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
       hostRef.current?.close();
       void allowSleep();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const users = recipients.map((r) => ({
     id: r.id,

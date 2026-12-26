@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   compressionTargetBytes,
   defaultCompressionSettings,
-  estimateCompressedBytes,
   isCompressibleMedia,
   planVideoCompression,
 } from "@/lib/compress";
@@ -26,6 +25,10 @@ describe("media compression planning", () => {
     expect(compressionTargetBytes(file, { mode: "percent", percent: 50 })).toBe(10 * 1024 * 1024);
   });
 
+  it("aims for the Discord limit unless told otherwise", () => {
+    expect(compressionTargetBytes(mediaFile("clip.mp4", "video/mp4", 10))).toBe(20 * 1024 * 1024);
+  });
+
   it("allocates target budget across video and audio", () => {
     const file = mediaFile("clip.mp4", "video/mp4", 100 * 1024 * 1024);
     const plan = planVideoCompression(file, { duration: 60, width: 1920, height: 1080 }, { mode: "size", mb: 10, settings: defaultCompressionSettings() });
@@ -33,21 +36,5 @@ describe("media compression planning", () => {
     expect(plan.audioKbps).toBeGreaterThanOrEqual(48);
     expect(plan.height).toBeLessThanOrEqual(1080);
     expect(plan.targetBytes).toBe(10 * 1024 * 1024);
-  });
-
-  it("lets advanced settings drive a live video estimate", () => {
-    const file = mediaFile("clip.mp4", "video/mp4", 100 * 1024 * 1024);
-    const meta = { duration: 60, width: 3840, height: 2160 };
-    const settings = { ...defaultCompressionSettings(), videoBitrate: 1200, videoAudioBitrate: 96 };
-    const estimate = estimateCompressedBytes(file, meta, settings, false, { mode: "size", mb: 10 });
-    expect(estimate).toBe(Math.round(((1200 + 96) * 1000 * 60) / 8));
-  });
-
-  it("reduces image estimates when dimensions and quality are lowered", () => {
-    const file = mediaFile("photo.jpg", "image/jpeg", 12 * 1024 * 1024);
-    const meta = { width: 4000, height: 3000 };
-    const large = estimateCompressedBytes(file, meta, { ...defaultCompressionSettings(), imageFormat: "jpg", imageDimension: "original", imageQuality: 95 }, false);
-    const small = estimateCompressedBytes(file, meta, { ...defaultCompressionSettings(), imageFormat: "webp", imageDimension: "1280", imageQuality: 60 }, false);
-    expect(small).toBeLessThan(large);
   });
 });

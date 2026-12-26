@@ -1,22 +1,48 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Receive, DownloadStarted, ReceiveStatusCard } from "@/components/Streaming";
+import { Receive, ReceiveStatus } from "@/components/Streaming";
+import { GlassCard, Phases } from "@/components/ui";
 import { BeamReceiver } from "@/lib/beam";
-import { selfId as genSelfId } from "@/lib/ids";
+import { isIOS } from "@/lib/device";
 import { kindOf } from "@/lib/files";
-import { zipSync, downloadBlob } from "@/lib/zip";
-import { preventSleep, allowSleep } from "@/lib/wakelock";
+import { selfId as genSelfId } from "@/lib/ids";
+import { shareFiles } from "@/lib/save";
+import { releaseSpooled } from "@/lib/spool";
 import { useSeo } from "@/lib/seo";
+import { allowSleep, preventSleep } from "@/lib/wakelock";
+import { downloadBlob, zipBlobs } from "@/lib/zip";
+
+// Above this, writing straight to a file the user picks beats keeping a
+// temporary copy first. Below it, a plain download needs no dialog.
+const PICKER_BYTES = 1024 ** 3;
+
+const baseName = (name) => name.split("/").pop();
+const cleanSegment = (segment) => segment.replace(/[\\:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+$/, "_") || "_";
+
+function pickedFile(handle) {
+  let writable = null;
+  const open = async () => (writable ||= await handle.createWritable());
+  return {
+    write: async (data, position) => (await open()).write({ type: "write", position, data }),
+    finish: async () => { await (await open()).close(); return null; },
+    abort: async () => { await writable?.abort().catch(() => {}); },
+  };
+}
+
+async function fileInFolder(directory, name) {
+  const segments = name.split("/").map(cleanSegment);
+  const fileName = segments.pop();
+  let folder = directory;
+  for (const segment of segments) folder = await folder.getDirectoryHandle(segment, { create: true });
+  return folder.getFileHandle(fileName, { create: true });
+}
 
 /*
   The recipient. Opens filzy.site/s/<beamId>, connects to the sender over
-  WebRTC, shows the advertised files, and downloads them for real (single file
-  or a zip of all). Extractions are queued one at a time because the data
-  channel streams files sequentially.
+  WebRTC, shows the advertised files, and saves them. A dropped connection is
+  picked up again by the engine, so this page only shows what is going on.
 */
 export default function ReceivePage() {
-  const MAX_BUFFERED_ZIP = 512 * 1024 * 1024;
-  const MAX_BUFFERED_FILE = 512 * 1024 * 1024;
   const { id } = useParams();
   useSeo({
     title: "Receive a Filzy Beam",
@@ -24,214 +50,183 @@ export default function ReceivePage() {
     path: id ? `/s/${id}` : "/s",
     robots: "noindex, nofollow",
   });
-  const [phase, setPhase] = useState("connecting"); // connecting | ready | done | error
+  const [attempt, setAttempt] = useState(0);
+  const [connection, setConnection] = useState("connecting");
   const [files, setFiles] = useState([]);
   const [note, setNote] = useState("");
-  const [status, setStatus] = useState({}); // id -> "downloading" | "done"
+  const [status, setStatus] = useState({}); // id -> { state: "downloading" | "done" | "error", error, url }
   const [progress, setProgress] = useState({}); // id -> 0..1
-  const [speed, setSpeed] = useState(0); // live receive speed, bytes/sec
-  const [allBusy, setAllBusy] = useState(false);
+  const [speed, setSpeed] = useState(0);
+  const [saveLabel, setSaveLabel] = useState("");
 
   const rxRef = useRef(null);
   const blobs = useRef(new Map());
   const filesRef = useRef([]);
-  const queue = useRef([]);
-  const active = useRef(null);
-  const statusRef = useRef(status);
-  statusRef.current = status;
+  const statusRef = useRef({});
+  const bundle = useRef(null); // ids that should be saved together
+
+  const mark = (fileId, entry) => {
+    statusRef.current = { ...statusRef.current, [fileId]: entry };
+    setStatus(statusRef.current);
+  };
+  const nameOf = (fileId) => filesRef.current.find((file) => file.id === fileId)?.name || "file";
+
+  const saveBundle = async (ids) => {
+    const entries = ids.filter((fileId) => blobs.current.has(fileId)).map((fileId) => ({ name: nameOf(fileId), blob: blobs.current.get(fileId) }));
+    if (!entries.length) return; // already written into the chosen folder
+    if (entries.length === 1) { downloadBlob(baseName(entries[0].name), entries[0].blob); return; }
+    try {
+      const zip = await zipBlobs(entries, { onProgress: (value) => setSaveLabel(`Packing… ${Math.round(value * 100)}%`) });
+      downloadBlob("filzy-files.zip", zip);
+    } finally {
+      setSaveLabel("");
+    }
+  };
+
+  // A bundle is ready once nothing in it is still on its way.
+  const settleBundle = () => {
+    const ids = bundle.current;
+    if (!ids || ids.some((fileId) => statusRef.current[fileId]?.state === "downloading")) return;
+    bundle.current = null;
+    // iPhones only open the share sheet from a tap, so the button offers it.
+    if (isIOS()) return;
+    void saveBundle(ids);
+  };
 
   useEffect(() => {
-    if (!id) return;
-
-    // Fresh slate for this beam id (covers navigating between links in one tab).
-    setPhase("connecting");
+    if (!id) return undefined;
+    setConnection("connecting");
     setFiles([]);
     setNote("");
-    setStatus({});
     setProgress({});
     setSpeed(0);
-    setAllBusy(false);
-    blobs.current = new Map();
+    setSaveLabel("");
+    statusRef.current = {};
+    setStatus({});
     filesRef.current = [];
-    queue.current = [];
-    active.current = null;
+    bundle.current = null;
+    const saved = new Map();
+    const previews = [];
+    blobs.current = saved;
 
-    const nameOf = (fid) => filesRef.current.find((f) => f.id === fid)?.name || "file";
-
-    const pump = () => {
-      if (active.current || queue.current.length === 0) return;
-      const job = queue.current.shift();
-      active.current = job;
-      if (job.mode === "all") setAllBusy(true);
-      rxRef.current?.startExtract(job.ids);
-    };
-
-    const finishJob = async (job) => {
-      if (job.mode === "all") {
-        const entries = [];
-        for (const fid of job.ids) {
-          const b = blobs.current.get(fid);
-          if (b) entries.push({ name: nameOf(fid), bytes: new Uint8Array(await b.arrayBuffer()) });
+    const rx = new BeamReceiver(id, genSelfId(), {
+      onState: setConnection,
+      onManifest: (manifest) => {
+        const next = manifest.files.map((file) => ({ ...file, kind: kindOf({ type: file.mime, name: file.name }) }));
+        filesRef.current = next;
+        setFiles(next);
+        setNote(manifest.message || "");
+      },
+      onProgress: (update) => {
+        setProgress(update.files);
+        setSpeed(update.speed);
+      },
+      onFileComplete: (fileId, blob) => {
+        let url;
+        if (blob) {
+          saved.set(fileId, blob);
+          if (["image", "video"].includes(kindOf({ type: blob.type, name: nameOf(fileId) }))) {
+            url = URL.createObjectURL(blob);
+            previews.push(url);
+          }
         }
-        downloadBlob("filzy-files.zip", zipSync(entries));
-        setAllBusy(false);
-        setPhase("done");
-      } else if (job.mode === "single") {
-        const b = blobs.current.get(job.ids[0]);
-        if (b) downloadBlob(nameOf(job.ids[0]), b);
-      }
-      // "stream" / "stream-all": already written to disk by the receiver.
-      if (job.mode === "stream-all") {
-        setAllBusy(false);
-        setPhase("done");
-      }
-      active.current = null;
-      pump();
-    };
-
-    const self = genSelfId();
-    const rx = new BeamReceiver(id, self, {
-      onManifest: (m) => {
-        const mapped = m.files.map((f) => ({
-          id: f.id,
-          name: f.name,
-          size: f.size,
-          mime: f.mime,
-          kind: kindOf({ type: f.mime, name: f.name }),
-        }));
-        filesRef.current = mapped;
-        setFiles(mapped);
-        setNote(m.message || "");
-        setPhase("ready");
+        mark(fileId, { state: "done", url });
+        if (bundle.current?.includes(fileId)) settleBundle();
+        else if (blob && !isIOS()) downloadBlob(baseName(nameOf(fileId)), blob);
       },
-      onFileProgress: (fid, received, total, spd) => {
-        setStatus((s) => (s[fid] === "done" ? s : { ...s, [fid]: "downloading" }));
-        setProgress((p) => ({ ...p, [fid]: total ? Math.min(1, received / total) : 0 }));
-        if (typeof spd === "number" && spd > 0) setSpeed(spd);
+      onFileError: (fileId, error) => {
+        mark(fileId, { state: "error", error });
+        settleBundle();
       },
-      onFileComplete: (fid, blob) => {
-        if (blob) blobs.current.set(fid, blob); // null when streamed straight to disk
-        setStatus((s) => ({ ...s, [fid]: "done" }));
-        setProgress((p) => ({ ...p, [fid]: 1 }));
-        const job = active.current;
-        if (job && job.ids.includes(fid)) {
-          job.done.add(fid);
-          if (job.done.size >= job.ids.length) void finishJob(job);
-        }
-      },
-      // Every advertised file has arrived — drop the speed readout and show the
-      // celebratory "done" screen (a legitimate end state, not the old premature
-      // jump that hid all progress mid-transfer).
-      onAllComplete: () => {
-        setSpeed(0);
-        if (active.current?.mode === "all" || active.current?.mode === "stream-all") {
-          setPhase((p) => (p === "error" || p === "interrupted" ? p : "done"));
-        }
-      },
-      onError: () => setPhase("error"),
-      onSevered: () => setPhase((p) => (p === "done" ? p : "interrupted")),
     });
     rxRef.current = rx;
-
-    // expose the queue pump for the render-scope handlers
-    rxRef.current._pump = pump;
-
-    // If we can't reach the sender in time, surface a retry-able message.
-    const timeoutId = setTimeout(() => setPhase((p) => (p === "connecting" ? "timeout" : p)), 12000);
-
-    // Keep the screen awake while connected (the most a browser can do — true
-    // background transfer with the tab closed isn't possible without a native app).
-    void preventSleep();
+    void preventSleep("receive");
+    const leave = (event) => { if (!event.persisted) rx.close(); };
+    window.addEventListener("pagehide", leave);
 
     return () => {
-      clearTimeout(timeoutId);
+      window.removeEventListener("pagehide", leave);
       rx.close();
-      queue.current = [];
-      active.current = null;
-      void allowSleep();
+      previews.forEach((url) => URL.revokeObjectURL(url));
+      // Downloads already started may still be copying from these files.
+      setTimeout(() => saved.forEach(releaseSpooled), 10 * 60 * 1000);
+      void allowSleep("receive");
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  const downloadOne = async (fid) => {
-    if (statusRef.current[fid] === "downloading") return; // already in flight / queued
-    void preventSleep(); // user gesture — reliably grabs the wake lock
-    const f = filesRef.current.find((x) => x.id === fid);
-    let mode = "single";
-    // Progressive save-to-disk where supported (Chromium): the browser writes the
-    // file as bytes arrive instead of buffering then saving instantly at the end.
-    if (f && window.showSaveFilePicker) {
-      try {
-        const handle = await window.showSaveFilePicker({ suggestedName: f.name });
-        const writable = await handle.createWritable();
-        rxRef.current?.setSink(fid, writable);
-        mode = "stream";
-      } catch (e) {
-        if (e && e.name === "AbortError") return; // user canceled the save dialog
-        // otherwise fall back to the buffered download below
-      }
-    }
-    if (f && mode === "single" && f.size > MAX_BUFFERED_FILE) {
-      window.alert("This browser cannot safely hold a file this large in memory. Use Chrome or Edge to stream it directly to disk.");
+  const request = (ids) => {
+    void preventSleep("receive"); // a tap reliably grabs the wake lock
+    ids.forEach((fileId) => mark(fileId, { state: "downloading" }));
+    rxRef.current?.extract(ids);
+  };
+
+  const saveOne = async (fileId) => {
+    const file = filesRef.current.find((entry) => entry.id === fileId);
+    if (!file || statusRef.current[fileId]?.state === "downloading") return;
+    const blob = blobs.current.get(fileId);
+    if (blob) {
+      const named = new File([blob], baseName(file.name), { type: file.mime });
+      if (!await shareFiles([named])) downloadBlob(baseName(file.name), blob);
       return;
     }
-    setStatus((s) => ({ ...s, [fid]: "downloading" })); // mark now so several can run at once
-    queue.current.push({ ids: [fid], mode, done: new Set() });
-    rxRef.current?._pump?.();
+    if (file.size >= PICKER_BYTES && window.showSaveFilePicker) {
+      try {
+        rxRef.current?.setSink(fileId, pickedFile(await window.showSaveFilePicker({ suggestedName: baseName(file.name) })));
+      } catch (error) {
+        if (error?.name === "AbortError") return; // the save dialog was dismissed
+      }
+    }
+    request([fileId]);
   };
-  const downloadAll = async () => {
-    if (filesRef.current.length === 0) return;
-    void preventSleep();
-    let mode = "all";
-    if (window.showDirectoryPicker) {
-      const opened = [];
+
+  const saveAll = async () => {
+    const all = filesRef.current;
+    if (!all.length) return;
+    if (all.length === 1) { void saveOne(all[0].id); return; }
+    const missing = all.filter((file) => statusRef.current[file.id]?.state !== "done");
+    if (!missing.length) {
+      const ids = all.map((file) => file.id);
+      const shareable = ids.filter((fileId) => blobs.current.has(fileId)).map((fileId) => new File([blobs.current.get(fileId)], baseName(nameOf(fileId)), { type: blobs.current.get(fileId).type }));
+      if (!shareable.length || !await shareFiles(shareable)) await saveBundle(ids);
+      return;
+    }
+    if (missing.reduce((sum, file) => sum + file.size, 0) >= PICKER_BYTES && window.showDirectoryPicker) {
       try {
         const directory = await window.showDirectoryPicker({ mode: "readwrite" });
-        for (const file of filesRef.current) {
-          const handle = await directory.getFileHandle(file.name, { create: true });
-          const writable = await handle.createWritable();
-          opened.push({ id: file.id, writable });
-          rxRef.current?.setSink(file.id, writable);
-        }
-        mode = "stream-all";
+        for (const file of missing) rxRef.current?.setSink(file.id, pickedFile(await fileInFolder(directory, file.name)));
       } catch (error) {
-        await Promise.allSettled(opened.map(({ id: fileId, writable }) => {
-          rxRef.current?.clearSink(fileId);
-          return writable.abort?.();
-        }));
         if (error?.name === "AbortError") return;
-        // Fall through only when the directory API itself is unavailable.
       }
     }
-    const total = filesRef.current.reduce((sum, file) => sum + file.size, 0);
-    if (mode === "all" && total > MAX_BUFFERED_ZIP) {
-      window.alert("This browser cannot safely package a transfer this large in memory. Use Chrome or Edge and choose a folder, or download the files one at a time.");
-      return;
-    }
-    // Stay on the receive card so the user watches real progress (overall bar +
-    // speed + per-file bars) instead of the old stuck "Download started" screen.
-    setAllBusy(true);
-    queue.current.push({ ids: filesRef.current.map((f) => f.id), mode, done: new Set() });
-    rxRef.current?._pump?.();
+    bundle.current = all.map((file) => file.id);
+    request(missing.map((file) => file.id));
   };
 
+  const finished = files.length > 0 && files.every((file) => status[file.id]?.state === "done");
+  const inHand = finished || (connection !== "closed" && files.length > 0);
+  const step = inHand ? "files" : ["unreachable", "closed"].includes(connection) ? connection : "connecting";
+
   return (
-    <div className="flex flex-1 items-center justify-center px-[10px] pt-[60px] pb-[44px] [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-      {phase === "done" ? (
-        <DownloadStarted />
-      ) : phase === "ready" ? (
-        <Receive
-          note={note}
-          files={files}
-          status={status}
-          progress={progress}
-          speed={speed}
-          allBusy={allBusy}
-          onDownloadOne={downloadOne}
-          onDownloadAll={downloadAll}
-        />
-      ) : (
-        <ReceiveStatusCard variant={phase} onRetry={() => window.location.reload()} />
-      )}
+    <div className="flex flex-1 items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
+      <GlassCard>
+        <Phases id={step}>
+          {step === "files" ? (
+            <Receive
+              note={note}
+              files={files}
+              status={status}
+              progress={progress}
+              speed={speed}
+              connection={connection}
+              saveLabel={saveLabel || (finished ? (isIOS() ? `Save ${files.length > 1 ? `${files.length} files` : "file"}` : files.length > 1 ? "Save all again" : "Save again") : "")}
+              onSaveOne={saveOne}
+              onSaveAll={saveAll}
+            />
+          ) : (
+            <ReceiveStatus state={step} onRetry={() => setAttempt((value) => value + 1)} />
+          )}
+        </Phases>
+      </GlassCard>
     </div>
   );
 }

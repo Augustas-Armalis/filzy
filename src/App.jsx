@@ -1,6 +1,8 @@
-import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef } from "react";
+import { MotionConfig, motion } from "framer-motion";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Shell } from "@/components/Shell";
+import { EASE_OUT } from "@/lib/motion";
 import { clearChunkRefreshQuery, importWithRefresh } from "@/lib/chunkImport";
 import Home from "@/pages/Home";
 import ReceivePage from "@/pages/ReceivePage";
@@ -16,12 +18,31 @@ const Guide = lazy(() => importWithRefresh(() => import("@/pages/Guide")));
 const Movie = lazy(() => importWithRefresh(() => import("@/pages/Movie")));
 const MovieAdmin = lazy(() => importWithRefresh(() => import("@/pages/MovieAdmin")));
 
+const ENTER = { opacity: 0, y: 8 };
+const REST = { opacity: 1, y: 0 };
+
 function AnimatedRoutes() {
   const location = useLocation();
+  const landed = useRef(false);
+  useEffect(() => { landed.current = true; }, []);
+  // One key per tool, so switching intents or presets inside a tool keeps it mounted.
+  const section = location.pathname.split("/")[1].replace(/^send$/, "");
+  // AFilm runs its own transitions and relies on fixed positioning.
+  const animated = landed.current && section !== "movie";
+
+  // Chat apps glue dots, brackets and line breaks onto links.
+  const shared = location.pathname.match(/^\/[sdp]\/[\w-]+/)?.[0];
+  if (shared && shared !== location.pathname) return <Navigate to={shared + location.search + location.hash} replace />;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col">
+      <motion.div
+        key={section}
+        initial={animated ? ENTER : false}
+        animate={REST}
+        transition={{ duration: 0.34, ease: EASE_OUT }}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <Suspense fallback={<div className="flex flex-1" />}>
           <Routes location={location}>
             <Route path="/" element={<Home />} />
@@ -43,7 +64,7 @@ function AnimatedRoutes() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
-      </div>
+      </motion.div>
     </div>
   );
 }
@@ -53,10 +74,12 @@ export default function App() {
   useEffect(() => clearChunkRefreshQuery(), []);
 
   return (
-    <BrowserRouter>
-      <Shell>
-        <AnimatedRoutes />
-      </Shell>
-    </BrowserRouter>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <Shell>
+          <AnimatedRoutes />
+        </Shell>
+      </BrowserRouter>
+    </MotionConfig>
   );
 }

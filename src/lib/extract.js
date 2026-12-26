@@ -22,11 +22,16 @@ export const EXTRACT_PROXY = (import.meta.env.VITE_EXTRACT_PROXY || DEFAULT_EXTR
 export const EXTRACT_FALLBACK_PROXY = "https://filzy-extractor.trycapto.workers.dev";
 
 export const TARGETS = [
-  { value: "mp4", label: "MP4", kind: "video" },
-  { value: "mp3", label: "MP3", kind: "audio" },
-  { value: "m4a", label: "M4A", kind: "audio" },
-  { value: "webm", label: "WEBM", kind: "video" },
+  { value: "mp3", label: "MP3", kind: "audio", hint: "320 kbps, plays everywhere, with cover art" },
+  { value: "m4a", label: "M4A", kind: "audio", hint: "Original AAC sound, untouched. Best for Apple devices" },
+  { value: "opus", label: "OPUS", kind: "audio", hint: "Original Opus sound, untouched. The best YouTube has" },
+  { value: "flac", label: "FLAC", kind: "audio", hint: "No further quality loss, larger files" },
+  { value: "wav", label: "WAV", kind: "audio", hint: "Uncompressed, ready for editing" },
+  { value: "mp4", label: "MP4", kind: "video", hint: "Highest quality available, up to 4K" },
+  { value: "webm", label: "WEBM", kind: "video", hint: "Original VP9 or AV1 video, up to 4K" },
 ];
+
+export const isVideoTarget = (target) => target === "mp4" || target === "webm";
 
 const CODEC_LABELS = [
   [/^avc1|h264/i, "H.264"],
@@ -85,7 +90,7 @@ export function inspectMediaLink(raw) {
   if (hostMatches(url.hostname, "youtube.com") || hostMatches(url.hostname, "youtu.be")) {
     const videoId = youtubeVideoId(url);
     if (!videoId || !/^[\w-]{11}$/.test(videoId)) {
-      return { state: "unsupported", source: null, message: "Paste a YouTube video, Short, or live replay link." };
+      return { state: "unsupported", source: null, message: url.searchParams.has("list") || url.pathname.startsWith("/@") ? "Playlists and channels are not supported. Paste the links of the videos." : "Paste a YouTube video, Short, or live replay link." };
     }
     return {
       state: "supported",
@@ -115,6 +120,23 @@ export function inspectMediaLink(raw) {
   }
 
   return { state: "unsupported", source: null, message: "This source is not supported yet. Use a YouTube video link." };
+}
+
+const LINK = /(?:https?:\/\/|(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\/|(?:www\.|vm\.|vt\.)?tiktok\.com\/|(?:www\.)?instagram\.com\/)[^\s<>"'`,]+/gi;
+
+/** Every media link inside a pasted text: one per line, in a sentence, or
+    glued together. Returns { sources, rejected } with duplicates removed. */
+export function parseMediaLinks(text) {
+  const sources = [];
+  const rejected = [];
+  const spaced = String(text || "").replace(/(\S)(?=https?:\/\/)/gi, "$1 ");
+  for (const [match] of spaced.matchAll(LINK)) {
+    const link = match.replace(/[).\]]+$/, "");
+    const checked = inspectMediaLink(/^https?:/i.test(link) ? link : `https://${link}`);
+    if (!checked.source) rejected.push(checked.message);
+    else if (!sources.some((source) => source.url === checked.source.url)) sources.push(checked.source);
+  }
+  return { sources, rejected };
 }
 
 // Kept as a small compatibility alias for callers and tests from the first
@@ -194,8 +216,9 @@ function formatScore(format) {
   return (format.height || 0) * 1e12 + (format.fps || 0) * 1e9 + (format.bitrate || 0);
 }
 
+// Audio inside a video file is only used when there is no separate track.
 function audioScore(format) {
-  return (format.isOriginal ? 1e12 : 0) + (format.isDrc ? 0 : 1e11) + (format.bitrate || 0);
+  return (format.hasVideo ? 0 : 1e13) + (format.isOriginal ? 1e12 : 0) + (format.isDrc ? 0 : 1e11) + (format.hasVideo ? -(format.bytes || 0) / 1e3 : format.bitrate || 0);
 }
 
 export function sortVideoFormats(formats) {
@@ -206,17 +229,25 @@ export function sortAudioFormats(formats) {
   return [...formats].sort((a, b) => audioScore(b) - audioScore(a));
 }
 
+/* Tracks an audio target can be made from. The untouched formats need a source
+   in the same codec; everything else can start from any sound. */
+function audioSources(media, target) {
+  const audible = (media?.formats || []).filter((format) => format.hasAudio);
+  const separate = audible.filter((format) => !format.hasVideo);
+  const pool = separate.length ? separate : audible;
+  if (target === "opus") return pool.filter((format) => format.audioCodecLabel === "Opus");
+  if (target === "m4a") {
+    const aac = pool.filter((format) => format.audioCodecLabel === "AAC" || (!format.hasVideo && format.container === "mp4"));
+    return aac.length ? aac : pool;
+  }
+  return pool;
+}
+
 export function availableTargets(media) {
   const formats = media?.formats || [];
-  const hasMp4Video = formats.some((format) => format.hasVideo && format.container === "mp4");
-  const hasWebmVideo = formats.some((format) => format.hasVideo && format.container === "webm");
-  const audio = formats.filter((format) => format.hasAudio && !format.hasVideo);
-  return TARGETS.filter((target) => {
-    if (target.value === "mp4") return hasMp4Video;
-    if (target.value === "webm") return hasWebmVideo;
-    if (target.value === "m4a") return audio.some((format) => !format.raw?.derivedFromVideo && (format.container === "mp4" || format.audioCodecLabel === "AAC"));
-    return target.value === "mp3" && audio.length > 0;
-  });
+  return TARGETS.filter(({ value }) => (isVideoTarget(value)
+    ? formats.some((format) => format.hasVideo && format.container === value)
+    : audioSources(media, value).length > 0));
 }
 
 function videoChoiceLabel(format) {
@@ -226,13 +257,14 @@ function videoChoiceLabel(format) {
 }
 
 function audioChoiceLabel(format) {
+  if (format.hasVideo) return `${format.audioCodecLabel || "Audio"} · from the video`;
   const kbps = format.bitrate ? `${Math.round(format.bitrate / 1000)} kbps` : "Original bitrate";
   return `${format.audioCodecLabel || format.container.toUpperCase()} · ${kbps}`;
 }
 
 export function qualityChoices(media, target) {
   const formats = media?.formats || [];
-  if (["mp4", "webm"].includes(target)) {
+  if (isVideoTarget(target)) {
     const seen = new Set();
     return sortVideoFormats(formats.filter((format) => format.hasVideo && format.container === target))
       .filter((format) => {
@@ -248,10 +280,7 @@ export function qualityChoices(media, target) {
       }));
   }
 
-  const compatible = formats.filter((format) => {
-    if (!format.hasAudio || format.hasVideo) return false;
-    return target !== "m4a" || format.container === "mp4" || format.audioCodecLabel === "AAC";
-  });
+  const compatible = audioSources(media, target);
   const seen = new Set();
   return sortAudioFormats(compatible)
     .filter((format) => {
@@ -281,9 +310,12 @@ export function audioChoices(media, target = "mp4") {
   }));
 }
 
-export function defaultExtractSettings(media, requestedTarget = "mp4") {
+export function defaultExtractSettings(media, requestedTarget = "mp3") {
   const targets = availableTargets(media);
-  const target = targets.some((option) => option.value === requestedTarget) ? requestedTarget : targets[0]?.value || "mp4";
+  const target = targets.some((option) => option.value === requestedTarget) ? requestedTarget
+    // The closest thing this source can offer: the other untouched format, or
+    // the other video container.
+    : (targets.find((option) => option.kind === (isVideoTarget(requestedTarget) ? "video" : "audio") && option.value !== "mp3") || targets[0])?.value || "mp3";
   const qualities = qualityChoices(media, target);
   const audio = audioChoices(media, target);
   return {
@@ -292,7 +324,6 @@ export function defaultExtractSettings(media, requestedTarget = "mp4") {
     audioId: audio[0]?.value || "",
     includeAudio: true,
     bitrate: "320",
-    channels: "original",
   };
 }
 
@@ -311,8 +342,8 @@ export function sourceSummary(media) {
 
 export function outputSummary(media, settings) {
   const choice = qualityChoices(media, settings.target).find((option) => option.value === settings.formatId);
-  if (settings.target === "mp3") return `MP3 · ${settings.bitrate} kbps`;
-  if (settings.target === "m4a") return choice?.label.replace(/^Best · /, "") || "M4A";
+  if (settings.target === "mp3") return `${settings.bitrate} kbps`;
+  if (settings.target === "flac" || settings.target === "wav") return "Lossless";
   return choice?.label.replace(/^Best · /, "") || settings.target.toUpperCase();
 }
 

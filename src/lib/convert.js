@@ -1,5 +1,7 @@
-import { formatByValue, detectFormat, extOf, sourceValueOf, normalizeFormatValue, categoryOf, CANVAS_OUTPUTS, CANVAS_INPUTS } from "@/lib/formats";
-import { loadFFmpeg, cancelFFmpeg, onFFmpegProgress, fileToUint8, ffmpegFailureMessage } from "@/lib/ffmpeg";
+import { formatByValue, detectFormat, extOf, sourceValueOf, normalizeFormatValue, categoryOf, CANVAS_OUTPUTS } from "@/lib/formats";
+import { runFFmpeg } from "@/lib/ffmpeg";
+import { decodeImage, encodeImage, sizeOf } from "@/lib/raster";
+import { canRemux, transcodeVideo } from "@/lib/videoEngine";
 import { traceImageToSvg } from "@/lib/svgTrace";
 import { convertTextFile, isTextConversion } from "@/lib/textConvert";
 import { imageToPdf } from "@/lib/pdfConvert";
@@ -31,40 +33,11 @@ function throwIfAborted(signal) {
   if (signal?.aborted) throw abortError();
 }
 
-// Decode any browser-supported image (incl. SVG) to something drawable.
-async function decodeImage(file) {
-  const ext = extOf(file);
-  if (ext === "svg" || file.type === "image/svg+xml") {
-    return await decodeViaImg(file);
-  }
-  try {
-    return await createImageBitmap(file);
-  } catch {
-    return await decodeViaImg(file);
-  }
-}
-
-function decodeViaImg(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      resolve(img);
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Could not decode image"));
-    };
-    img.src = url;
-  });
-}
-
 function qualityValue(value) {
   if (typeof value === "number") return Math.max(0.1, Math.min(1, value));
-  if (value === "small") return 0.72;
-  if (value === "best") return 0.98;
-  return 0.9;
+  if (value === "small") return 0.7;
+  if (value === "best") return 0.96;
+  return 0.88;
 }
 
 function outputSize(sourceWidth, sourceHeight, width, height, lockAspect = true) {
@@ -81,36 +54,20 @@ function outputSize(sourceWidth, sourceHeight, width, height, lockAspect = true)
 }
 
 async function canvasConvert(file, targetValue, { quality = "balanced", width, height, lockAspect = true, signal } = {}) {
+  const source = await decodeImage(file);
   throwIfAborted(signal);
-  const src = await decodeImage(file);
+  const original = sizeOf(source);
+  const size = outputSize(original.width, original.height, width, height, lockAspect);
+  const blob = await encodeImage(source, { ...size, format: targetValue, quality: qualityValue(quality) });
+  source.close?.();
   throwIfAborted(signal);
-  const sourceWidth = src.width || src.naturalWidth;
-  const sourceHeight = src.height || src.naturalHeight;
-  const size = outputSize(sourceWidth, sourceHeight, width, height, lockAspect);
-  const canvas = document.createElement("canvas");
-  canvas.width = size.width;
-  canvas.height = size.height;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-
-  // JPEG has no alpha — paint white so transparency doesn't turn black.
-  if (targetValue === "jpg") {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, size.width, size.height);
-  }
-  ctx.drawImage(src, 0, 0, size.width, size.height);
-
-  const mime = formatByValue(targetValue).mime;
-  const blob = await new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The browser could not encode this format"))), mime, qualityValue(quality)),
-  );
-  throwIfAborted(signal);
-  // Some browsers silently return PNG when asked for an unsupported encoder.
-  // Never put those bytes behind a misleading .webp/.avif extension.
-  if (blob.type && blob.type !== mime) throw new Error("This browser needs the studio engine for that format");
+  if (!blob) throw new Error("This browser needs the studio engine for that format");
   return { blob, name: outName(file, targetValue) };
 }
+
+// libopus crashes in the WebAssembly build; ffmpeg's own encoder doesn't.
+// Opus always runs at 48 kHz.
+export const OPUS = ["opus", "-strict", "-2", "-ar", "48000"];
 
 // Build ffmpeg args for a given target. Sensible high-quality defaults.
 function crfFor(quality) {
@@ -147,36 +104,36 @@ function ffmpegArgs(inName, outNm, targetValue, settings = {}) {
   const crf = crfFor(settings.quality);
   switch (targetValue) {
     case "mp4":
-      return [...a, ...vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-movflags", "+faststart", outNm];
+      return [...a, ...vf, "-c:v", "libx264", "-preset", settings.quality === "best" ? "veryfast" : "superfast", "-crf", crf, "-pix_fmt", "yuv420p", ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-movflags", "+faststart", outNm];
     case "webm":
-      return [...a, ...vf, "-c:v", "libvpx-vp9", "-crf", settings.quality === "best" ? "24" : settings.quality === "small" ? "38" : "31", "-b:v", "0", ...noAudio, ...(settings.mute ? [] : ["-c:a", "libopus"]), outNm];
+      return [...a, ...vf, "-c:v", "libvpx-vp9", "-crf", settings.quality === "best" ? "24" : settings.quality === "small" ? "38" : "31", "-b:v", "0", "-deadline", "realtime", "-cpu-used", "8", ...noAudio, ...(settings.mute ? [] : ["-c:a", ...OPUS]), outNm];
     case "mkv":
     case "mov":
-      return [...a, ...vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), outNm];
+    case "m4v":
+      return [...a, ...vf, "-c:v", "libx264", "-preset", settings.quality === "best" ? "veryfast" : "superfast", "-crf", crf, "-pix_fmt", "yuv420p", ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), outNm];
     case "avi":
       return [...a, ...vf, "-c:v", "mpeg4", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "7" : "4", ...noAudio, ...(settings.mute ? [] : ["-c:a", "libmp3lame", "-b:a", "192k"]), outNm];
     case "3gp":
     case "3g2":
-      return [...a, ...vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "128k"]), "-movflags", "+faststart", outNm];
+      return [...a, ...vf, "-c:v", "libx264", "-preset", settings.quality === "best" ? "veryfast" : "superfast", "-crf", crf, "-pix_fmt", "yuv420p", ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "128k"]), "-movflags", "+faststart", outNm];
     case "flv":
       return [...a, ...vf, "-c:v", "flv", "-q:v", settings.quality === "best" ? "3" : settings.quality === "small" ? "9" : "6", ...noAudio, ...(settings.mute ? [] : ["-c:a", "libmp3lame", "-b:a", "128k"]), outNm];
-    case "m4v":
-      return [...a, ...vf, "-an", "-c:v", "mpeg4", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "7" : "4", outNm];
     case "mpeg":
     case "mpg":
       return [...a, ...vf, "-c:v", "mpeg2video", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "7" : "4", ...noAudio, ...(settings.mute ? [] : ["-c:a", "mp2", "-b:a", "192k"]), outNm];
     case "ogv":
       return [...a, ...vf, "-c:v", "libtheora", "-q:v", settings.quality === "best" ? "9" : settings.quality === "small" ? "4" : "7", ...noAudio, ...(settings.mute ? [] : ["-c:a", "libvorbis", "-q:a", "5"]), outNm];
     case "ts":
-      return [...a, ...vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-f", "mpegts", outNm];
+      return [...a, ...vf, "-c:v", "libx264", "-preset", settings.quality === "best" ? "veryfast" : "superfast", "-crf", crf, "-pix_fmt", "yuv420p", ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-f", "mpegts", outNm];
     case "m2ts":
-      return [...a, ...vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", crf, ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-mpegts_m2ts_mode", "1", "-f", "mpegts", outNm];
+      return [...a, ...vf, "-c:v", "libx264", "-preset", settings.quality === "best" ? "veryfast" : "superfast", "-crf", crf, "-pix_fmt", "yuv420p", ...noAudio, ...(settings.mute ? [] : ["-c:a", "aac", "-b:a", "192k"]), "-mpegts_m2ts_mode", "1", "-f", "mpegts", outNm];
     case "vob":
       return [...a, ...vf, "-c:v", "mpeg2video", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "7" : "4", ...noAudio, ...(settings.mute ? [] : ["-c:a", "ac3", "-b:a", "192k"]), "-f", "vob", outNm];
     case "wmv":
       return [...a, ...vf, "-c:v", "wmv2", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "7" : "4", ...noAudio, ...(settings.mute ? [] : ["-c:a", "wmav2", "-b:a", "192k"]), outNm];
     case "gif":
-      return [...a, "-vf", `fps=${settings.fps || 12},scale=${settings.width || 480}:-1:flags=lanczos`, "-loop", settings.loop === false ? "-1" : "0", outNm];
+      if (settings.still) return [...a, "-vf", `scale='min(${settings.width || 480},iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse`, "-frames:v", "1", outNm];
+      return [...a, "-vf", `fps=${settings.fps || 12},scale='min(${settings.width || 480},iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1:dither=bayer:bayer_scale=4`, "-loop", settings.loop === false ? "-1" : "0", outNm];
     case "mp3":
       return [...a, "-vn", "-c:a", "libmp3lame", ...audioArgs(settings), outNm];
     case "wav":
@@ -189,9 +146,9 @@ function ffmpegArgs(inName, outNm, targetValue, settings = {}) {
     case "oga":
       return [...a, "-vn", "-c:a", "libvorbis", ...audioArgs(settings), outNm];
     case "opus":
-      return [...a, "-vn", "-c:a", "libopus", ...audioArgs(settings), outNm];
+      return [...a, "-vn", "-c:a", ...OPUS, ...audioArgs({ ...settings, sampleRate: "auto" }), outNm];
     case "weba":
-      return [...a, "-vn", "-c:a", "libopus", ...audioArgs(settings), "-f", "webm", outNm];
+      return [...a, "-vn", "-c:a", ...OPUS, ...audioArgs({ ...settings, sampleRate: "auto" }), "-f", "webm", outNm];
     case "flac":
       return [...a, "-vn", "-c:a", "flac", ...(settings.sampleRate && settings.sampleRate !== "auto" ? ["-ar", String(settings.sampleRate)] : []), ...(settings.mono ? ["-ac", "1"] : []), outNm];
     case "ac3":
@@ -206,123 +163,59 @@ function ffmpegArgs(inName, outNm, targetValue, settings = {}) {
       return [...a, "-vn", "-c:a", "pcm_s16le", ...(settings.sampleRate && settings.sampleRate !== "auto" ? ["-ar", String(settings.sampleRate)] : []), ...(settings.mono ? ["-ac", "1"] : []), outNm];
     case "wma":
       return [...a, "-vn", "-c:a", "wmav2", ...audioArgs(settings), outNm];
-    // exotic image formats through ffmpeg
+    // still images: one frame
+    case "webp":
+      return [...a, ...vf, "-frames:v", "1", "-c:v", "libwebp", "-quality", String(Math.round(qualityValue(settings.quality) * 100)), outNm];
+    case "jpg":
+      return [...a, ...vf, "-frames:v", "1", "-q:v", settings.quality === "best" ? "2" : settings.quality === "small" ? "8" : "4", outNm];
+    case "ico":
+      return [...a, "-vf", "scale=256:256:force_original_aspect_ratio=decrease", "-frames:v", "1", outNm];
     default:
-      return [...a, ...vf, outNm];
+      return [...a, ...vf, "-frames:v", "1", outNm];
   }
 }
 
 async function ffmpegConvert(file, targetValue, { onStatus, onProgress, signal, ...settings } = {}) {
-  throwIfAborted(signal);
-  const cancel = () => cancelFFmpeg();
-  signal?.addEventListener("abort", cancel, { once: true });
-  let ffmpeg = null;
-  const inName = `in.${extOf(file) || "bin"}`;
-  const outNm = outName(file, targetValue);
-  try {
-    ffmpeg = await loadFFmpeg(onStatus);
-    throwIfAborted(signal);
-    onFFmpegProgress((p) => onProgress?.(p));
-    await ffmpeg.writeFile(inName, await fileToUint8(file));
-    throwIfAborted(signal);
-    onStatus?.("Converting…");
-    const exitCode = await ffmpeg.exec(ffmpegArgs(inName, outNm, targetValue, settings));
-    if (exitCode !== 0) throw new Error(ffmpegFailureMessage(`Could not create ${targetValue.toUpperCase()}`));
-    throwIfAborted(signal);
-    let data;
-    try {
-      data = await ffmpeg.readFile(outNm);
-    } catch (error) {
-      const detail = typeof error === "string" ? error : error?.message;
-      throw new Error(detail || ffmpegFailureMessage(`Could not read the ${targetValue.toUpperCase()} output`));
-    }
-    const mime = formatByValue(targetValue)?.mime || "application/octet-stream";
-    const blob = new Blob([data.buffer], { type: mime });
-    onStatus?.("");
-    return { blob, name: outNm };
-  } catch (error) {
-    if (error?.name === "AbortError" || signal?.aborted) throw abortError();
-    const detail = typeof error === "string" ? error : error?.message;
-    throw new Error(detail || ffmpegFailureMessage(`Could not create ${targetValue.toUpperCase()}`));
-  } finally {
-    signal?.removeEventListener("abort", cancel);
-    await ffmpeg?.deleteFile(inName).catch(() => {});
-    await ffmpeg?.deleteFile(outNm).catch(() => {});
-  }
+  const label = targetValue.toUpperCase();
+  const data = await runFFmpeg({
+    inputs: [{ blob: file, ext: extOf(file) }],
+    args: ([input], output) => ffmpegArgs(input, output, targetValue, settings),
+    ext: targetValue,
+    signal,
+    onStatus,
+    onProgress,
+    failure: `Could not create ${label}`,
+  });
+  return { blob: new Blob([data], { type: formatByValue(targetValue)?.mime || "application/octet-stream" }), name: outName(file, targetValue) };
 }
 
-const HARDWARE_VIDEO_OUTPUTS = new Set(["mp4", "mov", "webm", "mkv", "ts"]);
+const SMALL_BITS_PER_PIXEL = 0.05;
 
-async function hardwareVideoConvert(file, targetValue, { onStatus, onProgress, signal, ...settings } = {}) {
-  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") {
-    throw new Error("Hardware codecs are unavailable");
-  }
-  const media = await import("mediabunny");
-  const outputFormats = {
-    mp4: () => new media.Mp4OutputFormat({ fastStart: false }),
-    mov: () => new media.MovOutputFormat({ fastStart: false }),
-    webm: () => new media.WebMOutputFormat(),
-    mkv: () => new media.MkvOutputFormat(),
-    ts: () => new media.MpegTsOutputFormat(),
-  };
-  const input = new media.Input({ source: new media.BlobSource(file), formats: media.ALL_FORMATS });
-  const target = new media.BufferTarget();
-  const output = new media.Output({ format: outputFormats[targetValue](), target });
-  const webmFamily = targetValue === "webm" || targetValue === "mkv";
-  const quality = settings.quality === "best"
-    ? media.QUALITY_HIGH
-    : settings.quality === "small"
-      ? media.QUALITY_LOW
-      : media.QUALITY_MEDIUM;
-  let conversion = null;
-  const cancel = () => void conversion?.cancel();
-  signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    throwIfAborted(signal);
-    onStatus?.("Converting with hardware acceleration…");
-    conversion = await media.Conversion.init({
-      input,
-      output,
-      tracks: "primary",
-      video: {
-        // VP8 is available through WebCodecs on substantially more browsers
-        // and devices than VP9 encoding. It keeps WebM/MKV conversion on the
-        // fast local path instead of needlessly loading the WASM engine.
-        codec: webmFamily ? "vp8" : "avc",
-        bitrate: quality,
-        ...(settings.resolution && settings.resolution !== "original" ? { height: Number(settings.resolution) } : {}),
-        ...(settings.fps && settings.fps !== "original" ? { frameRate: Number(settings.fps) } : {}),
-        // Chrome commonly exposes VP8 only through its optimized software
-        // encoder. Requiring a hardware implementation incorrectly marks the
-        // otherwise supported WebM path as unavailable.
-        hardwareAcceleration: webmFamily ? "no-preference" : "prefer-hardware",
-        keyFrameInterval: 5,
-      },
-      audio: settings.mute
-        ? { discard: true }
-        : { codec: webmFamily ? "opus" : "aac", bitrate: 192_000 },
-      showWarnings: false,
-    });
-    if (!conversion.isValid) throw new Error("This source codec needs the compatibility engine");
-    conversion.onProgress = (progress) => onProgress?.(Math.max(0, Math.min(0.99, progress)));
-    await conversion.execute();
-    throwIfAborted(signal);
-    if (!target.buffer) throw new Error("The hardware converter produced no output");
-    onProgress?.(1);
-    onStatus?.("");
-    return {
-      blob: new Blob([target.buffer], { type: formatByValue(targetValue)?.mime || output.format.mimeType }),
-      name: outName(file, targetValue),
-      hardwareAccelerated: true,
-    };
-  } catch (error) {
-    if (signal?.aborted) throw abortError();
-    throw error;
-  } finally {
-    signal?.removeEventListener("abort", cancel);
-    input.dispose();
-  }
+async function nativeVideoConvert(file, targetValue, { onProgress, signal, quality, resolution, fps, mute }) {
+  const height = Number(resolution) || null;
+  const name = outName(file, targetValue);
+  return transcodeVideo(file, {
+    container: targetValue,
+    mime: formatByValue(targetValue).mime,
+    name,
+    signal,
+    onProgress,
+    // "Smaller" is the only quality that asks for a new encode by itself.
+    plan: (source) => {
+      const lines = Math.min(height || source.height, source.height);
+      const rate = Math.min(Number(fps) || source.fps || 30, 60);
+      return {
+        height,
+        fps: Number(fps) || null,
+        mute,
+        ...(quality === "small" ? { videoBitrate: Math.round(lines * lines * (16 / 9) * rate * SMALL_BITS_PER_PIXEL) } : {}),
+      };
+    },
+  });
 }
+
+// ffmpeg can't read these, the browser can: hand it a PNG instead.
+const BROWSER_ONLY_IMAGES = new Set(["svg", "avif", "heic", "heif"]);
 
 // Decide the route and convert. Returns { blob, name }.
 export async function convertFile(file, targetValue, opts = {}) {
@@ -373,37 +266,35 @@ export async function convertFile(file, targetValue, opts = {}) {
     }
   }
 
-  // Canvas fast-path: raster→raster the browser can do natively.
-  if (CANVAS_OUTPUTS.has(targetValue) && CANVAS_INPUTS.has(sourceExt)) {
-    try {
-      return await canvasConvert(file, targetValue, opts);
-    } catch (error) {
-      // A browser may decode an image but not encode the requested target
-      // (AVIF is the common case). Fall through to ffmpeg instead of producing
-      // mislabeled bytes.
-      if (error?.name === "AbortError") throw error;
+  // Images the browser can read and write itself. It says no by failing.
+  let input = file;
+  if (categoryOf(file) === "image" && sourceExt !== "gif" || CANVAS_OUTPUTS.has(targetValue) && sourceExt === "gif") {
+    if (CANVAS_OUTPUTS.has(targetValue)) {
+      try {
+        return await canvasConvert(file, targetValue, opts);
+      } catch (error) {
+        if (error?.name === "AbortError") throw error;
+      }
+    }
+    if (BROWSER_ONLY_IMAGES.has(sourceExt)) {
+      const raster = await canvasConvert(file, "png", { signal: opts.signal }).catch((error) => {
+        if (error?.name === "AbortError") throw error;
+        throw new Error(["heic", "heif"].includes(sourceExt) ? "This browser can't open HEIC photos. It works in Safari." : "This image can't be opened here.");
+      });
+      input = new File([raster.blob], raster.name, { type: "image/png" });
     }
   }
 
-  // Browser-native codecs use the device's video hardware and are dramatically
-  // faster than CPU-only FFmpeg WebAssembly. Unsupported source codecs still
-  // fall back to the broad compatibility engine below.
-  if (categoryOf(file) === "video" && HARDWARE_VIDEO_OUTPUTS.has(targetValue)) {
+  // The device's own video encoder, or a plain copy where nothing changes.
+  if (categoryOf(file) === "video" && canRemux(targetValue)) {
     try {
-      return await hardwareVideoConvert(file, targetValue, opts);
+      return await nativeVideoConvert(file, targetValue, opts);
     } catch (error) {
       if (error?.name === "AbortError") throw error;
-      opts.onStatus?.("Using compatibility engine…");
+      opts.onProgress?.(0);
     }
   }
 
-  // Everything else → ffmpeg.
-  return ffmpegConvert(file, targetValue, opts);
-}
-
-// Whether a conversion needs the heavy ffmpeg engine (drives UI messaging).
-export function needsEngine(file, targetValue) {
-  if (targetValue === "svg") return false;
-  const sourceExt = detectFormat(file)?.value || extOf(file);
-  return !(CANVAS_OUTPUTS.has(targetValue) && CANVAS_INPUTS.has(sourceExt));
+  // Everything else goes through ffmpeg.
+  return ffmpegConvert(input, targetValue, { ...opts, still: categoryOf(input) === "image" && extOf(input) !== "gif" });
 }

@@ -72,7 +72,7 @@ function sectionFor(id, formats) {
 
 export function ConvertFormatPicker({
   value,
-  options,
+  options: catalog,
   onChange,
   label,
   placeholder = "Any",
@@ -81,7 +81,6 @@ export function ConvertFormatPicker({
   variant = "compact",
   className,
   ariaLabel,
-  availableLabel = "Available conversions",
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -90,7 +89,9 @@ export function ConvertFormatPicker({
   const triggerRef = useRef(null);
   const popupRef = useRef(null);
 
-  const selected = options.find((format) => format.value === value) || null;
+  // Only what actually works: formats Filzy can't make are left out.
+  const options = useMemo(() => catalog.filter((format) => !format.disabled), [catalog]);
+  const selected = catalog.find((format) => format.value === value) || null;
   const sections = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q) {
@@ -111,18 +112,11 @@ export function ConvertFormatPicker({
     }];
     if (tab === "video") return [sectionFor("video", options)];
     if (tab === "audio") return [sectionFor("audio", options)];
-    if (options.some((format) => format.disabled)) {
-      const available = { id: "available", label: availableLabel, formats: sortFormats(options.filter((format) => !format.disabled)) };
-      const later = FORMAT_GROUPS
-        .map(({ id }) => sectionFor(id, options.filter((format) => format.disabled)))
-        .filter((section) => section.formats.length);
-      return [available, ...later];
-    }
-    return FORMAT_GROUPS
+    return [...FORMAT_GROUPS.slice(1), FORMAT_GROUPS[0]] // documents last
       .map(({ id }) => sectionFor(id, options))
       .filter((section) => section.formats.length)
       .sort((a, b) => Number(!a.formats.some((format) => !format.disabled)) - Number(!b.formats.some((format) => !format.disabled)));
-  }, [availableLabel, options, query, tab]);
+  }, [options, query, tab]);
   const visibleCount = sections.reduce((sum, section) => sum + section.formats.length, 0);
 
   const place = () => {
@@ -133,8 +127,8 @@ export function ConvertFormatPicker({
     const left = Math.max(10, Math.min(bounds.left, window.innerWidth - width - 10));
     const below = window.innerHeight - bounds.bottom;
     const above = bounds.top;
-    const openUp = above > below;
-    const available = Math.max(above, below);
+    const openUp = below < 300 && above > below;
+    const available = openUp ? above : below;
     const scrollHeight = Math.max(170, Math.min(360, available - 96));
     setRect({ left, width, top: bounds.bottom + 6, bottom: window.innerHeight - bounds.top + 6, openUp, scrollHeight });
   };
@@ -161,12 +155,12 @@ export function ConvertFormatPicker({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(place);
     };
-    document.addEventListener("mousedown", close);
+    document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", key);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", reposition, true);
     return () => {
-      document.removeEventListener("mousedown", close);
+      document.removeEventListener("pointerdown", close);
       document.removeEventListener("keydown", key);
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", reposition);
@@ -194,7 +188,7 @@ export function ConvertFormatPicker({
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         className={cn(
-          "group flex w-full items-center border border-border bg-white text-left transition-all duration-150",
+          "group flex w-full items-center border border-border bg-white text-left transition-[background-color,border-color,color] duration-150",
           hero
             ? "h-[60px] gap-[7px] rounded-[12px] px-[8px] hover:bg-white-hover sm:h-[62px] sm:px-[9px]"
             : "h-[34px] gap-[5px] rounded-[9px] px-[7px] hover:bg-white-hover",
@@ -210,8 +204,8 @@ export function ConvertFormatPicker({
           <FormatGlyph format={selected} size={hero ? 18 : 14} />
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          {label && <span className={cn("text-alt-text", hero ? "text-[11px]" : "text-[10px]")}>{label}</span>}
-          <span className={cn("truncate text-text", hero ? "text-[14px]" : "text-[13px]")}>{displayLabel}</span>
+          {label && <span className={cn("text-alt-text", hero ? "text-[12px]" : "text-[12px]")}>{label}</span>}
+          <span className={cn("truncate text-text", hero ? "text-[14px]" : "text-[14px]")}>{displayLabel}</span>
         </div>
         <ChevronDown size={hero ? 16 : 14} strokeWidth={1.5} absoluteStrokeWidth className={cn("shrink-0 text-alt-text transition-transform duration-150", open && "rotate-180")} />
       </button>
@@ -223,29 +217,31 @@ export function ConvertFormatPicker({
               ref={popupRef}
               role="dialog"
               aria-label={`${label || "Format"} picker`}
-              initial={{ opacity: 0, y: rect.openUp ? 5 : -5, filter: "blur(7px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, y: rect.openUp ? 5 : -5, filter: "blur(7px)" }}
-              transition={{ duration: 0.17, ease: "easeOut" }}
+              initial={{ opacity: 0, scale: 0.97, y: rect.openUp ? 4 : -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.1 } }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               style={{
                 position: "fixed",
                 left: rect.left,
                 width: rect.width,
                 ...(rect.openUp ? { bottom: rect.bottom } : { top: rect.top }),
                 zIndex: 90,
+                transformOrigin: rect.openUp ? "bottom left" : "top left",
               }}
-              className="overflow-hidden rounded-[12px] border border-white/60 bg-white/92 shadow-2xl backdrop-blur-[22px]"
+              className="overflow-hidden rounded-[12px] border border-border bg-white shadow-xl"
             >
               <div className="flex items-center gap-[7px] border-b border-border px-[10px] py-[8px]">
                 <Search size={15} strokeWidth={1.4} absoluteStrokeWidth className="shrink-0 text-alt-text" />
                 <input
-                  autoFocus
+                  autoFocus={window.matchMedia("(pointer: fine)").matches}
+                  aria-label="Search formats"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder="Search formats…"
                   className="min-w-0 flex-1 bg-transparent text-[14px] text-text outline-none placeholder:text-dalt-text"
                 />
-                <span className="text-[10px] tabular-nums text-dalt-text">{visibleCount}</span>
+                <span className="text-[12px] tabular-nums text-alt-text">{visibleCount}</span>
               </div>
 
               <div className="flex gap-[3px] border-b border-border/80 p-[5px]">
@@ -258,7 +254,7 @@ export function ConvertFormatPicker({
                       aria-pressed={active}
                       onClick={() => setTab(id)}
                       className={cn(
-                        "flex h-[30px] flex-1 cursor-pointer select-none items-center justify-center rounded-[8px] px-[5px] text-[12px] outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-text/20 active:scale-[0.98]",
+                        "flex h-[30px] flex-1 cursor-pointer select-none items-center justify-center rounded-[8px] px-[5px] text-[12px] outline-none transition-[background-color,border-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-text/20",
                         active ? "bg-text text-white" : "text-alt-text hover:bg-bg hover:text-text",
                       )}
                     >
@@ -274,7 +270,7 @@ export function ConvertFormatPicker({
                     type="button"
                     onClick={() => choose("any")}
                     className={cn(
-                      "mb-[7px] flex h-[48px] w-full cursor-pointer select-none items-center gap-[8px] rounded-[9px] border px-[8px] text-left outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-text/20 active:scale-[0.99]",
+                      "mb-[7px] flex h-[48px] w-full cursor-pointer select-none items-center gap-[8px] rounded-[9px] border px-[8px] text-left outline-none transition-[background-color,border-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-text/20",
                       value === "any" ? "border-text/20 bg-bg" : "border-border bg-white hover:bg-bg",
                     )}
                   >
@@ -282,23 +278,23 @@ export function ConvertFormatPicker({
                       <File size={15} strokeWidth={1.35} absoluteStrokeWidth className="text-alt-text" />
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="text-[13px] text-text">Any format</span>
-                      <span className="text-[10px] text-alt-text">Detect automatically from each file</span>
+                      <span className="text-[14px] text-text">Any format</span>
+                      <span className="text-[12px] text-alt-text">Detect automatically from each file</span>
                     </div>
                     {value === "any" && <Check size={15} strokeWidth={1.7} absoluteStrokeWidth className="text-text" />}
                   </button>
                 )}
 
                 {visibleCount === 0 ? (
-                  <p className="px-[8px] py-[22px] text-center text-[13px] text-alt-text">No matching format</p>
+                  <p className="px-[8px] py-[22px] text-center text-[14px] text-alt-text">No matching format</p>
                 ) : sections.map((section) => {
-                  const SectionIcon = section.id === "available" ? Check : GROUP_ICONS[section.id] || File;
+                  const SectionIcon = GROUP_ICONS[section.id] || File;
                   return (
                     <section key={section.id} className="mb-[9px] last:mb-0">
                       <div className="mb-[5px] flex items-center gap-[5px] px-[2px]">
                         <SectionIcon size={13} strokeWidth={1.4} absoluteStrokeWidth className="text-alt-text" />
-                        <p className="text-[11px] text-alt-text">{section.label}</p>
-                        <span className="text-[10px] text-dalt-text">{section.formats.length}</span>
+                        <p className="text-[12px] text-alt-text">{section.label}</p>
+                        <span className="text-[12px] text-alt-text">{section.formats.length}</span>
                       </div>
                       <div className="grid grid-cols-3 gap-[4px]">
                         {section.formats.map((format) => {
@@ -307,13 +303,11 @@ export function ConvertFormatPicker({
                             <button
                               key={`${section.id}-${format.value}`}
                               type="button"
-                              disabled={format.disabled}
-                              title={format.disabled ? "Coming soon" : format.label}
                               onClick={() => choose(format.value)}
                               className={cn(
-                                "group/format flex h-[48px] min-w-0 select-none items-center gap-[7px] rounded-[9px] border px-[7px] text-left outline-none transition-all duration-150 focus-visible:ring-2 focus-visible:ring-text/20",
+                                "group/format flex h-[48px] min-w-0 select-none items-center gap-[7px] rounded-[9px] border px-[7px] text-left outline-none transition-[background-color,border-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-text/20",
                                 active ? "border-text/20 bg-bg" : "border-border/80 bg-white",
-                                format.disabled ? "cursor-not-allowed opacity-35" : "cursor-pointer hover:border-border hover:bg-bg active:scale-[0.98]",
+                                "cursor-pointer hover:border-border hover:bg-bg",
                               )}
                             >
                               <div className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] border border-border/70 bg-white">
@@ -321,7 +315,6 @@ export function ConvertFormatPicker({
                               </div>
                               <div className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate text-[12px] text-text">{format.label}</span>
-                                {format.disabled && <span className="text-[8px] text-alt-text">Soon</span>}
                               </div>
                               {active && <Check size={13} strokeWidth={1.7} absoluteStrokeWidth className="shrink-0 text-text" />}
                             </button>

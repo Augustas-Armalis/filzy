@@ -1,4 +1,4 @@
-import { flattenTransferItems, hostedTransferId } from "./transferCompanion";
+import { TransferError, flattenTransferItems, hostedTransferId, withRetry } from "./transferCompanion";
 
 const POOL_API = import.meta.env.VITE_POOL_API || "https://filzy-signaling.sendfilzy-cdf.workers.dev";
 
@@ -15,10 +15,10 @@ async function poolRequest(path, options = {}) {
       headers: { "content-type": "application/json", ...options.headers },
     });
   } catch {
-    throw new Error("The Filzy pool service could not be reached.");
+    throw new TransferError("The Filzy pool service could not be reached.", { code: "OFFLINE" });
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "The pool could not be updated.");
+  if (!response.ok) throw new TransferError(payload.error || "The pool could not be updated.", { status: response.status });
   return payload;
 }
 
@@ -49,10 +49,10 @@ export function closePool(id, ownerSecret) {
 export function addPoolTransfer(id, transfer, items) {
   const transferId = transfer.access?.transferId || hostedTransferId(transfer.transferUrl);
   const files = flattenTransferItems(items).map((file) => ({ name: file.name, size: file.size, kind: file.type || "file" }));
-  return poolRequest(`/pool/${encodeURIComponent(id)}/batches`, {
+  return withRetry(() => poolRequest(`/pool/${encodeURIComponent(id)}/batches`, {
     method: "POST",
     body: JSON.stringify({ transferId, files, access: transfer.access }),
-  });
+  }), { attempts: 5 });
 }
 
 export function poolFileUrl(id, batchId, index, accessToken = "") {

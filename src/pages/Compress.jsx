@@ -1,31 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, Check, Download, FolderArchive, Gauge, Plus, Settings2, X } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import { useParams } from "react-router-dom";
+import { FIELD, Thumb } from "@/components/BeamUpload";
+import { JobActions, JobList, JobRow, ListHeader, RowNotice } from "@/components/JobList";
 import { ToolShell } from "@/components/ToolShell";
-import { CtaButton, Dropzone, FormatMenu, GhostButton, GlassCard, ProgressBar, Segmented } from "@/components/ui";
-import { splitName, Thumb } from "@/components/BeamUpload";
-import { cn } from "@/lib/cn";
+import { Dropzone, FormatMenu, GlassCard, Phases, Segmented, Setting, Settings, SwitchRow, TabBar } from "@/components/ui";
 import { seoPageForPath } from "@/content/seoCatalog";
-import { fade, row as rowMotion } from "@/lib/motion";
-import { formatBytes, gatherDropItems, kindOf } from "@/lib/files";
-import { downloadBlob, zipSync } from "@/lib/zip";
-import { pageJsonLd, toolJsonLd, useSeo } from "@/lib/seo";
+import { flattenDrop, useFileDrop } from "@/hooks/useFileDrop";
+import { useJobQueue } from "@/hooks/useJobQueue";
+import { COMPRESS_ACCEPT, compressMedia, DEFAULT_TARGET_MB, defaultCompressionSettings, isCompressibleMedia } from "@/lib/compress";
+import { formatBytes, kindOf } from "@/lib/files";
 import { categoryOf } from "@/lib/formats";
-import {
-  COMPRESS_ACCEPT,
-  compressMedia,
-  defaultCompressionSettings,
-  estimateCompressedBytes,
-  isCompressibleMedia,
-  probeMedia,
-} from "@/lib/compress";
+import { phaseSwap } from "@/lib/motion";
+import { canWriteAvif } from "@/lib/raster";
+import { pageJsonLd, toolJsonLd, useSeo } from "@/lib/seo";
 
 let uid = 0;
-const STORAGE_KEY = "filzy:compress-target:v2";
-const TARGET_PRESETS = [
-  { id: "discord", label: "10 MB", mb: 10 },
-  { id: "small", label: "25 MB", mb: 25 },
+const STORAGE_KEY = "filzy:compress-target:v3";
+const TARGETS = [
+  { id: "discord", label: "Discord", target: { mode: "size", mb: DEFAULT_TARGET_MB } },
+  { id: "10", label: "10 MB", target: { mode: "size", mb: 10 } },
+  { id: "half", label: "Half", target: { mode: "percent", percent: 50 } },
+  { id: "custom", label: "Custom" },
 ];
 
 const QUALITY_OPTIONS = [
@@ -107,430 +104,79 @@ const CHANNEL_OPTIONS = [
   { value: "mono", label: "Mono" },
 ];
 
-function normalizeTarget(value, fallback = 10) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? Math.max(0.1, parsed) : fallback;
-}
+const AUTOMATIC = JSON.stringify(defaultCompressionSettings());
 
-function loadSavedTarget() {
-  if (typeof window === "undefined") return 10;
+function startingTarget(seoPage) {
+  if (seoPage?.targetPercent) return { id: "half", mb: DEFAULT_TARGET_MB };
+  if (seoPage?.targetMb) return { id: TARGETS.find(({ target }) => target?.mb === seoPage.targetMb)?.id || "custom", mb: seoPage.targetMb };
   try {
-    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "{}");
-    return normalizeTarget(saved.mb, 10);
-  } catch {
-    return 10;
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (TARGETS.some(({ id }) => id === saved?.id) && saved.mb > 0) return saved;
+  } catch { /* first visit or private mode */ }
+  return { id: "discord", mb: DEFAULT_TARGET_MB };
+}
+
+const resolveTarget = ({ id, mb }) => TARGETS.find((entry) => entry.id === id)?.target || { mode: "size", mb };
+const describe = (target) => (target.mode === "percent" ? "half the size" : target.mb < 1 ? `${Math.round(target.mb * 1000)} KB` : `${target.mb} MB`);
+
+function rowDetail({ file, status, result, statusText }) {
+  const before = formatBytes(file.size);
+  if (status === "queued") return `${before}, next up`;
+  if (status !== "done") return statusText || `${before}, compressing`;
+  if (result.over) return `${formatBytes(result.blob.size)}, as small as it gets`;
+  if (result.unchanged) return `${before}, already small enough`;
+  return `${before} → ${formatBytes(result.blob.size)}`;
+}
+
+function CompressionSettings({ file, value, onChange }) {
+  const kind = categoryOf(file);
+  const menu = (label, key, options) => (
+    <Setting label={label}><FormatMenu ariaLabel={label} value={String(value[key])} options={options} onChange={(next) => onChange({ [key]: next })} /></Setting>
+  );
+  if (kind === "video") {
+    return (
+      <Settings>
+        <Setting label="Speed or quality" wide><Segmented options={QUALITY_OPTIONS} value={value.videoQuality} onChange={(videoQuality) => onChange({ videoQuality })} /></Setting>
+        {menu("Resolution", "videoResolution", RESOLUTION_OPTIONS)}
+        {menu("Frame rate", "videoFps", FPS_OPTIONS)}
+        <div className="col-span-2"><SwitchRow label="Keep sound" on={value.keepAudio} onChange={(keepAudio) => onChange({ keepAudio })} /></div>
+      </Settings>
+    );
   }
+  if (kind === "audio") {
+    return (
+      <Settings>
+        {menu("Format", "audioFormat", AUDIO_FORMAT_OPTIONS)}
+        {menu("Bitrate", "audioBitrate", AUDIO_BITRATE_OPTIONS)}
+        {menu("Sample rate", "audioSampleRate", SAMPLE_RATE_OPTIONS)}
+        {menu("Channels", "audioChannels", CHANNEL_OPTIONS)}
+      </Settings>
+    );
+  }
+  return (
+    <Settings>
+      {menu("Format", "imageFormat", IMAGE_FORMAT_OPTIONS.filter(({ value: format }) => format !== "avif" || canWriteAvif()))}
+      {menu("Quality", "imageQuality", IMAGE_QUALITY_OPTIONS)}
+      <Setting label="Largest side" wide><FormatMenu ariaLabel="Largest side" value={value.imageDimension} options={IMAGE_DIMENSION_OPTIONS} onChange={(imageDimension) => onChange({ imageDimension })} /></Setting>
+    </Settings>
+  );
 }
 
-function automaticSettings(settings) {
-  return {
-    ...settings,
-    videoResolution: "auto",
-    videoFps: "auto",
-    videoBitrate: "auto",
-    imageFormat: "auto",
-    imageDimension: "auto",
-    imageQuality: "auto",
-    audioBitrate: "auto",
+/* Typing doesn't restart anything until the number is confirmed. */
+function CustomSize({ mb, onCommit }) {
+  const [draft, setDraft] = useState(String(mb));
+  useEffect(() => setDraft(String(mb)), [mb]);
+  const parsed = Number(draft.replace(",", "."));
+  const commit = () => {
+    if (parsed > 0 && parsed <= 10_000) onCommit(Math.round(parsed * 100) / 100);
+    else setDraft(String(mb));
   };
-}
-
-function halfTarget(file) {
-  const mb = file.size / 2 / 1024 / 1024;
-  return Math.max(0.1, Number(mb.toFixed(mb < 10 ? 1 : 0)));
-}
-
-function targetLabel(value) {
-  const mb = normalizeTarget(value);
-  if (mb < 1) return Math.round(mb * 1000) + " KB";
-  return Number(mb.toFixed(mb < 10 ? 1 : 0)) + " MB";
-}
-
-function categoryLabel(category) {
-  if (category === "video") return "Video";
-  if (category === "image") return "Image";
-  if (category === "audio") return "Audio";
-  return "Media";
-}
-
-function makeItem(file, targetMb, targetPercent) {
-  const kind = kindOf(file);
-  const routeTarget = targetPercent
-    ? Math.max(0.1, Number((file.size * targetPercent / 100 / 1024 / 1024).toFixed(1)))
-    : normalizeTarget(targetMb);
-  return {
-    id: ++uid,
-    file,
-    kind,
-    category: categoryOf(file),
-    url: kind === "image" || kind === "video" ? URL.createObjectURL(file) : null,
-    meta: null,
-    targetMb: routeTarget,
-    settings: defaultCompressionSettings(),
-    smartTarget: true,
-    settingsOpen: false,
-    status: "idle",
-    progress: 0,
-    statusText: "",
-    result: null,
-    error: null,
-  };
-}
-
-function TargetSizeField({ value, onChange, onBlur, label = "Target size", showIcon = false }) {
   return (
-    <label className="flex h-[46px] min-w-0 cursor-text items-center gap-[8px] rounded-[10px] border border-border bg-white px-[10px] transition-[border-color,box-shadow] focus-within:border-alt-text focus-within:ring-2 focus-within:ring-text/10">
-      {showIcon && (
-        <span className="flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[8px] border border-border bg-bg">
-          <Gauge size={15} strokeWidth={1.17} absoluteStrokeWidth className="text-alt-text" aria-hidden="true" />
-        </span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="block text-[10px] leading-[12px] text-alt-text">{label}</span>
-        <input
-          aria-label={label}
-          name="compression-target"
-          type="number"
-          min="0.1"
-          step="0.1"
-          inputMode="decimal"
-          autoComplete="off"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onBlur={onBlur}
-          className="number-input-no-spinner block w-full min-w-0 bg-transparent text-[16px] leading-[20px] tabular-nums text-text outline-none"
-        />
-      </span>
-      <span className="shrink-0 text-[11px] text-alt-text">MB</span>
-    </label>
-  );
-}
-
-function SettingField({ label, children }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-[4px]">
-      <span className="px-[2px] text-[10px] leading-[13px] text-alt-text">{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function Toggle({ active, onChange, label }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={active}
-      onClick={() => onChange(!active)}
-      className={cn(
-        "flex h-[36px] w-full cursor-pointer touch-manipulation items-center justify-between rounded-[9px] border px-[9px] text-[12px] transition-[background-color,border-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
-        active ? "border-text bg-text text-white" : "border-border bg-white text-alt-text hover:bg-white-hover hover:text-text",
-      )}
-    >
-      <span>{label}</span>
-      <span className={cn("relative h-[18px] w-[30px] rounded-full transition-colors", active ? "bg-white/25" : "bg-border")}>
-        <span className={cn("absolute top-[3px] h-[12px] w-[12px] rounded-full bg-white shadow-sm transition-transform", active ? "translate-x-[15px]" : "translate-x-[3px]")} />
-      </span>
-    </button>
-  );
-}
-
-function FileSettings({ item, estimate, onTargetChange, onTargetCommit, onPreset, onPatch }) {
-  const settings = item.settings;
-  const estimatedLabel = "Estimated " + formatBytes(estimate);
-  const half = halfTarget(item.file);
-
-  return (
-    <div className="border-t border-border bg-bg/75 p-[7px]">
-      <div className="grid gap-[5px] sm:grid-cols-[minmax(140px,1fr)_minmax(240px,auto)]">
-        <TargetSizeField
-          value={item.smartTarget ? item.targetMb : Number((estimate / 1024 / 1024).toFixed(estimate < 10 * 1024 * 1024 ? 1 : 0))}
-          label={item.smartTarget ? "Target size" : estimatedLabel}
-          onChange={onTargetChange}
-          onBlur={onTargetCommit}
-        />
-        <div className="grid grid-cols-3 gap-[3px] rounded-[10px] border border-border bg-bg p-[3px]">
-          {TARGET_PRESETS.map((preset) => {
-            const active = item.smartTarget && Math.abs(normalizeTarget(item.targetMb) - preset.mb) < 0.01;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onPreset(preset.mb)}
-                className={cn(
-                  "flex h-[38px] cursor-pointer touch-manipulation items-center justify-center rounded-[7px] px-[7px] text-[11px] transition-[background-color,color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
-                  active ? "bg-white text-text shadow-sm" : "text-alt-text hover:text-text",
-                )}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => onPreset(half)}
-            className={cn(
-              "flex h-[38px] cursor-pointer touch-manipulation items-center justify-center rounded-[7px] px-[7px] text-[11px] transition-[background-color,color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
-              item.smartTarget && Math.abs(normalizeTarget(item.targetMb) - half) < 0.05 ? "bg-white text-text shadow-sm" : "text-alt-text hover:text-text",
-            )}
-          >
-            Half size
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-[7px] grid gap-x-[6px] gap-y-[7px] sm:grid-cols-2">
-        {item.category === "video" && (
-          <>
-            <SettingField label="Encoding quality">
-              <Segmented options={QUALITY_OPTIONS} value={settings.videoQuality} onChange={(videoQuality) => onPatch({ videoQuality })} />
-            </SettingField>
-            <SettingField label="Resolution">
-              <FormatMenu ariaLabel="Video resolution" value={String(settings.videoResolution)} options={RESOLUTION_OPTIONS} onChange={(videoResolution) => onPatch({ videoResolution })} />
-            </SettingField>
-            <SettingField label="Frame rate">
-              <FormatMenu ariaLabel="Video frame rate" value={String(settings.videoFps)} options={FPS_OPTIONS} onChange={(videoFps) => onPatch({ videoFps })} />
-            </SettingField>
-            <SettingField label="Video bitrate">
-              <label className="flex h-[36px] items-center gap-[6px] rounded-[9px] border border-border bg-white px-[9px] transition-[border-color,box-shadow] focus-within:border-alt-text focus-within:ring-2 focus-within:ring-text/10">
-                <input
-                  aria-label="Video bitrate"
-                  name={"video-bitrate-" + item.id}
-                  type="number"
-                  min="120"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={settings.videoBitrate === "auto" ? "" : settings.videoBitrate}
-                  onChange={(event) => onPatch({ videoBitrate: event.target.value ? Number(event.target.value) : "auto" })}
-                  placeholder="Smart"
-                  className="number-input-no-spinner min-w-0 flex-1 bg-transparent text-[12px] tabular-nums text-text outline-none placeholder:text-dalt-text"
-                />
-                <span className="text-[10px] text-alt-text">kbps</span>
-              </label>
-            </SettingField>
-            <SettingField label="Audio track">
-              <Toggle active={settings.keepAudio} onChange={(keepAudio) => onPatch({ keepAudio })} label={settings.keepAudio ? "Keep audio" : "Remove audio"} />
-            </SettingField>
-            <SettingField label="Audio quality">
-              <FormatMenu
-                ariaLabel="Video audio quality"
-                disabled={!settings.keepAudio}
-                value={String(settings.videoAudioBitrate)}
-                options={AUDIO_BITRATE_OPTIONS.filter(({ value }) => value !== "auto")}
-                onChange={(videoAudioBitrate) => onPatch({ videoAudioBitrate: Number(videoAudioBitrate) })}
-              />
-            </SettingField>
-          </>
-        )}
-
-        {item.category === "image" && (
-          <>
-            <SettingField label="Output format">
-              <FormatMenu ariaLabel="Compressed image format" value={settings.imageFormat} options={IMAGE_FORMAT_OPTIONS} onChange={(imageFormat) => onPatch({ imageFormat })} />
-            </SettingField>
-            <SettingField label="Maximum dimensions">
-              <FormatMenu ariaLabel="Maximum image dimensions" value={String(settings.imageDimension)} options={IMAGE_DIMENSION_OPTIONS} onChange={(imageDimension) => onPatch({ imageDimension })} />
-            </SettingField>
-            <SettingField label="Image quality">
-              <FormatMenu ariaLabel="Image quality" value={String(settings.imageQuality)} options={IMAGE_QUALITY_OPTIONS} onChange={(imageQuality) => onPatch({ imageQuality })} />
-            </SettingField>
-          </>
-        )}
-
-        {item.category === "audio" && (
-          <>
-            <SettingField label="Output format">
-              <FormatMenu ariaLabel="Compressed audio format" value={settings.audioFormat} options={AUDIO_FORMAT_OPTIONS} onChange={(audioFormat) => onPatch({ audioFormat })} />
-            </SettingField>
-            <SettingField label="Audio bitrate">
-              <FormatMenu ariaLabel="Audio bitrate" value={String(settings.audioBitrate)} options={AUDIO_BITRATE_OPTIONS} onChange={(audioBitrate) => onPatch({ audioBitrate })} />
-            </SettingField>
-            <SettingField label="Sample rate">
-              <FormatMenu ariaLabel="Audio sample rate" value={String(settings.audioSampleRate)} options={SAMPLE_RATE_OPTIONS} onChange={(audioSampleRate) => onPatch({ audioSampleRate })} />
-            </SettingField>
-            <SettingField label="Channels">
-              <FormatMenu ariaLabel="Audio channels" value={settings.audioChannels} options={CHANNEL_OPTIONS} onChange={(audioChannels) => onPatch({ audioChannels })} />
-            </SettingField>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ScrollFadeList({ children }) {
-  const ref = useRef(null);
-  const [fadeTop, setFadeTop] = useState(false);
-  const [fadeBottom, setFadeBottom] = useState(false);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
-    const update = () => {
-      setFadeTop(element.scrollTop > 2);
-      setFadeBottom(element.scrollTop + element.clientHeight < element.scrollHeight - 2);
-    };
-    update();
-    element.addEventListener("scroll", update, { passive: true });
-    const resize = new ResizeObserver(update);
-    const mutations = new MutationObserver(update);
-    resize.observe(element);
-    mutations.observe(element, { childList: true, subtree: true });
-    return () => {
-      element.removeEventListener("scroll", update);
-      resize.disconnect();
-      mutations.disconnect();
-    };
-  }, []);
-
-  const mask = fadeTop && fadeBottom
-    ? "linear-gradient(to bottom, transparent 0, black 20px, black calc(100% - 20px), transparent 100%)"
-    : fadeTop
-      ? "linear-gradient(to bottom, transparent 0, black 20px, black 100%)"
-      : fadeBottom
-        ? "linear-gradient(to bottom, black 0, black calc(100% - 20px), transparent 100%)"
-        : undefined;
-
-  return (
-    <div
-      ref={ref}
-      className="flex max-h-[430px] flex-col gap-[4px] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      style={{ maskImage: mask, WebkitMaskImage: mask }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function CompressRow({
-  item,
-  estimate,
-  onRemove,
-  onCancel,
-  onToggleSettings,
-  onTargetChange,
-  onTargetCommit,
-  onPreset,
-  onPatchSettings,
-}) {
-  const [head, tail] = splitName(item.file.name);
-  const working = item.status === "working";
-  const done = item.status === "done";
-  const saved = done ? Math.max(0, Math.round((1 - item.result.blob.size / item.file.size) * 100)) : 0;
-
-  return (
-    <div className={cn("overflow-hidden rounded-[12px] border bg-white transition-colors", item.status === "error" ? "border-red-200" : done ? "border-green-200" : "border-border")}>
-      <div className="flex items-center gap-[7px] p-[6px]">
-        <Thumb item={item} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-w-0 text-[13px] leading-[18px] text-text">
-            <span className="truncate">{head}</span>
-            {tail && <span className="shrink-0 whitespace-pre">{tail}</span>}
-          </div>
-          <div className="flex min-w-0 items-center gap-[5px] text-[10px] leading-[14px] text-alt-text">
-            <span>{categoryLabel(item.category)}</span>
-            <span className="h-[2px] w-[2px] rounded-full bg-border" />
-            <span>{formatBytes(item.file.size)}</span>
-            {!done && (
-              <>
-                <span className="text-dalt-text">→</span>
-                <span>≈ {formatBytes(estimate)}</span>
-              </>
-            )}
-            {done && (
-              <>
-                <span className="text-dalt-text">→</span>
-                <span className={item.result.blob.size <= item.file.size ? "text-green-600" : "text-text"}>{formatBytes(item.result.blob.size)}</span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {!working && !done && (
-          <>
-            <span className="hidden h-[34px] shrink-0 items-center rounded-[9px] bg-bg px-[8px] text-[10px] tabular-nums text-alt-text sm:flex">
-              {item.smartTarget ? targetLabel(item.targetMb) : "≈ " + formatBytes(estimate)}
-            </span>
-            <button
-              type="button"
-              onClick={onToggleSettings}
-              aria-label={(item.settingsOpen ? "Hide" : "Show") + " compression settings for " + item.file.name}
-              aria-expanded={item.settingsOpen}
-              className={cn(
-                "flex h-[34px] w-[34px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[9px] border transition-[background-color,border-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
-                item.settingsOpen ? "border-text bg-text text-white" : "border-border bg-white text-alt-text hover:bg-white-hover hover:text-text",
-              )}
-            >
-              <Settings2 size={14} strokeWidth={1.17} absoluteStrokeWidth aria-hidden="true" />
-            </button>
-          </>
-        )}
-        {done && (
-          <button
-            type="button"
-            onClick={() => downloadBlob(item.result.name, item.result.blob)}
-            className="flex h-[34px] w-[34px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[9px] bg-text text-white transition-colors hover:bg-text-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20"
-            aria-label={"Download " + item.result.name}
-          >
-            <Download size={15} strokeWidth={1.4} absoluteStrokeWidth aria-hidden="true" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={working ? onCancel : () => onRemove(item.id)}
-          className="group flex h-[34px] w-[34px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[9px] transition-colors hover:bg-bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20"
-          aria-label={working ? "Cancel compression" : "Remove " + item.file.name}
-        >
-          <X size={14} strokeWidth={1.17} absoluteStrokeWidth className={working ? "text-red-500" : "text-alt-text group-hover:text-text"} aria-hidden="true" />
-        </button>
-      </div>
-
-      <AnimatePresence initial={false} mode="wait">
-        {item.settingsOpen && !working && !done && (
-          <motion.div
-            key="settings"
-            initial={{ opacity: 0, height: 0, filter: "blur(4px)" }}
-            animate={{ opacity: 1, height: "auto", filter: "blur(0px)" }}
-            exit={{ opacity: 0, height: 0, filter: "blur(4px)" }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="overflow-hidden"
-          >
-            <FileSettings
-              item={item}
-              estimate={estimate}
-              onTargetChange={onTargetChange}
-              onTargetCommit={onTargetCommit}
-              onPreset={onPreset}
-              onPatch={onPatchSettings}
-            />
-          </motion.div>
-        )}
-        {working && (
-          <motion.div key="working" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <div className="flex items-center gap-[8px] border-t border-border/80 px-[8px] py-[7px]">
-              <ProgressBar value={item.progress} className="flex-1" />
-              <span aria-live="polite" className="w-[118px] truncate text-right text-[10px] tabular-nums text-alt-text">{item.statusText || Math.round(item.progress * 100) + "%"}</span>
-            </div>
-          </motion.div>
-        )}
-        {done && (
-          <motion.div key="done" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <div className="flex items-center justify-between border-t border-green-100 bg-green-50/40 px-[8px] py-[7px] text-[10px] text-alt-text">
-              <span className="flex items-center gap-[5px]"><Check size={12} strokeWidth={2} className="text-green-600" aria-hidden="true" />{item.result.unchanged ? "Already within target" : "Compressed"}</span>
-              <span>{saved > 0 ? saved + "% smaller" : "Original kept"}</span>
-            </div>
-          </motion.div>
-        )}
-        {item.status === "error" && (
-          <motion.div key="error" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <div className="flex items-center gap-[6px] border-t border-red-100 bg-red-50/60 px-[8px] py-[7px] text-[10px] text-red-600">
-              <AlertCircle size={12} strokeWidth={1.5} aria-hidden="true" />
-              <span className="truncate">{item.error || "Compression failed. Try a less aggressive target."}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+    <form className="relative" onSubmit={(event) => { event.preventDefault(); event.currentTarget.querySelector("input").blur(); }}>
+      <input aria-label="Target size in MB" inputMode="decimal" enterKeyHint="done" value={draft} onChange={(event) => setDraft(event.target.value)} onFocus={(event) => event.target.select()} onBlur={commit} className={`${FIELD} pr-[70px] tabular-nums`} />
+      <span className="pointer-events-none absolute right-[34px] top-[9px] text-[13px] leading-[18px] text-alt-text">MB</span>
+      <button type="submit" aria-label="Use this size" className="press absolute right-[4px] top-[4px] flex h-[28px] w-[28px] items-center justify-center rounded-[7px] text-alt-text hover:bg-bg-hover hover:text-text"><Check size={16} strokeWidth={1.5} absoluteStrokeWidth /></button>
+    </form>
   );
 }
 
@@ -538,16 +184,10 @@ export default function Compress() {
   const { preset } = useParams();
   const path = preset ? "/compress/" + preset : "/compress";
   const seoPage = seoPageForPath(path);
-  const routeTarget = seoPage?.targetMb ?? loadSavedTarget();
-  const [defaultTargetMb, setDefaultTargetMb] = useState(routeTarget);
-  const [items, setItems] = useState([]);
-  const [isDragging, setIsDragging] = useState(false);
-  const [rejected, setRejected] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [choice, setChoice] = useState(() => startingTarget(seoPage));
+  const [notice, setNotice] = useState("");
   const inputRef = useRef(null);
-  const dragDepth = useRef(0);
-  const controllerRef = useRef(null);
-  const runIdRef = useRef(0);
+  const target = resolveTarget(choice);
 
   useSeo({
     title: seoPage?.title || "Compress media",
@@ -557,318 +197,90 @@ export default function Compress() {
     jsonLd: seoPage ? pageJsonLd(seoPage) : toolJsonLd({ name: "Media compressor", description: "Compress images, video, and audio to a target size.", path }),
   });
 
-  useEffect(() => {
-    if (seoPage?.targetMb != null) setDefaultTargetMb(seoPage.targetMb);
-  }, [seoPage]);
+  const queue = useJobQueue((item, { signal, update }) => compressMedia(item.file, {
+    ...item.target,
+    settings: item.settings,
+    force: JSON.stringify(item.settings) !== AUTOMATIC,
+    signal,
+    onProgress: (progress) => update({ progress }),
+    onStatus: (statusText) => update({ statusText }),
+  }), { name: "compress" });
+  const { items } = queue;
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ mb: normalizeTarget(defaultTargetMb) }));
-    } catch {
-      /* Storage limits never block compression. */
-    }
-  }, [defaultTargetMb]);
-
-  useEffect(() => {
-    if (!rejected) return undefined;
-    const timer = window.setTimeout(() => setRejected(0), 3200);
-    return () => window.clearTimeout(timer);
-  }, [rejected]);
-
-  const estimates = useMemo(
-    () => items.map((item) => estimateCompressedBytes(
-      item.file,
-      item.meta || {},
-      item.settings,
-      item.smartTarget,
-      { mode: "size", mb: normalizeTarget(item.targetMb) },
-    )),
-    [items],
-  );
-  const hasFiles = items.length > 0;
-  const totalInputBytes = items.reduce((sum, item) => sum + item.file.size, 0);
-  const allDone = hasFiles && items.every((item) => item.status === "done");
-
-  const patchItem = (id, patch) => setItems((previous) => previous.map((item) => item.id === id ? { ...item, ...patch } : item));
-
-  const resetItemResult = (item, patch) => ({
-    ...item,
-    ...patch,
-    status: "idle",
-    progress: 0,
-    statusText: "",
-    result: null,
-    error: null,
-  });
-
-  const setItemTarget = (id, value) => {
-    setItems((previous) => previous.map((item) => item.id === id
-      ? resetItemResult(item, {
-        targetMb: value,
-        settings: automaticSettings(item.settings),
-        smartTarget: true,
-      })
-      : item));
+  const choose = (next, { remember = true } = {}) => {
+    setChoice(next);
+    if (remember) try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    const nextTarget = resolveTarget(next);
+    if (JSON.stringify(nextTarget) !== JSON.stringify(target)) queue.items.forEach((item) => queue.restart(item.id, { target: nextTarget }));
   };
 
-  const commitItemTarget = (id) => {
-    setItems((previous) => previous.map((item) => item.id === id
-      ? { ...item, targetMb: normalizeTarget(item.targetMb) }
-      : item));
-  };
-
-  const patchItemSettings = (id, patch) => {
-    setItems((previous) => previous.map((item) => item.id === id
-      ? resetItemResult(item, {
-        settings: { ...item.settings, ...patch },
-        smartTarget: false,
-      })
-      : item));
-  };
+  useEffect(() => {
+    if (seoPage?.targetMb || seoPage?.targetPercent) choose(startingTarget(seoPage), { remember: false });
+  }, [path]);
 
   const addFiles = (files) => {
-    const selected = Array.from(files);
-    const accepted = selected.filter(isCompressibleMedia);
-    const skipped = selected.length - accepted.length;
-    if (skipped) setRejected((count) => count + skipped);
-    const next = accepted.map((file) => makeItem(file, defaultTargetMb, seoPage?.targetPercent));
-    if (!next.length) return;
-    setItems((previous) => [...previous, ...next]);
-    next.forEach(async (item) => {
-      const meta = await probeMedia(item.file);
-      patchItem(item.id, { meta });
-    });
+    const accepted = files.filter(isCompressibleMedia);
+    const skipped = files.length - accepted.length;
+    setNotice(skipped ? `Skipped ${skipped} file${skipped === 1 ? "" : "s"}. Images, video and audio only.` : "");
+    queue.add(accepted.map((file) => {
+      const kind = kindOf(file);
+      return { id: ++uid, file, kind, url: ["image", "video"].includes(kind) ? URL.createObjectURL(file) : null, target, settings: defaultCompressionSettings(), status: "queued", progress: 0 };
+    }));
   };
-
-  const onInputChange = (event) => {
-    if (event.target.files?.length) addFiles(event.target.files);
-    event.target.value = "";
-  };
-
-  const removeItem = (id) => {
-    setItems((previous) => {
-      const item = previous.find((candidate) => candidate.id === id);
-      if (item?.url) URL.revokeObjectURL(item.url);
-      return previous.filter((candidate) => candidate.id !== id);
-    });
-  };
-
-  const cancelAll = () => {
-    runIdRef.current += 1;
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    setBusy(false);
-    setItems((previous) => previous.map((item) => item.status === "working" || item.status === "error"
-      ? { ...item, status: "idle", progress: 0, statusText: "", error: null }
-      : item));
-  };
-
-  const runAll = async () => {
-    const controller = new AbortController();
-    const runId = runIdRef.current + 1;
-    runIdRef.current = runId;
-    controllerRef.current = controller;
-    setBusy(true);
-    const active = () => !controller.signal.aborted && runIdRef.current === runId;
-    try {
-      for (const item of items) {
-        if (!active()) break;
-        if (item.status === "done") continue;
-        patchItem(item.id, { status: "working", settingsOpen: false, progress: 0, statusText: "Preparing…", error: null });
-        try {
-          const result = await compressMedia(item.file, {
-            mode: "size",
-            mb: normalizeTarget(item.targetMb),
-            settings: item.settings,
-            smartTarget: item.smartTarget,
-            meta: item.meta || undefined,
-            signal: controller.signal,
-            onStatus: (statusText) => active() && patchItem(item.id, { statusText }),
-            onProgress: (progress) => active() && patchItem(item.id, { progress }),
-          });
-          if (!active()) break;
-          patchItem(item.id, { status: "done", progress: 1, statusText: "", result });
-        } catch (error) {
-          if (error?.name === "AbortError" || !active()) break;
-          patchItem(item.id, { status: "error", statusText: "", error: error?.message || "Compression failed" });
-        }
-      }
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-      if (runIdRef.current === runId) setBusy(false);
-    }
-  };
-
-  const completedItems = () => items.filter((item) => item.status === "done" && item.result);
-
-  const downloadIndividually = () => {
-    completedItems().forEach((item, index) => window.setTimeout(() => downloadBlob(item.result.name, item.result.blob), index * 140));
-  };
-
-  const downloadZip = () => {
-    const done = completedItems();
-    if (!done.length) return;
-    Promise.all(done.map(async (item) => ({ name: item.result.name, bytes: new Uint8Array(await item.result.blob.arrayBuffer()) }))).then((entries) => {
-      const names = {};
-      entries.forEach((entry) => {
-        if (names[entry.name] != null) {
-          names[entry.name] += 1;
-          entry.name = entry.name.replace(/(\.[^.]+)$/, "-" + names[entry.name] + "$1");
-        } else names[entry.name] = 0;
-      });
-      downloadBlob("filzy-compressed.zip", zipSync(entries));
-    });
-  };
-
-  useEffect(() => {
-    const hasFilesDrag = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
-    const enter = (event) => {
-      if (!hasFilesDrag(event)) return;
-      event.preventDefault();
-      dragDepth.current += 1;
-      setIsDragging(true);
-    };
-    const over = (event) => hasFilesDrag(event) && event.preventDefault();
-    const leave = (event) => {
-      if (!hasFilesDrag(event)) return;
-      dragDepth.current -= 1;
-      if (dragDepth.current <= 0) {
-        dragDepth.current = 0;
-        setIsDragging(false);
-      }
-    };
-    const drop = async (event) => {
-      if (!hasFilesDrag(event)) return;
-      event.preventDefault();
-      dragDepth.current = 0;
-      setIsDragging(false);
-      try {
-        const gathered = await gatherDropItems(event.dataTransfer);
-        addFiles(gathered.flatMap((entry) => entry.type === "folder" ? entry.files : [entry.file]));
-      } catch {
-        setRejected((count) => count + 1);
-      }
-    };
-    window.addEventListener("dragenter", enter);
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragenter", enter);
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
-  }, [defaultTargetMb, seoPage]);
-
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
-  useEffect(() => () => {
-    controllerRef.current?.abort();
-    itemsRef.current.forEach((item) => item.url && URL.revokeObjectURL(item.url));
-  }, []);
-
+  const isDragging = useFileDrop((entries) => addFiles(flattenDrop(entries)));
   const openPicker = () => inputRef.current?.click();
 
+  const forget = (list) => list.forEach((item) => item.url && URL.revokeObjectURL(item.url));
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  useEffect(() => () => forget(itemsRef.current), []);
+
+  const before = items.reduce((sum, item) => sum + item.file.size, 0);
+  const after = items.reduce((sum, item) => sum + (item.result?.blob.size ?? item.file.size), 0);
+
   return (
-    <>
-      <div className="flex min-h-[100svh] shrink-0 flex-col">
-        <ToolShell align="left">
-          <GlassCard width={hasFiles ? "max-w-[620px]" : "max-w-[400px]"} className="transition-[max-width] duration-300 ease-out">
-            <AnimatePresence mode="wait" initial={false}>
-              {!hasFiles ? (
-                <motion.div key="empty" {...fade} className="flex flex-col gap-[7px]">
-                  <TargetSizeField
-                    value={defaultTargetMb}
-                    onChange={setDefaultTargetMb}
-                    onBlur={() => setDefaultTargetMb(normalizeTarget(defaultTargetMb))}
-                    showIcon
-                  />
-                  <Dropzone
-                    isDragging={isDragging}
-                    onOpen={openPicker}
-                    Icon={Plus}
-                    title="Add media"
-                    subtitle="Images, video, or audio"
-                    dragTitle="Drop media to compress"
-                    height="h-[158px]"
-                  />
-                </motion.div>
-              ) : (
-                <motion.div key="filled" {...fade} className="flex flex-col gap-[7px]">
-                  <div className={cn("flex items-center justify-between rounded-[12px] border border-dashed border-border bg-bg p-[7px] pl-[10px] transition-colors", isDragging && "border-text bg-bg-hover")}>
-                    <div className="flex min-w-0 items-center gap-[5px] text-[12px] text-alt-text">
-                      <span>{items.length} file{items.length === 1 ? "" : "s"}</span>
-                      <span className="h-[2.5px] w-[2.5px] rounded-full bg-border" />
-                      <span>{formatBytes(totalInputBytes)}</span>
-                    </div>
-                    <GhostButton Icon={Plus} onClick={openPicker}>Add more</GhostButton>
-                  </div>
-
-                  <ScrollFadeList>
-                    <AnimatePresence initial={false} mode="popLayout">
-                      {items.map((item, index) => (
-                        <motion.div key={item.id} {...rowMotion}>
-                          <CompressRow
-                            item={item}
-                            estimate={estimates[index]}
-                            onRemove={removeItem}
-                            onCancel={cancelAll}
-                            onToggleSettings={() => patchItem(item.id, { settingsOpen: !item.settingsOpen })}
-                            onTargetChange={(value) => setItemTarget(item.id, value)}
-                            onTargetCommit={() => commitItemTarget(item.id)}
-                            onPreset={(mb) => setItemTarget(item.id, mb)}
-                            onPatchSettings={(patch) => patchItemSettings(item.id, patch)}
-                          />
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
-                  </ScrollFadeList>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <AnimatePresence initial={false}>
-              {rejected > 0 && (
-                <motion.div role="status" aria-live="polite" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                  <div className="flex items-center gap-[6px] rounded-[10px] border border-amber-200 bg-amber-50 px-[9px] py-[7px] text-[10px] text-amber-700">
-                    <AlertCircle size={12} strokeWidth={1.5} aria-hidden="true" />
-                    Skipped {rejected} unsupported file{rejected === 1 ? "" : "s"}. Add images, video, or audio only.
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <div className="flex gap-[6px]">
-              <CtaButton
-                label={allDone ? "Download all" : items.some((item) => item.status === "error") ? "Try failed again" : "Compress all"}
-                busy={busy}
-                busyLabel="Cancel compression"
-                onCancel={cancelAll}
-                disabled={!hasFiles}
-                onClick={allDone ? downloadIndividually : runAll}
-              />
-              <AnimatePresence initial={false}>
-                {allDone && (
-                  <motion.button
-                    type="button"
-                    onClick={downloadZip}
-                    initial={{ opacity: 0, scale: 0.8, filter: "blur(5px)" }}
-                    animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-                    exit={{ opacity: 0, scale: 0.8, filter: "blur(5px)" }}
-                    className="flex h-[38px] w-[38px] shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[10px] border border-border bg-white text-alt-text transition-colors hover:bg-white-hover hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20"
-                    aria-label="Download compressed files as a ZIP"
-                  >
-                    <FolderArchive size={16} strokeWidth={1.3} absoluteStrokeWidth aria-hidden="true" />
-                  </motion.button>
-                )}
-              </AnimatePresence>
-            </div>
-          </GlassCard>
-
-          <input ref={inputRef} type="file" multiple hidden accept={COMPRESS_ACCEPT} onChange={onInputChange} />
-        </ToolShell>
-      </div>
-    </>
+    <div className="flex min-h-[100svh] shrink-0 flex-col">
+      <ToolShell align="left">
+        <GlassCard>
+          <TabBar tabs={TARGETS} activeId={choice.id} onChange={(id) => choose({ ...choice, id })} />
+          <AnimatePresence initial={false} mode="popLayout">
+            {choice.id === "custom" && <motion.div key="custom" {...phaseSwap} className="w-full"><CustomSize mb={choice.mb} onCommit={(mb) => choose({ id: "custom", mb })} /></motion.div>}
+          </AnimatePresence>
+          <Phases id={items.length ? "list" : "empty"}>
+            {items.length ? (
+              <>
+                <ListHeader isDragging={isDragging} onOpen={openPicker}>
+                  {items.length} file{items.length === 1 ? "" : "s"}, {after < before ? `${formatBytes(before - after)} saved` : formatBytes(before)}
+                </ListHeader>
+                <JobList items={items}>
+                  {(item) => (
+                    <JobRow
+                      item={item}
+                      thumb={<Thumb item={item} />}
+                      name={item.file.name}
+                      detail={rowDetail(item)}
+                      settings={<CompressionSettings file={item.file} value={item.settings} onChange={(change) => queue.restart(item.id, { settings: { ...item.settings, ...change } })} />}
+                      onRetry={() => queue.restart(item.id)}
+                      onRemove={() => { forget([item]); queue.remove(item.id); }}
+                    />
+                  )}
+                </JobList>
+              </>
+            ) : (
+              <Dropzone isDragging={isDragging} onOpen={openPicker} Icon={Plus} title="Add videos, images or audio" subtitle={target.mode === "percent" ? "Each one shrinks to half its size" : `Each one is made to fit ${describe(target)}`} dragTitle="Drop to compress" height="h-[158px]" />
+            )}
+          </Phases>
+          <RowNotice>{notice}</RowNotice>
+          <JobActions
+            items={items}
+            verb="Compressing"
+            zipName="filzy-compressed.zip"
+            idle={items.length ? null : { label: "Choose files", onClick: openPicker }}
+            onClear={() => { forget(items); queue.clear(); setNotice(""); }}
+          />
+        </GlassCard>
+        <input ref={inputRef} type="file" multiple hidden accept={COMPRESS_ACCEPT} onChange={(event) => { addFiles(Array.from(event.target.files || [])); event.target.value = ""; }} />
+      </ToolShell>
+    </div>
   );
 }

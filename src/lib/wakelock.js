@@ -1,31 +1,42 @@
-/* Keep the hosting tab awake while a beam is live — your device is the server,
-   so letting the screen sleep would stall transfers. Browsers release the lock
-   when the tab is hidden, so we re-acquire on visibilitychange. No-ops where the
-   Wake Lock API is unavailable (the UI copy stays honest about that). */
+/* Keep the tab awake while something important runs: a live beam (your device is
+   the server) or an upload. Browsers release the lock when the tab is hidden, so
+   we re-acquire on visibilitychange. No-ops where the Wake Lock API is
+   unavailable (the UI copy stays honest about that). */
 
 let wakeLock = null;
-let active = false;
+const holders = new Set();
 let listening = false;
 
 async function acquire() {
   try {
-    if ("wakeLock" in navigator) {
+    if ("wakeLock" in navigator && !wakeLock) {
       wakeLock = await navigator.wakeLock.request("screen");
       wakeLock.addEventListener?.("release", () => {
         wakeLock = null;
       });
+      if (!holders.size) await release();
     }
   } catch {
     /* user agent may reject (e.g. tab not visible) — handled by re-acquire */
   }
 }
 
-function onVisibility() {
-  if (active && document.visibilityState === "visible" && !wakeLock) void acquire();
+async function release() {
+  const lock = wakeLock;
+  wakeLock = null;
+  try {
+    await lock?.release();
+  } catch {
+    /* noop */
+  }
 }
 
-export async function preventSleep() {
-  active = true;
+function onVisibility() {
+  if (holders.size && document.visibilityState === "visible" && !wakeLock) void acquire();
+}
+
+export async function preventSleep(holder = "beam") {
+  holders.add(holder);
   if (!listening) {
     document.addEventListener("visibilitychange", onVisibility);
     listening = true;
@@ -33,16 +44,12 @@ export async function preventSleep() {
   await acquire();
 }
 
-export async function allowSleep() {
-  active = false;
+export async function allowSleep(holder = "beam") {
+  holders.delete(holder);
+  if (holders.size) return;
   if (listening) {
     document.removeEventListener("visibilitychange", onVisibility);
     listening = false;
   }
-  try {
-    await wakeLock?.release();
-  } catch {
-    /* noop */
-  }
-  wakeLock = null;
+  await release();
 }

@@ -7,6 +7,15 @@ function abortError() {
   return new DOMException("Extraction cancelled", "AbortError");
 }
 
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(timer); reject(abortError()); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", stop); resolve(); }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+  });
+}
+
 function workerProxies() {
   return [...new Set([EXTRACT_PROXY, EXTRACT_FALLBACK_PROXY])];
 }
@@ -169,55 +178,24 @@ async function resolveInBrowser(source, { signal, onPhase } = {}) {
     durationSeconds: Number(details.duration || 0),
     thumbnail: details.thumbnail?.at(-1)?.url || source.thumbnail,
     formats,
-    _context: { signal: null },
   };
 }
 
-async function resolveThroughWorker(source, { signal, onPhase } = {}) {
-  onPhase?.("Checking available formats…");
-  let payload = {};
+async function resolveThroughWorker(source, { signal, proxy = EXTRACT_PROXY } = {}) {
   let response;
-  let resolvedProxy = EXTRACT_PROXY;
-  let lastError;
-  for (const proxy of workerProxies()) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      response = await fetch(resolveEndpoint(source.videoId, proxy), { signal, headers: { accept: "application/json" } });
-      payload = await response.json().catch(() => ({}));
-      if (response.ok) {
-        resolvedProxy = proxy;
-        lastError = null;
-        break;
-      }
-      lastError = new Error(payload.error || `The extraction Worker returned ${response.status}.`);
-      const transient = [429, 503].includes(response.status);
-      if (!transient || attempt === 1) break;
-      onPhase?.("Retrying source…");
-      await new Promise((resolve, reject) => {
-        const onAbort = () => {
-          window.clearTimeout(timeout);
-          signal?.removeEventListener("abort", onAbort);
-          reject(abortError());
-        };
-        const timeout = window.setTimeout(() => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve();
-        }, 650 * (attempt + 1));
-        if (signal?.aborted) {
-          onAbort();
-          return;
-        }
-        signal?.addEventListener("abort", onAbort, { once: true });
-      });
-    }
-    if (response?.ok) break;
-    onPhase?.("Trying another extraction edge…");
+  let payload = {};
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt) await pause(900, signal);
+    response = await fetch(resolveEndpoint(source.videoId, proxy), { signal, headers: { accept: "application/json" } });
+    payload = await response.json().catch(() => ({}));
+    if (![429, 503].includes(response.status)) break;
   }
-  if (!response?.ok) throw lastError || new Error("No extraction edge was available.");
+  if (!response.ok) throw new Error(payload.error || `The extraction Worker returned ${response.status}.`);
   const formats = (payload.formats || [])
     .map((format) => normalizeWorkerFormat({
       ...format,
       workerSessionId: payload.browserSessionId,
-      workerProxy: resolvedProxy,
+      workerProxy: proxy,
     }))
     .filter((format) => format.itag && format.container && format.raw?.url && (format.hasVideo || format.hasAudio));
   if (!formats.length) throw new Error("No downloadable source formats were returned for this video.");
@@ -230,7 +208,6 @@ async function resolveThroughWorker(source, { signal, onPhase } = {}) {
     durationSeconds: Number(payload.durationSeconds || 0),
     thumbnail: payload.thumbnail || source.thumbnail,
     formats,
-    _context: { signal: null },
   };
 }
 
@@ -271,31 +248,79 @@ export async function resolveSocialMedia(source, { signal, onPhase } = {}) {
     durationSeconds: Number(payload.durationSeconds || 0),
     thumbnail: payload.thumbnail || "",
     formats,
-    _context: { signal: null },
   };
 }
 
+class LimitedSourceError extends Error {
+  constructor(media) {
+    super("YouTube only shares the first minute of this video with Filzy right now, so it can't be saved in full. Shorts and clips under a minute still work.");
+    this.media = media;
+  }
+}
+
+/* YouTube often lists every quality but then refuses everything after the first
+   minute. Reading the last bytes shows that up front, instead of failing (or
+   saving half a song) at the end of a download. */
+async function assertComplete(media, signal) {
+  const sized = media.formats.filter((format) => format.bytes > 0 && !format.raw.workerSessionId);
+  const probe = sized.sort((a, b) => Number(b.hasAudio) - Number(a.hasAudio) || a.bytes - b.bytes)[0];
+  if (!probe) return media; // nothing to measure: the download itself will tell
+  const endpoint = new URL(probe.raw.workerProxy || EXTRACT_PROXY, window.location.origin);
+  endpoint.searchParams.set("url", probe.raw.url);
+  const response = await fetch(endpoint, { signal, headers: { range: `bytes=${Math.max(0, probe.bytes - 1024)}-${probe.bytes - 1}` } });
+  await response.body?.cancel();
+  if (response.status === 403) throw new LimitedSourceError(media);
+  // 416: the listed size was out of date. The download reads the real one.
+  if (!response.ok && response.status !== 416) throw new Error(`The source returned ${response.status}.`);
+  return media;
+}
+
+function friendlyError(error) {
+  const message = String(error?.message || "");
+  if (/private video|video is private/i.test(message)) return "This video is private.";
+  if (/confirm your age|age.restricted/i.test(message)) return "This video is age-restricted, so it can't be read without an account.";
+  if (/not a bot|sign in|LOGIN_REQUIRED/i.test(message)) return "YouTube is not letting Filzy read this video right now. Try again later.";
+  if (/video (is )?unavailable|removed|terminated|not exist/i.test(message)) return "This video is not available.";
+  if (/429|rate limit|busy|unable to create new browser/i.test(message)) return "Too many requests right now. Try again in a minute.";
+  if (/failed to fetch|network|load failed/i.test(message)) return "Could not connect. Check your internet and try again.";
+  return "Could not read this video. Try again.";
+}
+
+/* Both Workers can give different answers for the same video, so the second one
+   joins in when the first is slow or refused. The first complete source wins;
+   the browser itself is the last resort. */
 export async function resolveYouTube(source, { signal, onPhase } = {}) {
   if (signal?.aborted) throw abortError();
-  onPhase?.("Reading source…");
+  const race = new AbortController();
+  const cancel = () => race.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const failures = [];
+  const check = (promise) => promise.then((media) => assertComplete(media, race.signal)).catch((error) => {
+    failures.push(error);
+    throw error;
+  });
   try {
-    return await resolveInBrowser(source, { signal, onPhase });
-  } catch (error) {
-    if (signal?.aborted || error?.name === "AbortError") throw abortError();
-    if (import.meta.env.DEV) console.warn("[Filzy YouTube] Local resolver failed", error);
-    try {
-      return await resolveThroughWorker(source, { signal, onPhase });
-    } catch (workerError) {
-      if (signal?.aborted || workerError?.name === "AbortError") throw abortError();
-      if (import.meta.env.DEV) console.warn("[Filzy YouTube] Worker resolver failed", workerError);
-      const message = String(workerError?.message || error?.message || "Could not inspect this YouTube link.");
-      if (/429|rate limit|browser.*busy|unable to create new browser/i.test(message)) {
-        throw new Error("The extractor is busy for a moment. Wait a few seconds, then try the link again.");
-      }
-      if (/fetch|network|proxy|worker|failed/i.test(message)) {
-        throw new Error("Could not reach Filzy’s extractor. Check your connection and try again.");
-      }
-      throw new Error(message);
-    }
+    const [first, second] = workerProxies();
+    const main = check(resolveThroughWorker(source, { signal: race.signal, proxy: first }));
+    const backup = async () => {
+      await Promise.race([main.catch(() => {}), pause(1500, race.signal)]);
+      return check(resolveThroughWorker(source, { signal: race.signal, proxy: second }));
+    };
+    return await Promise.any([main, ...(second ? [backup()] : [])]);
+  } catch {
+    if (signal?.aborted) throw abortError();
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    race.abort();
   }
+  try {
+    return await assertComplete(await resolveInBrowser(source, { signal, onPhase }), signal);
+  } catch (error) {
+    if (signal?.aborted) throw abortError();
+    failures.push(error);
+  }
+  if (import.meta.env.DEV) console.warn("[Filzy YouTube]", source.videoId, failures.map((error) => error?.message || error));
+  const limited = failures.find((error) => error instanceof LimitedSourceError);
+  if (limited) throw limited;
+  throw new Error(friendlyError(failures.find((error) => !/abort/i.test(error?.name)) || failures[0]));
 }

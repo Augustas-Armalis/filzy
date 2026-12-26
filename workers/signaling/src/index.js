@@ -177,6 +177,8 @@ export class BeamRoom {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    // Answered by the runtime without waking a hibernating room.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   async fetch(request) {
@@ -212,7 +214,7 @@ export class BeamRoom {
       const batch = state.batches.find((candidate) => candidate.id === fileMatch[1]);
       if (!batch) return poolJson({ error: "File not found." }, 404);
       if (!await transferAccessAllowed(state, url.searchParams.get("access"))) return poolJson({ error: "Password required." }, 401);
-      return proxyTransferFile(request, batch.access, Number(fileMatch[2]), batch.files, this.env);
+      return this.limitedFile(request, "pool", state, batch, Number(fileMatch[2]));
     }
     if (request.method === "GET" && action === "read") {
       if (!state) return poolJson({ error: "Pool not found." }, 404);
@@ -294,7 +296,7 @@ export class BeamRoom {
       if (!state) return poolJson({ error: "Transfer not found." }, 404);
       if (state.expiresAt <= Date.now()) return poolJson({ error: "This transfer has expired." }, 410);
       if (!await transferAccessAllowed(state, url.searchParams.get("access"))) return poolJson({ error: "Password required." }, 401);
-      return proxyTransferFile(request, state.access, Number(fileMatch[1]), state.files, this.env);
+      return this.limitedFile(request, "drop", state, state, Number(fileMatch[1]));
     }
     if (request.method === "GET") {
       if (!state) return poolJson({ error: "Transfer not found." }, 404);
@@ -302,6 +304,7 @@ export class BeamRoom {
         await this.ctx.storage.deleteAll();
         return poolJson({ error: "This transfer has expired." }, 410);
       }
+      if (state.spentAt) return poolJson({ error: "These files were deleted after their last download." }, 410);
       return poolJson(publicDrop(state, await transferAccessAllowed(state, url.searchParams.get("access"))));
     }
     if (request.method !== "POST") return poolJson({ error: "Method not allowed." }, 405);
@@ -342,8 +345,51 @@ export class BeamRoom {
     return poolJson(publicDrop(drop, true), 201);
   }
 
+  // Serves a file and, when the sender set a download limit, counts it once its
+  // last byte is out. A file at its limit can still be resumed for a moment.
+  async limitedFile(request, key, state, entry, index) {
+    const limit = state.maxDownloads || 0;
+    const resumes = /^bytes=[1-9]/.test(request.headers.get("range") || "");
+    if (limit && !resumes && (entry.downloads?.[index] || 0) >= limit) {
+      return poolJson({ error: "This file was deleted after its last download." }, 410);
+    }
+    const response = await proxyTransferFile(request, entry.access, index, entry.files, this.env);
+    if (!limit || request.method !== "GET" || !response.ok || !response.body) return response;
+    const range = storedRange(request.headers.get("range"), entry.files[index].size);
+    if (!range || range.end !== entry.files[index].size - 1) return response;
+    const counted = new TransformStream({ flush: () => this.countDownload(key, entry.id, index) });
+    return new Response(response.body.pipeThrough(counted), response);
+  }
+
+  async countDownload(key, batchId, index) {
+    const state = await this.ctx.storage.get(key);
+    const entry = key === "pool" ? state?.batches.find((batch) => batch.id === batchId) : state;
+    if (!entry || entry.spentAt) return;
+    entry.downloads = entry.files.map((_, position) => (entry.downloads?.[position] || 0) + (position === index ? 1 : 0));
+    const spent = entry.downloads.every((count) => count >= state.maxDownloads);
+    if (spent) entry.spentAt = Date.now();
+    await this.ctx.storage.put(key, state);
+    if (spent) await this.ctx.storage.setAlarm(Math.min(state.expiresAt, Date.now() + SPENT_GRACE_MS));
+  }
+
   async alarm() {
-    await this.ctx.storage.deleteAll();
+    const pool = await this.ctx.storage.get("pool");
+    const state = pool || await this.ctx.storage.get("drop");
+    for (const entry of pool ? pool.batches : [state]) {
+      if (entry?.spentAt && entry.access?.provider === "filzy") {
+        const id = this.env.BEAM_ROOMS.idFromName(`stored-${entry.access.transferId}`);
+        await this.env.BEAM_ROOMS.get(id).fetch(`https://${INTERNAL_HOST}/store/${entry.access.transferId}`, { method: "DELETE" });
+      }
+    }
+    if (!state || state.expiresAt <= Date.now() || (!pool && !state.spentAt)) {
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    // Spent files are gone; the link itself keeps explaining why until it expires.
+    if (pool) pool.batches = pool.batches.filter((batch) => !batch.spentAt);
+    else state.access = null;
+    await this.ctx.storage.put(pool ? "pool" : "drop", state);
+    await this.ctx.storage.setAlarm(state.expiresAt);
   }
 
   async storeRequest(request, url) {
@@ -389,6 +435,10 @@ export class BeamRoom {
     }
 
     if (!state || state.transferId !== transferId) return poolJson({ error: "Upload not found." }, 404);
+    if (request.method === "DELETE" && url.hostname === INTERNAL_HOST) {
+      await this.ctx.storage.deleteAll();
+      return poolJson({ ok: true });
+    }
     if (!validSecret(request.headers.get("x-owner-secret")) || await hashSecret(request.headers.get("x-owner-secret")) !== state.ownerHash) {
       return poolJson({ error: "Upload access denied." }, 403);
     }
@@ -414,7 +464,13 @@ export class BeamRoom {
       }
       const bytes = await request.arrayBuffer();
       if (bytes.byteLength !== expectedBytes) return poolJson({ error: "Upload part has the wrong size." }, 400);
-      await this.ctx.storage.put(storedChunkKey(fileIndex, partIndex), bytes);
+      // The small size marker is what "complete" checks later. Reading the
+      // chunks themselves back would load the whole upload into this object's
+      // 128 MB of memory and crash it.
+      await this.ctx.storage.put({
+        [storedChunkKey(fileIndex, partIndex)]: bytes,
+        [storedPartKey(fileIndex, partIndex)]: bytes.byteLength,
+      });
       return poolJson({ ok: true, part: partIndex });
     }
 
@@ -422,10 +478,18 @@ export class BeamRoom {
       for (let fileIndex = 0; fileIndex < state.files.length; fileIndex += 1) {
         const file = state.files[fileIndex];
         const partCount = Math.max(1, Math.ceil(file.size / STORED_CHUNK_BYTES));
-        const chunks = await this.ctx.storage.list({ prefix: `chunk:${fileIndex}:` });
-        if (chunks.size !== partCount) return poolJson({ error: `Upload is missing part of ${file.name}.` }, 409);
+        const markers = await this.ctx.storage.list({ prefix: `part:${fileIndex}:` });
         let size = 0;
-        for (const value of chunks.values()) size += storedBytes(value).byteLength;
+        for (let partIndex = 0; partIndex < partCount; partIndex += 1) {
+          let partSize = markers.get(storedPartKey(fileIndex, partIndex));
+          if (partSize === undefined) {
+            // Uploaded before size markers existed: check that one chunk alone.
+            const chunk = await this.ctx.storage.get(storedChunkKey(fileIndex, partIndex));
+            if (chunk === undefined) return poolJson({ error: `Upload is missing part of ${file.name}.`, file: fileIndex, part: partIndex }, 409);
+            partSize = storedBytes(chunk).byteLength;
+          }
+          size += partSize;
+        }
         if (size !== file.size) return poolJson({ error: `Upload is incomplete for ${file.name}.` }, 409);
       }
       state.complete = true;
@@ -1001,12 +1065,12 @@ function publicPool(pool, unlocked = false) {
     closed: pool.closed,
     locked: Boolean(pool.passwordHash) && !unlocked,
     maxDownloads: pool.maxDownloads || 0,
-    batches: unlocked || !pool.passwordHash ? pool.batches.map(({ access, ...batch }) => batch) : [],
+    batches: unlocked || !pool.passwordHash ? pool.batches.filter((batch) => !batch.spentAt).map(({ access, downloads, ...batch }) => batch) : [],
   };
 }
 
 function publicDrop(drop, unlocked = false) {
-  const { access, passwordHash, accessToken, accessHash, ...value } = drop;
+  const { access, passwordHash, accessToken, accessHash, downloads, ...value } = drop;
   if (passwordHash && !unlocked) {
     return { note: value.note, createdAt: value.createdAt, expiresAt: value.expiresAt, locked: true, files: [] };
   }
@@ -1047,7 +1111,7 @@ async function proxyTransferFile(request, access, index, files, env) {
   try {
     if (access.provider === "filzy" && validSecret(access.transferId)) {
       const id = env.BEAM_ROOMS.idFromName(`stored-${access.transferId}`);
-      upstream = await env.BEAM_ROOMS.get(id).fetch(new Request(`https://filzy.internal/store/${access.transferId}/files/${index}`, {
+      upstream = await env.BEAM_ROOMS.get(id).fetch(new Request(`https://${INTERNAL_HOST}/store/${access.transferId}/files/${index}`, {
         method: request.method === "HEAD" ? "HEAD" : "GET",
         headers: requestHeaders,
       }));
@@ -1076,11 +1140,17 @@ async function proxyTransferFile(request, access, index, files, env) {
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
+const INTERNAL_HOST = "filzy.internal"; // only this Worker can call itself by this name
+const SPENT_GRACE_MS = 10 * 60 * 1000;
 const STORED_CHUNK_BYTES = 1024 ** 2;
 const STORED_TRANSFER_MAX_BYTES = 900 * 1024 ** 2;
 
 function storedChunkKey(fileIndex, partIndex) {
   return `chunk:${fileIndex}:${String(partIndex).padStart(6, "0")}`;
+}
+
+function storedPartKey(fileIndex, partIndex) {
+  return `part:${fileIndex}:${String(partIndex).padStart(6, "0")}`;
 }
 
 function storedBytes(value) {
