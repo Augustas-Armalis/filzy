@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mediaAnalyticsContext, useMovieAnalytics } from "@/lib/movieAnalytics";
-import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieShareSearch, saveMovieHistory } from "@/lib/movie";
+import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieLocation, saveMovieHistory } from "@/lib/movie";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
 import { useWatchlist } from "@/lib/movieLibrary";
-import { AFILM_AUTHOR } from "@/content/seoCatalog";
-import { toolJsonLd, useSeo } from "@/lib/seo";
+import { AFILM_ABOUT, AFILM_AUTHOR, AFILM_IMAGE } from "@/content/seoCatalog";
+import { absoluteUrl, toolJsonLd, useSeo } from "@/lib/seo";
 import { Browse, ContinueRail, Hero, MyList, ReleaseTimeline } from "@/pages/movie/Home";
 import { morph, onScreen } from "@/pages/movie/motion";
 import { Dock, Header, progressRatio, VIEWS, Wordmark } from "@/pages/movie/parts";
@@ -12,15 +12,14 @@ import { SearchOverlay } from "@/pages/movie/SearchOverlay";
 import { preloadDetails, Watch } from "@/pages/movie/Watch";
 import "@/pages/movie.css";
 
-const ABOUT = "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.";
 const MAKER = { "@type": "Organization", name: AFILM_AUTHOR };
-const SCHEMA = toolJsonLd({ name: "AFilm", description: ABOUT, path: "/movie" });
+const SCHEMA = toolJsonLd({ name: "AFilm", description: AFILM_ABOUT, path: "/movie" });
 Object.assign(SCHEMA["@graph"][0], { author: MAKER, creator: MAKER });
 
 function readRoute() {
   const params = new URLSearchParams(window.location.search);
   const view = VIEWS.some((item) => item.id === params.get("view")) ? params.get("view") : "all";
-  return { view, media: withSaved(parseMovieShareSearch(params)) };
+  return { view, media: withSaved(parseMovieLocation(window.location)) };
 }
 
 // A link only names the title. Its name and position come from this device.
@@ -39,6 +38,9 @@ function pressedPicture() {
   const card = target.closest(".af-card__open, .af-resume__open, .af-episode button");
   return card ? card.querySelector(".af-episode__art") || card : target.closest(".af-hero")?.querySelector(".af-hero__art:last-child") || null;
 }
+
+// Whether a title has its own page, asked once per title.
+const ownPages = new Map();
 
 function preview(media) {
   preloadDetails(media).catch(() => {});
@@ -83,6 +85,15 @@ export default function Movie() {
   // The page height changes with the view, so wait for layout before moving.
   const jump = useCallback((top) => { window.requestAnimationFrame(() => land(top)); }, [land]);
 
+  useEffect(() => {
+    if (!active || ownPages.has(active.id)) return;
+    fetch(`/movie/${active.id}/`, { method: "HEAD" }).then(({ ok }) => {
+      ownPages.set(active.id, ok);
+      if (parseMovieLocation(window.location)?.id !== active.id) return;
+      window.history.replaceState(window.history.state, "", buildMovieShareUrl(active, window.location.href, { ownPage: ok }));
+    }).catch(() => {});
+  }, [active]);
+
   const openSearch = useCallback(() => { track("search_open"); setSearchOpen(true); }, [track]);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
@@ -99,7 +110,7 @@ export default function Movie() {
     if (!readRoute().media) { catalogScroll.current = window.scrollY; pressed.current = picture; pressedTop.current = picture?.getBoundingClientRect().top || 0; }
     preloadDetails(next).catch(() => {});
     const history = saveMovieHistory(next);
-    window.history.pushState({}, "", buildMovieShareUrl(next, window.location.href));
+    window.history.pushState({}, "", buildMovieShareUrl(next, window.location.href, { ownPage: ownPages.get(next.id) }));
     morph(picture, () => {
       setHistory(history);
       setRoute((current) => ({ ...current, media: next, play: start === true }));
@@ -189,10 +200,15 @@ export default function Movie() {
   }, []);
   const known = useMemo(() => (active ? { ...library.find((item) => mediaKey(item) === mediaKey(active)), ...active, ...(/^(?:Movie|Show) (?:tt)?\d+$/.test(active.title || "") ? { title: library.find((item) => mediaKey(item) === mediaKey(active))?.title || "" } : {}) } : null), [active, library]);
 
-  useSeo({ title: "AFilm", description: ABOUT, path: "/movie", author: AFILM_AUTHOR, jsonLd: SCHEMA, image: "https://filzy.site/branding/afilm-og.jpg", imageAlt: "AFilm", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
+  useSeo({ title: "AFilm", description: AFILM_ABOUT, path: "/movie", author: AFILM_AUTHOR, jsonLd: SCHEMA, image: absoluteUrl(AFILM_IMAGE), imageAlt: "AFilm", robots: "noindex, nofollow, noarchive, nosnippet, noimageindex" });
   useEffect(() => {
     const place = known?.mediaType === "tv" ? ` S${known.season || 1} E${known.episode || 1}` : known?.year ? ` (${known.year})` : "";
-    document.title = known?.title ? `${known.title}${place} | AFilm` : "AFilm | Filzy";
+    document.title = known?.title ? `${known.title}${place}` : "AFilm";
+    if (!known || known.title) return undefined;
+    // Opened from a link: the name arrives with the details.
+    let current = true;
+    preloadDetails(known).then(({ title, year }) => { if (current && title) document.title = `${title}${place || (year ? ` (${year})` : "")}`; }).catch(() => {});
+    return () => { current = false; };
   }, [known]);
 
   return (

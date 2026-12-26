@@ -234,14 +234,30 @@ export function parseMovieShareSearch(search = "") {
   };
 }
 
-export function buildMovieShareUrl(media, baseUrl) {
+// Most titles have a page of their own, like /movie/tt1375666/, whose link
+// shows that film. The rest keep the older ?id= form. Both open the same way.
+export function parseMovieLocation({ pathname = "", search = "" }) {
+  const params = new URLSearchParams(search);
+  const id = pathname.match(/^\/movie\/(tt\d{5,10})\/?$/)?.[1];
+  if (id) {
+    params.set("id", id);
+    if (params.has("season")) params.set("type", "tv");
+  }
+  return parseMovieShareSearch(params);
+}
+
+export function buildMovieShareUrl(media, baseUrl, { ownPage = false } = {}) {
   const url = new URL(baseUrl);
+  url.pathname = url.pathname.replace(/\/tt\d+\/?$/, "/");
   url.search = "";
   url.hash = "";
   if (!media?.id) return url.toString();
   const mediaType = media.mediaType === "tv" ? "tv" : "movie";
-  url.searchParams.set("id", String(media.id));
-  url.searchParams.set("type", mediaType);
+  if (ownPage) url.pathname = `/movie/${media.id}/`;
+  else {
+    url.searchParams.set("id", String(media.id));
+    url.searchParams.set("type", mediaType);
+  }
   if (mediaType === "tv") {
     url.searchParams.set("season", String(Math.max(1, Number(media.season) || 1)));
     url.searchParams.set("episode", String(Math.max(1, Number(media.episode) || 1)));

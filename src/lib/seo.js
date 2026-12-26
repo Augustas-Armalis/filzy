@@ -189,7 +189,7 @@ export function useSeo({
   const completeJsonLdText = useMemo(() => withSiteEntities(jsonLdText), [jsonLdText]);
 
   useEffect(() => {
-    const fullTitle = pageTitle(title);
+    const fullTitle = author ? title : pageTitle(title);
     const url = absoluteUrl(path);
     document.title = fullTitle;
     document.documentElement.lang = "en";
@@ -198,7 +198,7 @@ export function useSeo({
     setMeta("name", "robots", robots);
     setMeta("name", "googlebot", robots);
     setMeta("property", "og:type", type);
-    setMeta("property", "og:site_name", SITE_NAME);
+    setMeta("property", "og:site_name", author ? title : SITE_NAME);
     setMeta("property", "og:locale", "en_US");
     setMeta("property", "og:title", fullTitle);
     setMeta("property", "og:description", description);

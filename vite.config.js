@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { loadFilms } from "./scripts/films.mjs";
 import {
   allSeoPages,
   DEFAULT_SOCIAL_IMAGE,
   guidePages,
   PUBLISHED_DATE,
+  AFILM_ABOUT,
   AFILM_AUTHOR,
+  AFILM_IMAGE,
   SITE_NAME,
   SITE_URL,
 } from "./src/content/seoCatalog.js";
@@ -147,13 +150,13 @@ function absoluteUrl(path = "/") {
 }
 
 function fullTitle(page) {
-  return page.title.includes(SITE_NAME) ? page.title : `${page.title} | ${SITE_NAME}`;
+  return page.author || page.title.includes(SITE_NAME) ? page.title : `${page.title} | ${SITE_NAME}`;
 }
 
 function replaceMeta(html, attribute, key, value) {
   const pattern = new RegExp(`<meta\\b(?=[^>]*\\b${attribute}=["']${key}["'])[^>]*>`, "i");
   const tag = `<meta ${attribute}="${key}" content="${escapeHtml(value)}" />`;
-  return pattern.test(html) ? html.replace(pattern, tag) : html.replace("</head>", `    ${tag}\n  </head>`);
+  return pattern.test(html) ? html.replace(pattern, () => tag) : html.replace("</head>", `    ${tag}\n  </head>`);
 }
 
 function breadcrumbItems(page) {
@@ -300,8 +303,8 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   html = replaceMeta(html, "property", "og:url", url);
   html = replaceMeta(html, "property", "og:image", page.image ? absoluteUrl(page.image) : DEFAULT_SOCIAL_IMAGE);
   if (page.image) {
-    html = replaceMeta(html, "property", "og:image:width", "1200");
-    html = replaceMeta(html, "property", "og:image:height", "630");
+    html = replaceMeta(html, "property", "og:image:width", "2400");
+    html = replaceMeta(html, "property", "og:image:height", "1260");
   }
   html = replaceMeta(html, "property", "og:image:alt", page.heading);
   html = replaceMeta(html, "name", "twitter:title", fullTitle(page));
@@ -311,6 +314,7 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   if (page.author) {
     html = replaceMeta(html, "name", "author", page.author);
     html = replaceMeta(html, "name", "creator", page.author);
+    html = replaceMeta(html, "property", "og:site_name", "AFilm");
   }
   if (page.type === "article") {
     html = replaceMeta(html, "property", "article:published_time", page.datePublished);
@@ -321,6 +325,24 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   const json = JSON.stringify(structuredData(page)).replaceAll("<", "\\u003c");
   html = html.replace(/<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/i, `<script type="application/ld+json" data-site-schema>${json}</script>`);
   html = html.replace('<div id="root"></div>', `<div id="root">${prerenderedContent(page)}</div>`);
+  return html;
+}
+
+function renderFilmHtml(home, [id, type, name, year, score, genres]) {
+  const title = year ? `${name} (${year})` : name;
+  const description = [score && `IMDb ${score}.`, genres && `${genres}.`, "Watch on AFilm."].filter(Boolean).join(" ");
+  const url = absoluteUrl(`/movie/${id}/`);
+  const art = `https://wsrv.nl/?url=images.metahub.space/background/medium/${id}/img&w=1200&h=630&fit=cover&output=jpg&q=84&default=${encodeURIComponent(absoluteUrl(AFILM_IMAGE))}`;
+  let html = home.replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escapeHtml(title)}</title>`);
+  for (const [attribute, key, value] of [
+    ["name", "description", description], ["property", "og:type", type === "tv" ? "video.tv_show" : "video.movie"], ["property", "og:site_name", "AFilm"],
+    ["property", "og:title", title], ["property", "og:description", description], ["property", "og:url", url],
+    ["property", "og:image", art], ["property", "og:image:width", "1200"], ["property", "og:image:height", "630"], ["property", "og:image:alt", name],
+    ["name", "twitter:title", title], ["name", "twitter:description", description], ["name", "twitter:image", art], ["name", "twitter:image:alt", name],
+  ]) html = replaceMeta(html, attribute, key, value);
+  html = html.replace(/<link\b(?=[^>]*\brel=["']canonical["'])[^>]*>/i, `<link rel="canonical" href="${url}" />`);
+  const about = { "@context": "https://schema.org", "@type": type === "tv" ? "TVSeries" : "Movie", name, url, image: art, ...(year && { datePublished: year }), ...(genres && { genre: genres.split(", ") }) };
+  html = html.replace(/<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/i, () => `<script type="application/ld+json" data-site-schema>${JSON.stringify(about).replaceAll("<", "\\u003c")}</script>`);
   return html;
 }
 
@@ -357,9 +379,9 @@ function seoStaticPages() {
           title: "AFilm",
           author: AFILM_AUTHOR,
           heading: "AFilm",
-          description: "Films and series, new releases first, with IMDb, Rotten Tomatoes and Metacritic scores.",
-          image: "/branding/afilm-og.jpg",
-          intro: "A focused movie and TV search with direct player access and progress stored on this device.",
+          description: AFILM_ABOUT,
+          image: AFILM_IMAGE,
+          intro: AFILM_ABOUT,
           relatedPaths: [],
         },
         {
@@ -377,6 +399,17 @@ function seoStaticPages() {
         const destination = join(outDir, page.path.slice(1), "index.html");
         await mkdir(join(destination, ".."), { recursive: true });
         await writeFile(destination, renderRouteHtml(template, page, { noindex: true, nofollow: true }), "utf8");
+      }
+
+      // A small page per film, so its link shows its own name and picture.
+      const films = await loadFilms();
+      const home = await readFile(join(outDir, "movie", "index.html"), "utf8");
+      for (let index = 0; index < films.length; index += 200) {
+        await Promise.all(films.slice(index, index + 200).map(async (film) => {
+          const folder = join(outDir, "movie", film[0]);
+          await mkdir(folder, { recursive: true });
+          await writeFile(join(folder, "index.html"), renderFilmHtml(home, film), "utf8");
+        }));
       }
 
       const notFound = {

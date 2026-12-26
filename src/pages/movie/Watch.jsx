@@ -97,7 +97,7 @@ export function Watch({ media, autoStart, related, covered, cardProps, onSelect,
   const playNext = useCallback(() => { if (next) playEpisode(next); }, [next, playEpisode]);
 
   const share = async () => {
-    const url = buildMovieShareUrl(media, window.location.href);
+    const url = buildMovieShareUrl(media, window.location.href, { ownPage: /\/tt\d+/.test(window.location.pathname) });
     onTrack("media_share", {});
     try {
       if (navigator.share && window.matchMedia("(pointer: coarse)").matches) { await navigator.share({ title: details.title, url }); return; }

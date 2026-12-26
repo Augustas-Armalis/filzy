@@ -37,7 +37,7 @@ function AnimatedRoutes() {
             <Route path="/extract/:preset" element={<Extract />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<Guide />} />
-            <Route path="/movie" element={<Movie />} />
+            <Route path="/movie/:film?" element={<Movie />} />
             <Route path="/movie/admin" element={<MovieAdmin />} />
             <Route path="/not-found" element={<NotFound />} />
             <Route path="*" element={<NotFound />} />

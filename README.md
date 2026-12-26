@@ -50,9 +50,11 @@ then only M inside the frame brings sound. Vidup also remembers a volume turned
 down to nothing, so the player says which key fixes each case.
 Trailers come from Cinemeta, and the stills are frames YouTube keeps for each one.
 
-Shared links get their own title, text and artwork from `workers/share`, which
-runs in front of `filzy.site/movie*` and rewrites the static HTML. Deploy it
-with `npx wrangler deploy` from that folder.
+Every title in `src/content/films.json` gets its own page at build time, such as
+`/movie/tt1375666/`, so a shared link shows that film's name and picture. Each
+build adds the newest and most popular titles. Refresh the saved list with
+`node scripts/films.mjs`. Titles outside it use `/movie/?id=` and share the
+general AFilm image. `workers/share` could cover those too, but is not deployed.
 
 Letterboxd gives no API access to personal projects, so films carry a button
 that opens their Letterboxd page. Ratings open the title on their own site. My

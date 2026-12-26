@@ -5,6 +5,7 @@ import {
   fetchMediaDetails,
   formatRuntime,
   parseMediaInput,
+  parseMovieLocation,
   parseMovieShareSearch,
   searchMedia,
 } from "@/lib/movie";
@@ -75,6 +76,17 @@ describe("movie player helpers", () => {
     )).toBe("https://filzy.site/movie/?id=tt4052886&type=tv&season=3&episode=7");
     expect(buildMovieShareUrl(null, "https://filzy.site/movie/?id=tt1375666&type=movie"))
       .toBe("https://filzy.site/movie/");
+  });
+
+  it("opens and builds a title's own page", () => {
+    expect(parseMovieLocation({ pathname: "/movie/tt1375666/" })).toMatchObject({ id: "tt1375666", mediaType: "movie" });
+    expect(parseMovieLocation({ pathname: "/movie/tt4052886", search: "?season=3&episode=7" })).toMatchObject({ mediaType: "tv", season: 3, episode: 7 });
+    expect(parseMovieLocation({ pathname: "/movie/", search: "?id=tt1375666&type=movie" })).toMatchObject({ id: "tt1375666" });
+    expect(parseMovieLocation({ pathname: "/movie/" })).toBeNull();
+    const here = "https://filzy.site/movie/tt1375666/";
+    expect(buildMovieShareUrl({ id: "tt0133093", mediaType: "movie" }, here, { ownPage: true })).toBe("https://filzy.site/movie/tt0133093/");
+    expect(buildMovieShareUrl({ id: "tt4052886", mediaType: "tv", season: 3, episode: 7 }, here, { ownPage: true })).toBe("https://filzy.site/movie/tt4052886/?season=3&episode=7");
+    expect(buildMovieShareUrl(null, here)).toBe("https://filzy.site/movie/");
   });
 
   it("formats player durations", () => {

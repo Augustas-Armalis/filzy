@@ -69,7 +69,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-header__nav { display: flex; gap: 4px; }
 .af-header__nav button { position: relative; z-index: 0; display: flex; height: 40px; align-items: center; gap: 8px; padding: 0 14px; border-radius: var(--radius-control); color: var(--soft); font-weight: 500; transition: color 160ms ease, background-color 160ms ease; }
 .af-header__nav button[aria-current="page"] { color: #fff; }
-.af-header__pill { position: absolute; z-index: -1; inset: 0; border-radius: var(--radius-control); background: rgba(255, 255, 255, 0.13); }
+.af-header__pill { position: absolute; z-index: -1; inset: 0; border-radius: var(--radius-control); background: rgba(255, 255, 255, 0.14); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .af-header__search { display: flex; height: 40px; align-items: center; justify-self: end; gap: 10px; padding: 0 0 0 12px; color: var(--soft); font-weight: 500; }
 .af-dock { display: none; }
 
@@ -244,7 +244,9 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
    and runs down into black. Nothing here is ever drawn over the picture. */
 .af-theatre { position: relative; z-index: 30; padding: 0 var(--edge); }
 .af-light { position: absolute; z-index: 0; inset: 0 0 auto; height: max(118svh, 74vw); overflow: hidden; pointer-events: none; -webkit-mask-image: var(--fall); mask-image: var(--fall); --fall: linear-gradient(#000 30%, #000000d9 45%, #00000085 63%, #0000003d 78%, #00000012 90%, transparent); }
-.af-light .af-art { filter: blur(56px) saturate(1.65) brightness(0.78); transform: scale(1.2); }
+.af-light .af-art { filter: blur(56px) saturate(1.65) brightness(0.78); transform: scale(1.2); transition: opacity 1100ms ease; }
+/* The house lights: down when the film starts, up again when it stops. */
+.af-watch:has(.af-stage:is([data-phase="playing"], [data-phase="loading"], [data-phase="queued"])) .af-light img.af-art[data-loaded] { opacity: 0.3; transition-duration: 2200ms; }
 /* A lower bar on film pages, so it only meets the picture once it slides under. */
 .af[data-mode="watch"] .af-topblur { height: 96px; }
 .af-stage { position: relative; z-index: 1; width: min(100%, calc((100svh - 176px) * 16 / 9)); min-width: min(100%, 640px); aspect-ratio: 16 / 9; margin: 0 auto; overflow: clip; border-radius: 20px; background: #000; }

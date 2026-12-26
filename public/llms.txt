@@ -4,10 +4,10 @@ Filzy is a browser-first collection of file tools at https://filzy.site/.
 
 ## Core tools
 
-- Beam: https://filzy.site/ — live file and folder transfer between connected devices. Filzy does not store a cloud copy of Beam files. The sender must remain online while the receiver downloads.
-- Convert: https://filzy.site/convert — browser-side conversion for supported image, video, audio, data, and subtitle formats, with batch conversion and format-specific controls.
-- Compress: https://filzy.site/compress — browser-side video, image, and audio compression by target size or percentage.
-- Extract: https://filzy.site/extract — source-aware extraction for authorized YouTube media. It shows only qualities returned for the selected source. Some media requests may use Filzy's narrow streaming proxy; muxing and audio conversion run in the browser.
+- Beam: https://filzy.site/: live file and folder transfer between connected devices. Filzy does not store a cloud copy of Beam files. The sender must remain online while the receiver downloads.
+- Convert: https://filzy.site/convert: browser-side conversion for supported image, video, audio, data, and subtitle formats, with batch conversion and format-specific controls.
+- Compress: https://filzy.site/compress: browser-side video, image, and audio compression by target size or percentage.
+- Extract: https://filzy.site/extract: source-aware extraction for authorized YouTube media. It shows only qualities returned for the selected source. Some media requests may use Filzy's narrow streaming proxy; muxing and audio conversion run in the browser.
 
 ## Important focused pages
 

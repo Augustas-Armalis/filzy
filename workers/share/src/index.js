@@ -30,7 +30,7 @@ async function artwork(id, origin) {
       return new Response(response.body, { headers: { "content-type": "image/jpeg", "cache-control": `public, max-age=${7 * DAY}` } });
     }
   }
-  return Response.redirect(`${origin}/branding/afilm-og.jpg`, 302);
+  return Response.redirect(`${origin}/branding/afilm-share.jpg`, 302);
 }
 
 function rewrite(page, preview) {
