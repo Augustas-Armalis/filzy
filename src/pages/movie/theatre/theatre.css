@@ -140,8 +140,30 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-lift button { display: grid; width: 60px; height: 60px; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.5); touch-action: none; }
 .af-lift button:active { background: #fff; color: #000; }
 .af-room__tip { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); left: max(20px, env(safe-area-inset-left)); margin: 0 !important; font-size: 14px; line-height: 44px; animation: af-fade 400ms ease both; }
+.af-room__throw { position: absolute; right: max(26px, env(safe-area-inset-right)); bottom: max(150px, calc(env(safe-area-inset-bottom) + 150px)); display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.af-room__throw:active { background: rgba(255, 255, 255, 0.3) !important; }
 .af-room__land { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); right: max(20px, env(safe-area-inset-right)); height: 44px; padding: 0 18px !important; border-radius: 12px; background: #fff !important; color: #000 !important; font-weight: 600 !important; }
-.af-room__icon[aria-pressed="true"]:is(.is-switch, :has(.lucide-audio-lines)) { background: #fff !important; color: #000 !important; }
+.af-room__icon[aria-pressed="true"]:is(.is-switch, :has(.lucide-audio-lines, .lucide-mic)) { background: #fff !important; color: #000 !important; }
+
+/* Watching together: how many are here, your microphone, and who just came in. */
+.af-room__party { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
+.af-room__here { display: inline-flex; height: 36px; align-items: center; gap: 7px; padding: 0 13px 0 11px !important; border-radius: 18px; background: rgba(255, 255, 255, 0.14); font-weight: 500 !important; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-room__here[aria-pressed="true"] { background: #fff !important; color: #000 !important; }
+.af-room__here:active { transform: scale(0.96); }
+.af-room__word { position: absolute; top: max(78px, calc(env(safe-area-inset-top) + 66px)); left: 50%; margin: 0; padding: 9px 16px; border-radius: 999px; background: rgba(12, 12, 12, 0.86); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); white-space: nowrap; animation: af-word 3400ms var(--out) both; }
+@keyframes af-word { 0% { opacity: 0; transform: translate(-50%, -8px); } 8%, 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+.af-room__return { position: absolute; bottom: max(34px, calc(env(safe-area-inset-bottom) + 14px)); left: 50%; height: 48px; padding: 0 22px !important; border-radius: 14px; background: #fff !important; color: #000 !important; font-weight: 600 !important; transform: translateX(-50%); animation: af-fade 400ms ease 300ms both; }
+.af-room__return:active { transform: translateX(-50%) scale(0.97); }
+.af-seats__friend { stroke: #000; stroke-width: 0.06px; transition: transform 260ms var(--out); pointer-events: none; }
+.af-you { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.af-face { flex: none; border-radius: 50%; }
+.af-you input { min-width: 0; height: 44px; flex: 1; padding: 0 12px; border: 0; border-radius: 12px; outline: 0; background: rgba(255, 255, 255, 0.1); color: #fff; font: inherit; font-weight: 500; }
+.af-you input::placeholder { color: var(--quiet); }
+.af-you input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.af-you button { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 12px; background: rgba(255, 255, 255, 0.1); transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-you button:active { transform: scale(0.94) rotate(-18deg); }
+.af-guests { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 14px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 14px; }
+.af-guests li { display: inline-flex; align-items: center; gap: 6px; }
 @container (max-width: 1240px) { .af-room__hint { display: none; } }
 
 /* A finger has no hover, so there is nothing to preview. */
@@ -149,12 +171,15 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 @keyframes af-hint { 0%, 100% { opacity: 0; } 14%, 80% { opacity: 1; } }
 @media (hover: hover) and (pointer: fine) {
   .af-room__icon:hover, .af-room__back:hover { background: rgba(255, 255, 255, 0.14); }
+  .af-room__here:hover, .af-you button:hover { background: rgba(255, 255, 255, 0.24); }
   .af-room__rooms button:hover { color: #fff !important; }
 }
 
 /* Upright phones and narrow windows: one column, everything in thumb's reach. */
 @container (max-aspect-ratio: 1/1) {
   .af-room__top { padding: max(10px, env(safe-area-inset-top)) 12px 60px 16px; }
+  .af-room__party { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 50px); left: 12px; margin: 0; }
+  .af-room__word { top: calc(max(10px, env(safe-area-inset-top)) + 106px); }
   .af-room__foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; background: linear-gradient(transparent, #0000008f 40%, #000000d9); padding: 90px 16px max(20px, calc(env(safe-area-inset-bottom) + 8px)); }
   .af-room__foot h2 { font-size: 32px; }
   .af-room__foot p { margin-top: 6px !important; font-size: 15px; }
@@ -188,6 +213,8 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 
 /* On a phone the words sit below the hall's own buttons, and "Stand up" at the top changes the seat. */
 @media (pointer: coarse) { .is-cinema .af-notice { top: calc(env(safe-area-inset-top) + 72px); } }
+/* With friends in, the row of people sits under the top bar on a phone: notes go below it. */
+@media (pointer: coarse) { .is-cinema:has(.af-room__party) .af-notice { top: calc(max(10px, env(safe-area-inset-top)) + 106px); } }
 @media (max-width: 760px) { .is-cinema .af-chrome__seat { display: none; } }
 @media (max-width: 440px) { .is-cinema .af-chrome__time i { display: none; } }
 

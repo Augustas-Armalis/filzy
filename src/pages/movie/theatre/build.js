@@ -64,7 +64,7 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     finish(seats) {
       seats.seats.forEach(({ x, z }) => spots.push({ x, z: z + 0.1 }));
       const shade = { texture: floorShade({ width: wide, depth, spots, spread: Math.max(0.72, pitch * 0.98) }), width: wide, depth };
-      const ground = floor.mesh(surface(shared, { map: "carpet", span: 0.5, bump: 0.75, sheen: 0.35, floor: shade, ...carpet }));
+      const ground = floor.mesh(surface(shared, { map: "carpet", span: 0.5, bump: 0.75, sheen: 0.35, gloss: 0.02, rough: 0.2, floor: shade, ...carpet }));
       ground.userData.height = heights(shared);
       group.add(ground);
       group.add(strips.mesh(emitter(shared, { color: trim, level: 1.6, always: 0.05 })));
@@ -239,7 +239,7 @@ function vilnia(room, shared, fine) {
     for (const end of [-1, 1]) { tubes.box(w - 0.1, 0.025, 0.03, x, tall - 0.46, z + end * (d / 2 - 0.04)); tubes.box(0.03, 0.025, d - 0.1, x + end * (w / 2 - 0.04), tall - 0.46, z); }
   }
   group.add(tubes.mesh(emitter(shared, { color: [1, 0.74, 0.46], level: 1.5 })), glow.mesh(wash(shared, { color: [0.3, 0.185, 0.095] }), 4));
-  hall.stage({ deep: 7.7, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3, bump: 0.012, gloss: 0.075, rough: 0.035 } });
+  hall.stage({ deep: 7.7, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3, bump: 0.012, gloss: 0.16, rough: 0.03 } });
   const lights = hall.downlights({ gap: [4.2, 6.2], reach: 12.6, from: 9.1, power: 620, extra: fine ? 150 : 50 });
   hall.speakers({ high: 9.6 });
   hall.exits();
@@ -279,7 +279,7 @@ function colossus(room, shared, fine) {
   const baffles = [];
   for (let z = 3; z < depth - 1; z += 1.25) baffles.push(place(0, tall - 0.7, z));
   group.add(instances(new Parts().box(wide - 2, 1.1, 0.12, 0, 0, 0, { round: 0.04, shade: (x, y) => 0.4 + 0.6 * (0.5 - y) }).geometry(), surface(shared, { tone: [0.03, 0.029, 0.028], map: "weave", span: 0.4, sheen: 0.3 }), baffles));
-  hall.stage({ deep: 9.8, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3.4, bump: 0.01, gloss: 0.08, rough: 0.028 } });
+  hall.stage({ deep: 9.8, material: { tone: [0.012, 0.012, 0.012], map: "plaster", span: 3.4, bump: 0.01, gloss: 0.17, rough: 0.026 } });
   const lights = hall.downlights({ gap: [5.4, 5.6], reach: 10.9, from: 10, power: 820, size: 0.12 });
   hall.speakers({ high: 13, inset: 0.85, count: 5 });
   hall.exits();
@@ -293,7 +293,7 @@ function colossus(room, shared, fine) {
 function noir(room, shared, fine) {
   const hall = bones(room, shared, { carpet: { tone: [0.02, 0.018, 0.017] }, trim: [1, 0.6, 0.32] });
   const { group, wide, tall, depth, half } = hall;
-  const lacquer = { tone: [0.008, 0.0078, 0.0076], map: "plaster", span: 3.6, bump: 0.008, gloss: 0.075, rough: 0.024 };
+  const lacquer = { tone: [0.008, 0.0078, 0.0076], map: "plaster", span: 3.6, bump: 0.008, gloss: 0.16, rough: 0.022 };
   hall.shell(surface(shared, { tone: [0.01, 0.01, 0.01] }));
   hall.lid(surface(shared, { tone: [0.006, 0.006, 0.006] }));
   hall.screenWall(surface(shared, { tone: [0.008, 0.008, 0.008], map: "weave", span: 0.4 }));
@@ -434,7 +434,7 @@ function palace(room, shared, fine) {
   const curtain = new Mesh(mergeGeometries(folds), surface(shared, { tone: [0.25, 0.013, 0.017], sheen: 0.8, curtain: true }));
   curtain.frustumCulled = false;
   group.add(curtain);
-  hall.stage({ deep: 4.6, high: 0.85, material: { ...walnut, tone: [0.07, 0.03, 0.015], span: 2.4, bump: 0.03, gloss: 0.06, rough: 0.045 } });
+  hall.stage({ deep: 4.6, high: 0.85, material: { ...walnut, tone: [0.07, 0.03, 0.015], span: 2.4, bump: 0.03, gloss: 0.12, rough: 0.04 } });
   const lights = hall.downlights({ gap: [fw / 2, fd / 2], reach: fw + 0.1, from: 3.8 + fd, power: 250, size: 0.05 });
   hall.exits();
   hall.projector(tall - 3.6);

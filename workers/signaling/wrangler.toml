@@ -16,6 +16,10 @@ class_name = "BeamRoom"
 name = "AFILM_ANALYTICS"
 class_name = "AFilmAnalytics"
 
+[[durable_objects.bindings]]
+name = "AFILM_PARTY"
+class_name = "AFilmParty"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["BeamRoom"]
@@ -23,6 +27,10 @@ new_sqlite_classes = ["BeamRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["AFilmAnalytics"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AFilmParty"]
 
 # --- TURN (optional, lights up cross-network / strict-NAT beams) -------------
 # The /turn endpoint stays dormant (returns no relay) until these two secrets

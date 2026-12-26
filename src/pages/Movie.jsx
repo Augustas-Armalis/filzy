@@ -95,7 +95,7 @@ export default function Movie() {
       const url = new URL(buildMovieShareUrl(active, window.location.href, { ownPage: ok }));
       // A premiere invite keeps its hall, row and time.
       const shared = new URLSearchParams(window.location.search);
-      ["room", "row", "at"].forEach((name) => { if (shared.has(name)) url.searchParams.set(name, shared.get(name)); });
+      ["room", "row", "at", "seat", "with"].forEach((name) => { if (shared.has(name)) url.searchParams.set(name, shared.get(name)); });
       window.history.replaceState(window.history.state, "", url);
     }).catch(() => {});
   }, [active]);

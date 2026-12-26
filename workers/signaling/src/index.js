@@ -16,6 +16,8 @@
  * until TURN_KEY_ID / TURN_KEY_SECRET secrets are set.
  */
 
+export { AFilmParty } from "./party.js";
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -23,6 +25,12 @@ export default {
     if (url.pathname.startsWith("/afilm/analytics/")) {
       if (request.method === "OPTIONS") return analyticsCors(request, new Response(null, { status: 204 }));
       return analyticsCors(request, await analyticsGateway(request, url, env));
+    }
+    // Friends who watch the same AFilm showing, see party.js.
+    const party = url.pathname.match(/^\/afilm\/party\/([a-z0-9]{10})$/);
+    if (party) {
+      if (!AFILM_ALLOWED_ORIGINS.has(request.headers.get("origin"))) return new Response("Origin not allowed.", { status: 403 });
+      return env.AFILM_PARTY.get(env.AFILM_PARTY.idFromName(party[1])).fetch(request);
     }
     if (request.method === "OPTIONS") return cors(new Response(null, { status: 204 }));
     if (url.pathname === "/" || url.pathname === "/health") {

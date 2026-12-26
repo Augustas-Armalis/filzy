@@ -5,8 +5,8 @@
   "screen" is the largest opening in the wall. The screen itself takes its shape
   inside it, and can change it while you sit there, as masking does in a cinema.
   The first hall is Auto: its screen takes the film's own shape.
-  Names are invented, sizes are not: Colossus follows the tallest film screens
-  (about 30 by 21 m), Vilnia the biggest hall in Lithuania (long curved rows of
+  Names are invented, sizes are not: Colossus follows the largest film screens
+  ever built (about 35 by 24 m, wall to wall and floor to ceiling), Vilnia the biggest hall in Lithuania (long curved rows of
   black velvet, a black ceiling full of pinpoint lights), Noir the blacked-out
   premium halls with light running along the walls, and Palace the grand
   premiere theatres in red velvet and walnut.
@@ -25,7 +25,7 @@ export const ROOMS = [
     line: "Black velvet, a ceiling of stars",
     own: true,
     aspect: 1.9,
-    screen: { width: 25.4, height: 12.4, bottom: 1 },
+    screen: { width: 28, height: 14.5, bottom: 0.9 },
     room: { width: 30, height: 16.4, back: 3.4 },
     seats: { rows: 13, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.35, first: 8.8, rowPitch: 1.3, rise: 0.42, curve: 0.013 },
     best: { row: 7, seat: 16 },
@@ -35,9 +35,9 @@ export const ROOMS = [
   {
     id: "colossus",
     name: "Colossus",
-    line: "Giant screen, seven floors tall",
+    line: "Giant screen, eight floors tall",
     aspect: 1.43,
-    screen: { width: 30, height: 21, bottom: 1 },
+    screen: { width: 34.6, height: 24.2, bottom: 0.9 },
     room: { width: 37, height: 26, back: 3.6 },
     seats: { rows: 15, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.4, first: 11, rowPitch: 1.34, rise: 0.62, curve: 0.01 },
     best: { row: 9, seat: 16 },
@@ -49,7 +49,7 @@ export const ROOMS = [
     name: "Noir",
     line: "Recliners, ribbons of light",
     aspect: 2.39,
-    screen: { width: 21, height: 9.6, bottom: 1.5 },
+    screen: { width: 24.6, height: 10.3, bottom: 1.3 },
     room: { width: 27, height: 12.6, back: 3.2 },
     seats: { rows: 9, perSide: 4, middle: 10, pitch: 1.02, aisle: 1.4, first: 8.4, rowPitch: 2.05, rise: 0.5, curve: 0.012 },
     best: { row: 4, seat: 9 },
@@ -61,7 +61,7 @@ export const ROOMS = [
     name: "Palace",
     line: "Red velvet, walnut and bronze",
     aspect: 1.85,
-    screen: { width: 21, height: 11.36, bottom: 1.9 },
+    screen: { width: 23.6, height: 12.76, bottom: 1.9 },
     room: { width: 29, height: 17.4, back: 3.6 },
     seats: { rows: 15, perSide: 7, middle: 18, pitch: 0.64, aisle: 1.35, first: 9.6, rowPitch: 1.16, rise: 0.36, curve: 0.012 },
     best: { row: 8, seat: 16 },
@@ -163,21 +163,24 @@ export function viewFrom(room, choice) {
 const tangent = (degrees) => Math.tan((degrees * Math.PI) / 360);
 
 /*
-  The camera for one seat. Looking up at a tall screen would make it lean like a
-  tall building in a photo, so the camera stays level and shifts its lens
-  instead, the way architecture photographers do. From the side the screen still
-  turns away from you a little, as it should.
+  The camera for one seat, as a person sits there. You turn your head to the
+  middle of what you see of the screen, so from the side it runs away from you
+  as it really does. From a good seat your head stays level and the screen stays
+  a clean rectangle. Further forward than that you start to look up, and the
+  screen towers over you.
 
-  The lens shows the whole screen with some room around it, but it never gets
-  wider than "most", so a seat too close still feels too close. "lift" moves the
-  picture up, as a share of half the window, to leave space for controls.
+  The lens shows the whole screen with a little room around it, but it never
+  gets wider than a person can take in at once ("most" up and down, "wide"
+  across), so a seat too close is too close: you look around to see it all.
+  "lift" moves the picture up, as a share of half the window, to leave space
+  for controls.
 */
-export function seatView(room, choice, aspect, { base = 46, most = 96, margin = 1.3, lift = 0.05, standing = false } = {}) {
+const LEVEL = 0.3;
+export function seatView(room, choice, aspect, { base = 46, most = 96, wide = 98, margin = 1.08, lift = 0.05, standing = false } = {}) {
   const eye = eyeOf(room, choice, { standing });
   const { width, height, bottom, middle } = screenOf(room);
-  const full = aimAt(eye, { x: 0, y: middle, z: 0 });
-  const yaw = full.yaw * 0.62;
-  const pitch = Math.max(0, full.pitch - 0.62);
+  const yaw = (Math.atan2(width / 2 + eye.x, eye.z) - Math.atan2(width / 2 - eye.x, eye.z)) / 2;
+  const pitch = Math.max(0, aimAt(eye, { x: 0, y: middle, z: 0 }).pitch - LEVEL);
   const sides = [];
   const ups = [];
   for (const x of [-width / 2, width / 2]) {
@@ -193,7 +196,7 @@ export function seatView(room, choice, aspect, { base = 46, most = 96, margin = 
   }
   const [left, right, low, high] = [Math.min(...sides), Math.max(...sides), Math.min(...ups), Math.max(...ups)];
   const need = Math.max(tangent(base), ((right - left) / 2 / aspect) * (aspect < 1 ? 1.03 : margin), ((high - low) / 2) * (margin + Math.abs(lift)));
-  const half = Math.min(tangent(most), need);
+  const half = Math.min(tangent(most), tangent(wide) / aspect, need);
   return { eye, yaw, pitch, lens: (Math.atan(half) * 360) / Math.PI, shiftX: (left + right) / 2, shiftY: (low + high) / 2 - lift * half };
 }
 

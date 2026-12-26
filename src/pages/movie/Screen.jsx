@@ -145,6 +145,11 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     idle.current = window.setTimeout(sleep, IDLE_MS);
   }, []);
   const rest = useCallback(() => setChrome(false), []);
+  // The mouse arrow goes away when the mouse has been still for a moment.
+  const [still, setStill] = useState(false);
+  const stillTimer = useRef(0);
+  const stir = useCallback(() => { setStill(false); window.clearTimeout(stillTimer.current); stillTimer.current = window.setTimeout(() => setStill(true), 3200); }, []);
+  useEffect(() => () => window.clearTimeout(stillTimer.current), []);
   useEffect(() => preconnect(VIDUP_ORIGIN), []);
   useEffect(() => { wake(); return () => { window.clearTimeout(idle.current); window.clearTimeout(clickTimer.current); window.clearTimeout(seekTimer.current); window.clearTimeout(queue.current.timer); }; }, [wake]);
   useEffect(() => { if (autoStart) loads.push(Date.now()); }, []);
@@ -437,11 +442,12 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   useEffect(() => () => setWatching(null), []);
 
   const act = (action) => (event) => { event.stopPropagation(); action(); wake(); if (event.detail > 0) window.setTimeout(focusFrame, 0); };
-  const pressSurface = (event) => {
+  // "tapped" comes from the theatre, which has already told a tap from a swipe.
+  const pressSurface = (event, tapped = false) => {
     if (waiting) { toggle(); return; }
     if (event.pointerType === "touch" || event.pointerType === "pen") {
       // A swipe or a pinch is not a tap.
-      if (event.type === "pointerup" && Math.hypot(event.clientX - pressedAt.current.x, event.clientY - pressedAt.current.y) > 14) return;
+      if (!tapped && event.type === "pointerup" && Math.hypot(event.clientX - pressedAt.current.x, event.clientY - pressedAt.current.y) > 14) return;
       if (chrome) setChrome(false); else wake();
       const quick = Date.now() - lastTap.current < 300;
       lastTap.current = quick ? 0 : Date.now();
@@ -472,12 +478,12 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     <div className="af-theatre">
       <div
         ref={stage}
-        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome")}
+        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome", still && guarded && (step || ["playing", "loading", "queued"].includes(phase)) && "is-idle")}
         style={film ? { "--film": film.toFixed(3) } : undefined}
         data-phase={phase}
         data-shape={guarded && !source.captions ? shape : "original"}
         data-step={step || undefined}
-        onPointerMove={(event) => { if (event.pointerType === "mouse" && !step) wake(); }}
+        onPointerMove={(event) => { if (event.pointerType !== "mouse") return; stir(); if (!step) wake(); }}
         onPointerLeave={(event) => { if (event.pointerType === "mouse" && phase === "playing") setChrome(false); }}
       >
         {phase !== "held" && phase !== "queued" && !waiting && (
@@ -494,7 +500,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {cinema && Theatre && (
           <Theatre
             stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
-            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={pressSurface} onStart={startFilm} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
+            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
@@ -550,7 +556,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
               <div className="af-sound" onPointerEnter={(event) => { if (event.pointerType === "mouse") focusFrame(); }}>
                 <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
                 {/* Vidup takes its volume from its own keys only, so this shows the level and the keys. */}
-                {volume != null && !touchOnly && <span className="af-sound__level" role="img" aria-label={`Volume ${audible ? volume : 0}%, change it with the up and down arrow keys`}><i style={{ "--level": audible ? volume / 100 : 0 }} /><b>{audible ? volume : 0}%</b><kbd>↑</kbd><kbd>↓</kbd></span>}
+                {volume != null && !touchOnly && <span className="af-sound__level" role="img" aria-label={`Volume ${audible ? volume : 0}%, change it with the up and down arrow keys`}><b>{audible ? volume : 0}%</b><em>keys</em><kbd>↑</kbd><kbd>↓</kbd></span>}
               </div>
               <span className="af-chrome__time">{formatRuntime(shownTime)}<i>{clock.duration ? formatRuntime(clock.duration) : "–:––"}</i></span>
               <button type="button" onClick={act(() => open(live.current.time, { captions: !source.captions }))} aria-pressed={source.captions} aria-label="English captions" data-tip={source.captions ? "Captions on" : "Captions off"}>{source.captions ? <Captions {...icon} size={21} /> : <CaptionsOff {...icon} size={21} />}</button>

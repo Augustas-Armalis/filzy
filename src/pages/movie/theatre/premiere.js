@@ -2,8 +2,9 @@ import { buildMovieShareUrl } from "@/lib/movie";
 import { clampSeat, ROOMS, rowLetter } from "@/pages/movie/theatre/rooms";
 
 /*
-  A premiere is only a link: film, room, row and start time. Nothing is shared
-  between the people who open it, each browser counts down by its own clock.
+  A premiere is a link: film, room, row and start time, and each browser counts
+  down by its own clock. A link made to watch together also carries a code and
+  the host's seat, see party.js.
 */
 const HOUR = 3_600_000;
 const FAR = 90 * 24 * HOUR;
@@ -21,11 +22,13 @@ export function timeOf(stamp) {
   return stampOf(time) === stamp ? time : null;
 }
 
-export function buildPremiereUrl(media, { room, row, at }, baseUrl) {
+export function buildPremiereUrl(media, { room, row, seat, at, party }, baseUrl) {
   const url = new URL(buildMovieShareUrl(media, baseUrl, { ownPage: /\/tt\d+/.test(new URL(baseUrl).pathname) }));
   url.searchParams.set("room", room);
   url.searchParams.set("row", rowLetter(row));
   url.searchParams.set("at", stampOf(at));
+  // Friends who open it sit down around this seat, and all meet under this code.
+  if (party) { url.searchParams.set("seat", String(seat)); url.searchParams.set("with", party); }
   return url.toString();
 }
 
@@ -35,7 +38,10 @@ export function parsePremiere(search, now = Date.now()) {
   if (at == null || at - now > FAR) return null;
   const room = ROOMS.find((item) => item.id === params.get("room")) || ROOMS[0];
   const letter = /^[A-Z]$/i.test(params.get("row") || "") ? params.get("row").toUpperCase().charCodeAt(0) - 65 : room.best.row;
-  return { at, room: room.id, row: clampSeat(room, { row: letter, seat: 1 }).row };
+  const plain = { at, room: room.id, row: clampSeat(room, { row: letter, seat: 1 }).row };
+  const party = params.get("with");
+  if (!/^[a-z0-9]{10}$/.test(party || "")) return plain;
+  return { ...plain, party, seat: clampSeat(room, { row: plain.row, seat: /^\d{1,2}$/.test(params.get("seat") || "") ? Number(params.get("seat")) : room.best.seat }).seat };
 }
 
 export function lengthOf(runtime) {

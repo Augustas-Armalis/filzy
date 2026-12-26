@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Share2 } from "lucide-react";
+import { Check, Dices, Mic, Share2 } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
 import { icon } from "@/pages/movie/parts";
 import { CINEMA } from "@/pages/movie/theatre/cinema";
+import { paintPortrait } from "@/pages/movie/theatre/faces";
 import { handheld } from "@/pages/movie/theatre/motion";
+import { nameOf, newLook } from "@/pages/movie/theatre/party";
 import { countdownText, premiereState, quickTimes, whenText } from "@/pages/movie/theatre/premiere";
 import { rowLetter } from "@/pages/movie/theatre/rooms";
 import { cn } from "@/lib/cn";
@@ -33,7 +35,7 @@ export function RoomPanel({ feel, onFeel, move, moveNote, onMove, touch, boom, b
   return (
     <Panel label="Hall" onClose={onClose}>
       {move != null && <Toggle label={`Look by moving the ${handheld()}`} note={moveNote || "Turn it like a window into the hall"} on={move} disabled={!feel.room} onChange={onMove} />}
-      {(CINEMA || !touch) && <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Deep bass, the hall's echo and light from the film itself. Chrome asks to share this tab" : "Needs Chrome on a computer")} on={boom} disabled={!CINEMA} onChange={onBoom} />}
+      {(CINEMA || !touch) && <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Deeper bass and the hall's echo, moving with you. Chrome shows its sharing bar while this is on" : "Needs Chrome on a computer")} on={boom} disabled={!CINEMA} onChange={onBoom} />}
       <Toggle label="Cinema hall" note="Off leaves only the film" on={feel.room} onChange={change("room")} />
       <label className={cn("af-panel__row af-panel__dial", !feel.room && "is-off")}>
         <span>House lights</span>
@@ -41,7 +43,7 @@ export function RoomPanel({ feel, onFeel, move, moveNote, onMove, touch, boom, b
       </label>
       <Toggle label="Screen glow" note="Colours from the artwork" on={feel.glow} disabled={!feel.room} onChange={change("glow")} />
       <Toggle label="Seats in front" on={feel.rows} disabled={!feel.room} onChange={change("rows")} />
-      <Toggle label="People" note="Drawn, not real guests" on={feel.people} disabled={!feel.room} onChange={change("people")} />
+      <Toggle label="Extras" note="Drawn guests in the other seats" on={feel.extras} disabled={!feel.room} onChange={change("extras")} />
       <Toggle label="Opening sound" note="Chords as you enter and the lights go down" on={feel.swell} onChange={change("swell")} />
       {!touch && <Toggle label="Live reflections" note="The film mirrored in the hall" on={feel.live} disabled={!feel.room} onChange={change("live")} />}
       <Toggle label="Room tone" note="Quiet air, apart from the film" on={feel.tone} onChange={change("tone")} />
@@ -51,19 +53,26 @@ export function RoomPanel({ feel, onFeel, move, moveNote, onMove, touch, boom, b
 
 const localInput = (time) => { const date = new Date(time); return new Date(time - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 
-export function PremierePanel({ premiere, room, row, length, now, copied, onShare, onCancel, onClose }) {
+function Face({ look, size = 40 }) {
+  const node = useRef(null);
+  useEffect(() => { if (node.current) paintPortrait(node.current, look); }, [look]);
+  return <canvas ref={node} className="af-face" width={size * 2} height={size * 2} style={{ width: size, height: size }} aria-hidden="true" />;
+}
+
+export function PremierePanel({ premiere, room, row, length, now, copied, people = [], me, hosting, show, onMe, onShare, onCancel, onClose }) {
   const [choices] = useState(() => quickTimes());
   const [at, setAt] = useState(() => (premiere && premiere.at > Date.now() ? premiere.at : choices[1].at));
   const state = premiereState(premiere, now, length);
-  const active = Boolean(premiere) && state.phase !== "over";
+  const active = Boolean(premiere) && (Boolean(show) || state.phase !== "over");
+  const others = people.filter((person) => !person.me);
   const custom = !choices.some((choice) => choice.at === at);
   const earliest = useMemo(() => localInput(Date.now()), []);
   const late = at <= now;
   return (
     <Panel label="Premiere" onClose={onClose}>
-      <h3>Premiere</h3>
+      <h3>Watch together</h3>
       {active ? (
-        <p>{state.phase === "waiting" ? `${whenText(premiere.at, now)}, in ${countdownText(state.left)}` : `Running, now at ${formatRuntime(state.elapsed)}`}</p>
+        <p>{show ? (show.playing ? "The film is running" : "The host paused the film") : state.phase === "waiting" ? `${whenText(premiere.at, now)}, in ${countdownText(state.left)}` : `Running, now at ${formatRuntime(state.elapsed)}`}</p>
       ) : (
         <>
           <div className="af-panel__times" role="group" aria-label="Start time">
@@ -72,7 +81,18 @@ export function PremierePanel({ premiere, room, row, length, now, copied, onShar
           </div>
         </>
       )}
-      <p className="af-panel__small">{room.name}, row {rowLetter(row)}. Friends open the link, pick their own seat, and the film starts for everyone at the same moment. You won't see each other here.</p>
+      <div className="af-you">
+        <Face look={me.look} size={44} />
+        <input type="text" aria-label="Your name" maxLength={18} placeholder={nameOf(me.look)} value={me.name} autoComplete="off" spellCheck={false} onChange={(event) => onMe({ name: event.target.value })} />
+        <button type="button" aria-label="Another face" title="Another face" onClick={() => onMe({ look: newLook() })}><Dices {...icon} size={20} /></button>
+      </div>
+      {others.length > 0 && (
+        <ul className="af-guests" aria-label="Here now">
+          {others.slice(0, 12).map((person) => <li key={person.id}><Face look={person.look} size={24} />{person.name}{person.host ? ", host" : ""}{person.mic && <Mic {...icon} size={14} aria-label="talking" />}</li>)}
+          {others.length > 12 && <li>and {others.length - 12} more</li>}
+        </ul>
+      )}
+      <p className="af-panel__small">{room.name}, row {rowLetter(row)}. Friends who open the link sit down beside you. You see and hear each other, and the film runs for everyone at once. {premiere?.party && !hosting ? "The host starts and pauses it." : "You start and pause it for everyone, at any time."} Names and voices only pass through, nothing is saved.</p>
       <div className="af-panel__actions">
         <button type="button" className="af-button is-primary" disabled={!active && late} onClick={() => onShare(active ? premiere.at : at)}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : !active && late ? "Pick a later time" : "Share link"}</span></button>
         {active && <button type="button" className="af-button" onClick={onCancel}>End it for me</button>}

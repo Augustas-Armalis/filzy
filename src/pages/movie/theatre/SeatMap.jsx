@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useRef } from "react";
+import { lookOf } from "@/pages/movie/theatre/faces";
 import { rowZ, screenOf, seatName, seatNear, seatsPerRow, seatX } from "@/pages/movie/theatre/rooms";
 import { isTurned } from "@/pages/movie/theatre/turned";
 
@@ -18,7 +19,7 @@ const Seats = memo(function Seats({ room }) {
   return <g className="af-seats__all">{marks}</g>;
 });
 
-export function SeatMap({ room, seat, aimed, onSeat, onAim }) {
+export function SeatMap({ room, seat, aimed, friends = [], onSeat, onAim }) {
   const svg = useRef(null);
   const box = useMemo(() => {
     const last = seatsPerRow(room);
@@ -48,7 +49,7 @@ export function SeatMap({ room, seat, aimed, onSeat, onAim }) {
       viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}
       style={{ aspectRatio: box.width / box.height }}
       role="img"
-      aria-label={`Seat map, ${seatName(seat)} chosen. Arrow keys move between seats.`}
+      aria-label={`Seat map, ${seatName(seat)} chosen${friends.length > 1 ? `, ${friends.length - 1} ${friends.length === 2 ? "friend" : "friends"} seated` : ""}. Arrow keys move between seats.`}
       onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); onSeat(near(event)); }}
       onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) onSeat(near(event)); else if (event.pointerType === "mouse") onAim(near(event)); }}
       onPointerLeave={() => onAim(null)}
@@ -56,6 +57,7 @@ export function SeatMap({ room, seat, aimed, onSeat, onAim }) {
       <path className="af-seats__screen" d={`M ${-screen} ${box.screen + 0.25} Q 0 ${box.screen - 0.25} ${screen} ${box.screen + 0.25}`} vectorEffect="non-scaling-stroke" />
       <Seats room={room} />
       {aimed && <g className="af-seats__aimed" style={spot(aimed)}><rect x={-size / 2} y={-size / 2} width={size} height={size} rx={size * 0.3} /></g>}
+      {friends.filter((friend) => !friend.me).map((friend) => <circle key={friend.id} className="af-seats__friend" style={spot(friend)} r={size * 0.5} fill={lookOf(friend.look).shirtCss} />)}
       <g className="af-seats__mine" style={spot(seat)}>
         <rect x={-size * 0.62} y={-size * 0.62} width={size * 1.24} height={size * 1.24} rx={size * 0.36} />
       </g>

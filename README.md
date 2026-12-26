@@ -73,8 +73,20 @@ seat you look at. In Chrome on a computer the floor mirrors the playing film: a
 backdrop filter in `mirror.js` flips the pixels under it, and the page never reads
 them. Safari and phones mirror the artwork instead.
 
-A premiere is only a link with the film, hall, row and time. Every browser starts
-the film by its own clock, and late arrivals join at the elapsed second.
+A premiere is a link with the film, hall, row, time and a showing code. Everyone
+who opens it joins the same showing (`party.js`, served by `AFilmParty` in
+`workers/signaling/src/party.js`): they get seats beside the host and show up as
+drawn people with popcorn (`friends.js`, `faces.js`). Heads turn live, people who
+fly are seen flying, E throws popcorn, and the microphone gives voice chat that
+comes from where each person is (`voice.js`, peer to peer). The person who made
+the link is the host: only they start, pause and seek, and everyone follows. The
+server keeps the showing in memory only. No names, ids or addresses are stored.
+
+Seat views are real: `seatView` in `rooms.js` turns the head to the middle of the
+screen and caps the lens, so front and side seats crop and skew the picture as
+they would in a hall. Cinema sound (`cinema.js`) needs Chrome on a computer,
+because it reads the tab's own sound, and Chrome shows its sharing bar for that.
+The player's volume cannot be set from the page, only read.
 
 ## AFilm analytics
 

@@ -67,7 +67,7 @@ export function createShared() {
   };
 }
 
-const FINISH = /* glsl */ `
+export const FINISH = /* glsl */ `
   uniform float uPresence;
   uniform float uTime;
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -556,13 +556,13 @@ export function mirror(shared, deep) {
     fragmentShader: `uniform float uLive; uniform float uPresence; uniform vec3 uScreen; uniform float uDeep; varying vec3 vAt;
       void main() {
         float facing = max(normalize(cameraPosition - vAt).y, 0.0);
-        float shine = 0.13 + 0.82 * pow(1.0 - facing, 3.0);
+        float shine = 0.24 + 0.74 * pow(1.0 - facing, 2.6);
         // Only where a real ray would meet the film, and softer at its edges.
         vec3 ray = reflect(normalize(vAt - cameraPosition), vec3(0.0, 1.0, 0.0));
         float side = abs(vAt.x + ray.x * vAt.z / max(-ray.z, 0.02)) / (uScreen.x * 0.5);
         float soft = 0.05 + vAt.z * 0.035;
         shine *= 1.0 - smoothstep(1.0 - soft * 2.0, 1.0, side);
-        shine *= 1.0 - smoothstep(0.35, 1.0, vAt.z / uDeep);
+        shine *= 1.0 - smoothstep(0.62, 1.0, vAt.z / uDeep);
         gl_FragColor = vec4(0.0, 0.0, 0.0, shine * uLive * uPresence);
       }`,
     uniforms: { ...pick(shared, ["uLive", "uPresence", "uScreen"]), uDeep: { value: deep } },
@@ -573,10 +573,14 @@ export function mirror(shared, deep) {
 export function spillOver(shared) {
   return new ShaderMaterial({
     ...seeThrough,
-    vertexShader: "varying vec2 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xy; gl_Position = projectionMatrix * viewMatrix * at; }",
-    fragmentShader: `uniform float uLive; uniform float uPresence; uniform vec3 uScreen; varying vec2 vAt;
+    vertexShader: "varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }",
+    fragmentShader: `uniform float uLive; uniform float uPresence; uniform vec3 uScreen; varying vec3 vAt;
       void main() {
-        vec2 beyond = max(abs(vec2(vAt.x, vAt.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
+        // This sheet hangs a little in front of the wall, so follow the eye's ray on to the wall
+        // itself. Otherwise a hair of unlit wall shows along the picture's edge.
+        vec3 ray = vAt - cameraPosition;
+        vec2 hit = vAt.xy - ray.xy * (vAt.z / min(ray.z, -0.0001));
+        vec2 beyond = max(abs(vec2(hit.x, hit.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
         float far = length(beyond) / uScreen.y;
         if (far <= 0.0) discard;
         gl_FragColor = vec4(0.0, 0.0, 0.0, (0.34 * exp(-far * 16.0) + 0.4 * exp(-far * 5.0)) * uLive * uPresence);

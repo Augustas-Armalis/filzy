@@ -309,6 +309,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-overlay[open] .af-chrome { padding: 140px 40px 26px; background: linear-gradient(transparent, #000 62%); }
 .af-stage__guard { position: absolute; z-index: 1; inset: 0; pointer-events: auto; }
 .af-stage:not(.has-chrome) .af-stage__guard { cursor: none; }
+.af-stage.is-idle, .af-stage.is-idle * { cursor: none !important; }
 .af-stage__cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; overflow: hidden; background: #000; pointer-events: none; animation: af-fade 200ms ease both; }
 .af-stage__cover > .af-art { position: absolute; inset: 0; opacity: 0.42; transition: opacity 600ms ease, transform 1400ms var(--out); }
 .af-stage__cover:not(.is-poster) { background-image: none !important; }
@@ -363,9 +364,8 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-chrome__sound { display: flex !important; align-items: center; gap: 7px; padding: 0 10px !important; }
 .af-sound { display: flex; align-items: center; }
 .af-sound__level { display: flex; max-width: 0; align-items: center; gap: 5px; overflow: hidden; opacity: 0; font-size: 13px; font-variant-numeric: tabular-nums; transition: max-width 320ms var(--out), opacity 160ms ease; }
-.af-sound__level i { position: relative; flex: none; width: 72px; height: 4px; margin-left: 4px; overflow: hidden; border-radius: 2px; background: rgba(255, 255, 255, 0.26); }
-.af-sound__level i::after { position: absolute; inset: 0; border-radius: 2px; background: #fff; transform: scaleX(var(--level)); transform-origin: 0 50%; transition: transform 160ms var(--out); content: ""; }
-.af-sound__level b { min-width: 40px; padding-left: 4px; font-weight: 500; }
+.af-sound__level b { min-width: 40px; padding-left: 6px; font-weight: 500; }
+.af-sound__level em { color: var(--quiet); font-style: normal; }
 .af-chrome__time { margin: 0 auto 0 10px; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .af-chrome__time i { margin-left: 10px; color: var(--quiet); font-style: normal; }
 .af-notice { position: absolute; z-index: 4; pointer-events: auto; top: 18px; left: 50%; display: flex; max-width: calc(100% - 32px); min-height: 40px; align-items: center; gap: 7px; padding: 0 14px; border-radius: var(--radius-control); background: rgba(16, 16, 16, 0.92); font-size: 14px; white-space: nowrap; transform: translateX(-50%); animation: af-notice 420ms var(--out) both; }

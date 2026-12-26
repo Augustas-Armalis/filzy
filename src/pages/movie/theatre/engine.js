@@ -2,6 +2,7 @@ import { BufferAttribute, CanvasTexture, LinearFilter, HalfFloatType, LinearMipm
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
+import { Corn, Friends } from "@/pages/movie/theatre/friends";
 import { hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
@@ -94,6 +95,13 @@ export class RoomEngine {
     this.still = new Mesh(new PlaneGeometry(1, 1), pictured(this.shared));
     this.still.visible = false;
     this.scene.add(this.opening, this.still, ...this.masks);
+    // The friends you watch with, see friends.js.
+    this.friends = new Friends(this.shared, { calm, fine: !light });
+    this.corn = new Corn(this.shared);
+    this.scene.add(this.friends.mesh, this.corn.mesh);
+    this.party = [];
+    // The longest wait between two pictures while friends are in the hall, 0 for none.
+    this.lively = 0;
     this.peek = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
     this.peek.rotation.order = "YXZ";
     this.above = new OrthographicCamera(-1, 1, 1, -1, 0.1, 80);
@@ -109,7 +117,8 @@ export class RoomEngine {
   resize(width, height, density = window.devicePixelRatio || 1) {
     if (!width || !height) return;
     this.size = { width, height };
-    this.density = Math.min(density, width < 900 ? 2 : 1.75);
+    // As sharp as the display, up to about six and a half million points a picture.
+    this.density = Math.min(density, Math.max(1, Math.min(2, Math.sqrt(6.5e6 / (width * height)))));
     // A small screen never drops so far that edges turn to steps.
     this.least = width < 900 ? 0.7 : 0.5;
     this.renderer.setPixelRatio(this.density * this.ratio * (this.light ? 0.75 : 1));
@@ -135,6 +144,7 @@ export class RoomEngine {
     const { lamps, lampColor, ambient, down, downEdge } = this.rooms.get(room.id);
     this.seating = this.rooms.get(room.id).seating;
     this.hot = []; this.preview(null);
+    this.crowd(this.party);
     shared.uDown.value.set(...down);
     shared.uDownEdge.value.set(...downEdge);
     shared.uLamp.value.forEach((slot, index) => slot.set(...(index < Math.min(LAMPS, lamps.length) ? lamps[index] : [0, 0, 0, 0])));
@@ -147,6 +157,24 @@ export class RoomEngine {
     this.opening.position.set(0, middle, 0);
     this.still.position.copy(this.opening.position);
     this.screen = { width, height, bottom, middle };
+    this.wake();
+  }
+
+  // Who sits in this hall with you. Their seats are theirs, no drawn guest stays in them.
+  // A handful of popcorn from somebody's hand. Without a place it leaves from their head.
+  toss(by, from, yaw, pitch) {
+    const start = from || this.friends.where(by);
+    if (!start) return;
+    this.corn.toss(start, yaw, pitch, by);
+    this.wake();
+  }
+  crowd(people) {
+    this.party = people;
+    if (!this.room) return;
+    const here = people.filter((person) => person.hall === this.room.id);
+    this.friends.set(this.room, here);
+    this.seating.reserve(here);
+    this.shaded = "";
     this.wake();
   }
 
@@ -310,7 +338,7 @@ export class RoomEngine {
     const buffer = renderer.getDrawingBufferSize(this.point);
     const across = Math.min(pane.width, buffer.x); const up = Math.min(pane.height, buffer.y);
     if (!across || !up) return;
-    const view = seatView(this.room, this.peeking, across / up, { base: 44, margin: 1.16, lift: 0.08 });
+    const view = seatView(this.room, this.peeking, across / up, { lift: 0.07 });
     lensUp(peek, view, across / up);
     peek.position.set(view.eye.x, view.eye.y, view.eye.z);
     peek.rotation.set(view.pitch, view.yaw, 0);
@@ -356,15 +384,19 @@ export class RoomEngine {
     for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
     if (this.fly(delta)) moving = true;
     if (this.warm(delta)) moving = true;
+    if (this.friends.step(delta)) moving = true;
+    if (this.corn.step(delta, this.room, () => this.friends.heads(), (head, kernel) => { this.friends.bonk(head.id); this.onBonk?.(head, kernel.by); })) moving = true;
+    // People who eat and look around need a moving picture. Not while you watch the film.
+    const lively = this.lively > 0 && !this.calm && this.friends.shown && this.springs.presence.value > 0.01 && now - this.lastDrawn > this.lively;
     if (this.coming && this.springs.melt.value === 1) this.settle();
     if (this.drifting && !this.calm) moving = true;
     // Colours breathe slowly while a film plays. Ten drawings a second are
     // plenty for that, the rest of the time the room costs nothing.
     const breathing = this.flicker && !this.calm && !this.light && this.springs.glow.value > 0.01 && this.springs.presence.value > 0.01;
     this.shared.uTime.value += delta;
-    if (moving || (breathing && now - this.lastDrawn > 95)) { this.draw(); this.lastDrawn = now; }
+    if (moving || (breathing && now - this.lastDrawn > 95) || lively) { this.draw(); this.lastDrawn = now; }
     if (moving) this.measure(gap);
-    if (moving || breathing) this.schedule(); else this.last = 0;
+    if (moving || breathing || (this.lively > 0 && !this.calm && this.friends.shown)) this.schedule(); else this.last = 0;
   }
 
   // The hall from straight above, how high everything stands. Drawn again only
@@ -431,6 +463,10 @@ export class RoomEngine {
     shared.uMine.value.z = Math.max(0, Math.min(2, s.ahead.value));
     shared.uMine.value.w = s.people.value;
     this.seating.people.visible = s.people.value > 0.001;
+    this.friends.mesh.visible = s.presence.value > 0.01;
+    this.corn.mesh.visible = this.friends.mesh.visible;
+    // While you fly, your own body flies with you.
+    this.friends.carry(this.flight ? camera.position : null, camera.rotation.y);
     this.seating.sort(camera.position);
     shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.heights();
@@ -439,6 +475,7 @@ export class RoomEngine {
     this.drawPreview();
     this.renderer.render(this.scene, camera);
     this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
+    this.onEars?.(camera.position, camera.rotation.y, camera.rotation.x);
   }
 
   mask(across, up, at) {
@@ -464,6 +501,7 @@ export class RoomEngine {
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
     this.map?.dispose();
+    this.friends.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
