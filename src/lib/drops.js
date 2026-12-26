@@ -1,4 +1,4 @@
-import { flattenTransferItems, hostedTransferId } from "./transferCompanion";
+import { TransferError, flattenTransferItems, hostedTransferId, withRetry } from "./transferCompanion";
 
 const DROP_API = import.meta.env.VITE_DROP_API || "https://filzy-signaling.sendfilzy-cdf.workers.dev";
 
@@ -12,10 +12,10 @@ async function request(path, options = {}) {
   try {
     response = await fetch(`${DROP_API}${path}`, { ...options, headers: { "content-type": "application/json", ...options.headers } });
   } catch {
-    throw new Error("The Filzy link service could not be reached.");
+    throw new TransferError("The Filzy link service could not be reached.", { code: "OFFLINE" });
   }
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "The Filzy link could not be created.");
+  if (!response.ok) throw new TransferError(payload.error || "The Filzy link could not be created.", { status: response.status });
   return payload;
 }
 
@@ -23,16 +23,18 @@ export async function createDropShare({ transfer, items, note, expiresInDays, pa
   const id = shortId();
   const transferId = transfer.access?.transferId || hostedTransferId(transfer.transferUrl);
   const files = flattenTransferItems(items).map((file) => ({ name: file.name, size: file.size, kind: file.type || "file" }));
-  await request(`/drop/${id}/init`, {
+  await withRetry(() => request(`/drop/${id}/init`, {
     method: "POST",
     body: JSON.stringify({ transferId, files, access: transfer.access, note, expiresInDays, password, maxDownloads }),
-  });
+  }).catch((error) => {
+    if (error.status !== 409) throw error; // a lost first answer: the link already exists
+  }), { attempts: 5 });
   return { id, shareUrl: `${window.location.origin}/d/${id}` };
 }
 
 export function getDropShare(id, accessToken = "") {
   const query = accessToken ? `?access=${encodeURIComponent(accessToken)}` : "";
-  return request(`/drop/${encodeURIComponent(id)}${query}`);
+  return withRetry(() => request(`/drop/${encodeURIComponent(id)}${query}`), { attempts: 4 });
 }
 
 export function unlockDropShare(id, password) {

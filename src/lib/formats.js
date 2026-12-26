@@ -243,10 +243,9 @@ export function pickerCatalog(enabledValues, mode = "output") {
   const enabled = enabledValues instanceof Set ? enabledValues : new Set(enabledValues || []);
   return FORMAT_CATALOG.map((format) => ({
     ...format,
-    // Every catalog format can be selected as an input. Output capability is
-    // stricter and communicated in-place with disabled “Soon” entries.
+    // Inputs need at least one format to convert into.
     disabled: mode === "input"
-      ? false
+      ? !format.inputAvailable && !(format.value in OUTPUTS_BY_SOURCE) && !formatByValue(format.value)
       : !enabled.has(format.value) && !enabled.has(normalizeFormatValue(format.value)),
   }));
 }

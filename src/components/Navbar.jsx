@@ -95,7 +95,7 @@ export function Navbar() {
   return (
     <nav
       aria-label="Main navigation"
-      className="filzy-nav pointer-events-auto fixed left-[10px] right-[10px] top-[10px] z-30 flex items-center justify-between lg:left-4 lg:right-4 lg:top-4"
+      className="filzy-nav pointer-events-auto fixed left-[max(10px,env(safe-area-inset-left))] right-[max(10px,env(safe-area-inset-right))] top-[calc(10px+env(safe-area-inset-top))] z-30 flex items-center justify-between lg:left-4 lg:right-4 lg:top-4"
     >
       <Logo />
 

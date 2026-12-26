@@ -31,7 +31,6 @@ class BroadcastChannelSignaling {
   constructor(beamId, selfId) {
     this.selfId = selfId;
     this.cb = null;
-    this.ready = Promise.resolve();
     this.bc = new BroadcastChannel(`filzy-beam-${beamId}`);
     this.bc.onmessage = (e) => {
       const env = e.data;
@@ -62,18 +61,17 @@ class MqttSignaling {
     this.queue = [];
     this.up = false;
     this.client = null;
-    let resolveReady;
-    this.ready = new Promise((r) => (resolveReady = r));
+    this.closed = false;
     // Lazy-load mqtt so it never bloats the initial page — only when beaming.
     import("mqtt")
       .then(({ default: mqtt }) => {
+        if (this.closed) return;
         this.client = mqtt.connect(broker, { reconnectPeriod: 2000, connectTimeout: 8000 });
         this.client.on("connect", () => {
           this.client.subscribe(this.topic, () => {});
           this.up = true;
           for (const m of this.queue) this.pub(m);
           this.queue = [];
-          resolveReady();
         });
         this.client.on("message", (_topic, payload) => {
           try {
@@ -86,7 +84,7 @@ class MqttSignaling {
         });
         this.client.on("error", () => {});
       })
-      .catch(() => resolveReady()); // don't block if mqtt fails to load
+      .catch(() => {}); // the relay Worker still carries the handshake
   }
   pub(m) {
     try {
@@ -97,35 +95,58 @@ class MqttSignaling {
   }
   send(msg) {
     if (this.up) this.pub(msg);
-    else this.queue.push(msg);
+    else if (this.queue.push(msg) > 60) this.queue.shift();
   }
   onMessage(cb) {
     this.cb = cb;
   }
   close() {
+    this.closed = true;
     try {
-      this.client.end(true);
+      this.client?.end(true);
     } catch {
       /* noop */
     }
   }
 }
 
+/* A share link can sit open for hours before anyone uses it, and phones and
+   routers drop idle sockets without telling either side. So this socket pings,
+   reconnects with backoff, and can be told to check itself when the tab wakes. */
+const PING_EVERY = 25_000;
+
 class WebSocketSignaling {
   constructor(url, beamId, selfId) {
     this.selfId = selfId;
     this.cb = null;
+    this.openCb = null;
     this.queue = [];
-    const full = `${url.replace(/\/$/, "")}/beam/${beamId}?self=${encodeURIComponent(selfId)}`;
-    this.ws = new WebSocket(full);
-    this.ready = new Promise((resolve) => {
-      this.ws.onopen = () => {
-        for (const m of this.queue) this.ws.send(JSON.stringify(m));
-        this.queue = [];
-        resolve();
-      };
-    });
-    this.ws.onmessage = (e) => {
+    this.closed = false;
+    this.failures = 0;
+    this.pongs = false;
+    this.url = `${url.replace(/\/$/, "")}/beam/${beamId}?self=${encodeURIComponent(selfId)}`;
+    this.connect();
+    this.pinger = setInterval(() => this.ping(), PING_EVERY);
+  }
+  connect() {
+    clearTimeout(this.retryTimer);
+    if (this.closed) return;
+    const ws = new WebSocket(this.url);
+    this.ws = ws;
+    this.awaitingPong = false;
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      this.failures = 0;
+      for (const m of this.queue.splice(0)) ws.send(JSON.stringify(m));
+      this.openCb?.();
+    };
+    ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      this.awaitingPong = false;
+      if (e.data === "pong") {
+        this.pongs = true;
+        return;
+      }
       try {
         const msg = JSON.parse(e.data);
         if (msg.from === this.selfId) return;
@@ -134,15 +155,49 @@ class WebSocketSignaling {
         /* ignore malformed */
       }
     };
+    ws.onclose = () => {
+      if (this.ws !== ws || this.closed) return;
+      const delay = Math.min(15_000, 800 * 2 ** this.failures++);
+      this.retryTimer = setTimeout(() => this.connect(), delay * (0.8 + Math.random() * 0.4));
+    };
+  }
+  ping() {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.pongs && this.awaitingPong) {
+      this.replace(); // silent since the last ping: the socket is a zombie
+      return;
+    }
+    this.awaitingPong = true;
+    this.ws.send("ping");
+  }
+  replace() {
+    const old = this.ws;
+    this.connect();
+    try { old.close(); } catch { /* already gone */ }
+  }
+  reconnect() {
+    if (this.closed || this.ws.readyState === WebSocket.CONNECTING) return;
+    if (this.ws.readyState !== WebSocket.OPEN) this.connect();
+    else this.ping();
   }
   send(msg) {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else this.queue.push(msg);
+    if (this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+      return;
+    }
+    this.queue.push(msg);
+    if (this.queue.length > 60) this.queue.shift();
   }
   onMessage(cb) {
     this.cb = cb;
   }
+  onOpen(cb) {
+    this.openCb = cb;
+  }
   close() {
+    this.closed = true;
+    clearInterval(this.pinger);
+    clearTimeout(this.retryTimer);
     try {
       this.ws.close();
     } catch {
@@ -160,7 +215,6 @@ class CombinedSignaling {
     this.cb = null;
     this.seen = new Set();
     this.seq = 0;
-    this.ready = Promise.resolve();
     this.transports = [];
     try {
       this.transports.push(new BroadcastChannelSignaling(beamId, selfId));
@@ -205,6 +259,14 @@ class CombinedSignaling {
   }
   onMessage(cb) {
     this.cb = cb;
+  }
+  /** Runs whenever the relay connection opens, including after a drop. */
+  onOpen(cb) {
+    for (const t of this.transports) t.onOpen?.(cb);
+  }
+  /** Check the relay connection now, for example when the tab wakes up. */
+  reconnect() {
+    for (const t of this.transports) t.reconnect?.();
   }
   close() {
     for (const t of this.transports) t.close();
@@ -285,13 +347,17 @@ export const ICE_CONFIG = {
    Cloudflare TURN credentials and folds them in. TURN is what lets peers behind
    strict/symmetric NATs (cellular, locked-down Wi-Fi) connect at all — it's a
    fallback the browser only uses when a direct path is impossible, so it costs
-   nothing on the common case. Cached for the tab; a reload refreshes it. If the
-   Worker has no TURN configured (or is unreachable) this is just the STUN config,
+   nothing on the common case. Credentials expire, so they are cached for half an
+   hour, and a failed request is not cached at all. If the Worker has no TURN configured (or is unreachable) this is just the STUN config,
    so beams still work on friendly networks. */
-let _iceConfigPromise = null;
+const ICE_TTL = 30 * 60 * 1000;
+let cachedIce = null; // { at, promise }
 export function getIceConfig() {
-  if (_iceConfigPromise) return _iceConfigPromise;
-  _iceConfigPromise = (async () => {
+  if (cachedIce && Date.now() - cachedIce.at < ICE_TTL) return cachedIce.promise;
+  const entry = { at: Date.now() };
+  cachedIce = entry;
+  entry.promise = (async () => {
+    let fetched = false;
     const iceServers = [...ICE_CONFIG.iceServers];
     try {
       const httpBase = SIGNAL_URL.replace(/^ws/, "http").replace(/\/$/, "");
@@ -301,6 +367,7 @@ export function getIceConfig() {
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
+        fetched = true;
         const s = data && data.iceServers;
         if (Array.isArray(s)) iceServers.push(...s);
         else if (s) iceServers.push(s);
@@ -308,7 +375,8 @@ export function getIceConfig() {
     } catch {
       /* no TURN available — STUN-only config still connects friendly networks */
     }
+    if (!fetched && cachedIce === entry) cachedIce = null;
     return { iceServers, iceCandidatePoolSize: 4 };
   })();
-  return _iceConfigPromise;
+  return entry.promise;
 }

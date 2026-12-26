@@ -1,12 +1,17 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarDays, ChevronDown, Download, KeyRound, Link as LinkIcon, LoaderCircle, PartyPopper, Plus, QrCode, UploadCloud, WavesLadder, X } from "lucide-react";
-import { Row } from "@/components/BeamUpload";
+import { CalendarDays, Check, ChevronDown, ChevronUp, Compass, Copy, Download, KeyRound, Link as LinkIcon, LoaderCircle, LockKeyhole, PartyPopper, QrCode, Share2, UploadCloud, WavesLadder, X } from "lucide-react";
+import { FIELD, FileLine, ItemList } from "@/components/BeamUpload";
 import { QRCode } from "@/components/QRCode";
-import { CtaButton, ProgressBar, StackIcon } from "@/components/ui";
+import { CtaButton, IconButton, ProgressBar, ScrollFade, StackIcon } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { formatBytes } from "@/lib/files";
+import { formatBytes, kindOf } from "@/lib/files";
+import { phaseSwap } from "@/lib/motion";
+import { copyText } from "@/lib/clipboard";
 import { dropFileUrl } from "@/lib/drops";
+import { MAX_TRANSFER_BYTES } from "@/lib/transferCompanion";
+import { isInAppBrowser, isPhone, realBrowserUrl } from "@/lib/device";
+import { useStoredFiles } from "@/hooks/useStoredFiles";
 
 const EXPIRIES = [1, 7];
 
@@ -28,68 +33,26 @@ export function ExpirySelect({ value, onChange, className }) {
 }
 
 export function TransferFileList({ items, onRemove, onOpen, mode, note, setNote, expiry, setExpiry, poolName, setPoolName, isDragging }) {
-  const totalBytes = items.reduce((sum, item) => sum + (item.kind === "folder" ? item.size : item.file.size), 0);
-  const scrollRef = useRef(null);
-  const [mask, setMask] = useState("none");
-
-  useLayoutEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return undefined;
-    const update = () => {
-      const top = Math.min(element.scrollTop, 20);
-      const bottom = Math.min(Math.max(element.scrollHeight - element.clientHeight - element.scrollTop, 0), 20);
-      setMask(element.scrollHeight > element.clientHeight + 1
-        ? `linear-gradient(to bottom,transparent 0,#000 ${top}px,#000 calc(100% - ${bottom}px),transparent 100%)`
-        : "none");
-    };
-    update();
-    element.addEventListener("scroll", update, { passive: true });
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => { element.removeEventListener("scroll", update); observer.disconnect(); };
-  }, [items.length]);
-
+  const pool = mode === "pool";
   return (
-    <div className="flex flex-col gap-[8px]">
-      <div className={cn("flex h-[46px] items-center justify-between rounded-[12px] border border-dashed border-border bg-bg px-[10px]", isDragging && "border-text bg-bg-hover")}>
-        <div className="flex min-w-0 items-center gap-[5px] text-[13px] text-alt-text">
-          <span>{items.length} item{items.length === 1 ? "" : "s"}</span><span className="h-[2.5px] w-[2.5px] rounded-full bg-border" /><span>{formatBytes(totalBytes)}</span>
-        </div>
-        <button type="button" onClick={onOpen} className="flex h-[30px] cursor-pointer items-center gap-[5px] rounded-[9px] border border-border bg-white px-[9px] text-[13px] text-text transition-colors hover:bg-white-hover">
-          <Plus size={15} strokeWidth={1.17} absoluteStrokeWidth /> Add more
-        </button>
-      </div>
-      <div ref={scrollRef} style={{ maskImage: mask, WebkitMaskImage: mask }} className="flex max-h-[300px] flex-col gap-[4px] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <AnimatePresence initial={false} mode="popLayout">
-          {items.map((item) => (
-            <motion.div key={item.id} layout initial={{ opacity: 0, filter: "blur(7px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} exit={{ opacity: 0, filter: "blur(7px)" }}>
-              <Row item={item} onRemove={onRemove} />
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+    <>
+      <ItemList items={items} onRemove={onRemove} onOpen={onOpen} isDragging={isDragging} limitBytes={MAX_TRANSFER_BYTES} />
       <div className="flex gap-[4px]">
         <ExpirySelect value={expiry} onChange={setExpiry} />
         <input
-          value={mode === "pool" ? poolName : note}
-          onChange={(event) => mode === "pool" ? setPoolName(event.target.value) : setNote(event.target.value)}
-          placeholder={mode === "pool" ? "Pool name…" : "Leave note…"}
-          maxLength={mode === "pool" ? 80 : 100}
-          className="h-[36px] min-w-0 flex-1 rounded-[10px] border border-border bg-white px-[10px] text-[13px] text-text outline-none placeholder:text-dalt-text focus:border-text/50"
+          value={pool ? poolName : note}
+          onChange={(event) => (pool ? setPoolName : setNote)(event.target.value)}
+          placeholder={pool ? "Pool name…" : "Leave note…"}
+          maxLength={pool ? 80 : 100}
+          className={cn(FIELD, "w-auto flex-1")}
         />
       </div>
-    </div>
+    </>
   );
 }
 
 export function TransferAdvancedSettings({ password, setPassword, maxDownloads, setMaxDownloads }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, height: 0, filter: "blur(8px)" }}
-      animate={{ opacity: 1, height: "auto", filter: "blur(0px)" }}
-      exit={{ opacity: 0, height: 0, filter: "blur(8px)" }}
-      className="overflow-hidden"
-    >
       <div className="flex flex-col gap-[4px] rounded-[12px] border border-border bg-bg p-[6px]">
         <div className="relative">
           <KeyRound size={14} strokeWidth={1.17} absoluteStrokeWidth className="pointer-events-none absolute left-[10px] top-[11px] text-alt-text" />
@@ -119,22 +82,52 @@ export function TransferAdvancedSettings({ password, setPassword, maxDownloads, 
           <ChevronDown size={14} strokeWidth={1.17} absoluteStrokeWidth className="pointer-events-none absolute right-[9px] top-[11px] text-alt-text" />
         </div>
       </div>
-    </motion.div>
   );
 }
 
-export function TransferProgress({ state, localProgress, transferProgress, error, onCancel, onRetry }) {
+// Average speed over the last few seconds, so the estimate does not jump around.
+function useUploadSpeed(bytes, active) {
+  const samples = useRef([]);
+  const [speed, setSpeed] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      samples.current = [];
+      return;
+    }
+    const now = performance.now();
+    samples.current = [...samples.current.filter((sample) => now - sample.at < 8000), { at: now, bytes }];
+    const first = samples.current[0];
+    if (now - first.at > 1200) setSpeed(Math.max(0, ((bytes - first.bytes) * 1000) / (now - first.at)));
+  }, [bytes, active]);
+  return speed;
+}
+
+function timeLeft(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s left`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min left`;
+  return `${(seconds / 3600).toFixed(1)} h left`;
+}
+
+export function TransferProgress({ state, localProgress, transferProgress, totalBytes = 0, error, onCancel, onRetry }) {
   const staging = ["receiving", "staging", "opening", "loading-files"].includes(state);
   const value = Math.max(localProgress || 0, transferProgress || 0);
-  const label = staging ? "Preparing your files…" : "Uploading your files…";
-  const detail = staging ? "Keeping everything ready for a clean upload." : `${Math.round((value || 0) * 100)}% complete`;
+  const sent = value * totalBytes;
+  const speed = useUploadSpeed(sent, !staging && !error);
+  const finishing = value >= 1;
+  const label = staging ? "Preparing your files…" : finishing ? "Creating your link…" : "Uploading your files…";
+  const detail = staging || finishing
+    ? "This only takes a moment."
+    : totalBytes
+      ? [`${formatBytes(sent)} of ${formatBytes(totalBytes)}`, speed > 0 && timeLeft((totalBytes - sent) / speed)].filter(Boolean).join(" · ")
+      : `${Math.round(value * 100)}% complete`;
   return (
     <div className="flex flex-col gap-[8px]">
       <div className="flex min-h-[126px] flex-col items-center justify-center gap-[9px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
         <StackIcon Icon={UploadCloud} />
         <div>
           <p className="text-[14px] text-text">{error || label}</p>
-          {!error && <p className="text-[11px] text-alt-text">{detail}</p>}
+          {!error && <p className="mt-[1px] text-[12px] tabular-nums text-alt-text">{detail}</p>}
         </div>
         {!error && <ProgressBar value={value || 0} className="max-w-[240px]" />}
       </div>
@@ -147,75 +140,140 @@ export function TransferProgress({ state, localProgress, transferProgress, error
   );
 }
 
-function IconButton({ label, Icon, onClick }) {
-  return <button type="button" aria-label={label} onClick={onClick} className="flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[11px] border border-border bg-white transition-colors hover:bg-white-hover"><Icon size={16} strokeWidth={1.17} absoluteStrokeWidth className="text-text" /></button>;
-}
-
 export function TransferLoading({ label = "Opening…" }) {
   return (
-    <div className="glass-surface w-full max-w-[280px] rounded-2xl border border-white/30 bg-white/55 p-[8px]">
-      <div className="flex min-h-[126px] flex-col items-center justify-center gap-[9px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
-        <StackIcon Icon={LoaderCircle} spin />
-        <p className="text-[14px] text-text">{label}</p>
-      </div>
+    <div role="status" className="flex min-h-[126px] flex-col items-center justify-center gap-[9px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
+      <StackIcon Icon={LoaderCircle} spin />
+      <p className="text-[14px] text-text">{label}</p>
     </div>
   );
 }
 
-export function TransferSuccess({ shareUrl, pool = false, onReset }) {
+/* Pass a link on. Phones open the share sheet right here, because leaving the
+   page to paste a link somewhere would freeze a running Beam. */
+export function ShareLink({ url, quiet = false, children }) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const copy = async () => {
-    await navigator.clipboard.writeText(shareUrl);
+    if (!await copyText(url)) return;
     setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1600);
   };
+  const canShare = Boolean(navigator.share);
+  const share = () => void navigator.share({ url }).catch((error) => { if (error?.name !== "AbortError") void copy(); });
+  const shareFirst = canShare && isPhone();
+  return (
+    <>
+      <div className="flex gap-[4px]">
+        {shareFirst
+          ? <><CtaButton quiet={quiet} label="Share link" onClick={share} /><IconButton label={copied ? "Copied" : "Copy link"} Icon={copied ? Check : Copy} onClick={copy} /></>
+          : <><CtaButton quiet={quiet} label={copied ? "Copied!" : "Copy link"} onClick={copy} />{canShare && <IconButton label="Share link" Icon={Share2} onClick={share} />}</>}
+        <IconButton label={showQr ? "Hide QR code" : "Show QR code"} Icon={showQr ? ChevronUp : QrCode} expanded={showQr} onClick={() => setShowQr((value) => !value)} />
+        {children}
+      </div>
+      <QrPanel open={showQr} value={url} />
+    </>
+  );
+}
+
+/* Shown only inside apps whose built-in browser cannot save files. */
+export function InAppHint() {
+  if (!isInAppBrowser()) return null;
+  return (
+    <a href={realBrowserUrl(window.location.href)} onClick={() => void copyText(window.location.href)} className="press flex w-full items-center gap-[10px] rounded-[12px] border border-border bg-white p-[10px] pl-[12px]">
+      <Compass size={18} strokeWidth={1.33} absoluteStrokeWidth className="shrink-0 text-text" />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-[14px] leading-[19px] text-text">Open in your browser</span>
+        <span className="text-pretty text-[12px] leading-[16px] text-alt-text">This app can't save files. The link is copied when you tap.</span>
+      </span>
+    </a>
+  );
+}
+
+export function TransferSuccess({ shareUrl, pool = false, onReset }) {
   return (
     <div className="flex flex-col gap-[8px]">
       <div className="flex min-h-[110px] flex-col items-center justify-center gap-[9px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
         <StackIcon Icon={pool ? WavesLadder : PartyPopper} />
-        <div><p className="text-[14px] text-text">{pool ? "Your pool is open!" : "Upload successful!"}</p><p className="text-[11px] text-alt-text">{pool ? "Share the link and let everyone add files." : "Copy the Filzy link and share it."}</p></div>
+        <div><p className="text-[14px] text-text">{pool ? "Your pool is open!" : "Upload successful!"}</p><p className="text-[12px] text-alt-text">{pool ? "Share the link and let everyone add files." : "Send the link to anyone."}</p></div>
       </div>
-      <div className="flex gap-[4px]">
-        <CtaButton label={copied ? "Copied!" : "Copy link"} onClick={copy} />
-        <IconButton label="Show QR code" Icon={QrCode} onClick={() => setShowQr((value) => !value)} />
-        {onReset && <IconButton label="Close" Icon={X} onClick={onReset} />}
-      </div>
-      <AnimatePresence initial={false}>
-        {showQr && <motion.div initial={{ opacity: 0, height: 0, filter: "blur(8px)" }} animate={{ opacity: 1, height: "auto", filter: "blur(0px)" }} exit={{ opacity: 0, height: 0, filter: "blur(8px)" }} className="overflow-hidden rounded-[12px] border border-border bg-white p-[16px]"><QRCode value={shareUrl} /></motion.div>}
-      </AnimatePresence>
+      <ShareLink url={shareUrl}>{onReset && <IconButton label="Close" Icon={X} onClick={onReset} />}</ShareLink>
     </div>
   );
 }
 
 export function DropReceiveCard({ share, accessToken = "" }) {
   const days = Math.max(0, Math.ceil((share.expiresAt - Date.now()) / (24 * 60 * 60 * 1000)));
-  const urls = share.files.map((_, index) => dropFileUrl(share.id, index, accessToken));
-  const downloadAll = () => urls.forEach((url) => {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  });
+  const files = share.files.map((file, index) => ({ ...file, url: dropFileUrl(share.id, index, accessToken) }));
+  const stored = useStoredFiles(files, "filzy-files.zip");
+  const total = share.files.reduce((sum, file) => sum + (file.size || 0), 0);
   return (
-    <div className="glass-surface flex w-full max-w-[280px] flex-col gap-[8px] rounded-2xl border border-white/30 bg-white/55 p-[8px]">
-      <div className="flex min-h-[92px] flex-col items-center justify-center gap-[8px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
+    <>
+      <div className="flex min-h-[104px] flex-col items-center justify-center gap-[8px] rounded-[12px] border border-border bg-bg px-[18px] py-[12px] text-center">
         <StackIcon Icon={LinkIcon} />
-        <div><p className="text-[14px] text-text">Files shared with Filzy</p>{share.note && <p className="text-[11px] text-alt-text">{share.note}</p>}</div>
+        <div>
+          <p className="text-[14px] text-text">{stored.ready ? "Ready to save!" : "Files shared with Filzy"}</p>
+          <p className="text-pretty text-[12px] text-alt-text">{share.note || `${files.length} file${files.length === 1 ? "" : "s"}, ${formatBytes(total)}`}</p>
+          <p className="text-[12px] text-alt-text">{days > 0 ? `Expires in ${days} day${days === 1 ? "" : "s"}` : "Expires today"}</p>
+        </div>
       </div>
-      <div className="flex max-h-[300px] flex-col gap-[4px] overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {share.files.map((file, index) => (
-          <a key={`${file.name}-${index}`} href={urls[index]} download className="flex h-[54px] cursor-pointer items-center gap-[8px] rounded-[12px] border border-border bg-white p-[6px] pr-[9px] transition-colors hover:bg-white-hover">
-            <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[7px] border border-border/60 bg-bg"><LinkIcon size={19} strokeWidth={1.3} absoluteStrokeWidth className="text-alt-text" /></span>
-            <span className="min-w-0 flex-1 text-left"><span className="block truncate text-[13px] text-text">{file.name}</span><span className="block text-[11px] text-alt-text">{formatBytes(file.size)}</span></span>
-            <Download size={15} strokeWidth={1.17} absoluteStrokeWidth className="text-alt-text" />
-          </a>
+      <ScrollFade className="max-h-[min(300px,45svh)]">
+        {files.map((file) => (
+          <DownloadLine key={file.url} file={file} href={file.url} />
         ))}
-      </div>
-      <p className="text-center text-[10px] text-alt-text">Expires in {days} day{days === 1 ? "" : "s"}</p>
-      <button type="button" onClick={downloadAll} className="flex h-[38px] cursor-pointer items-center justify-center rounded-[11px] bg-text font-casser text-[16px] font-normal text-white transition-colors hover:bg-text-hover">Download all</button>
+      </ScrollFade>
+      <InAppHint />
+      {stored.error && <p role="alert" className="rounded-[10px] bg-white px-[10px] py-[7px] text-center text-[12px] text-red-600">{stored.error}</p>}
+      <CtaButton label={stored.label} progress={stored.progress} disabled={stored.busy} onClick={() => void stored.run()} />
+    </>
+  );
+}
+
+/* A stored file behind a download link. */
+export function DownloadLine({ file, href }) {
+  return (
+    <FileLine
+      item={{ kind: kindOf({ name: file.name, type: file.kind || "" }) }}
+      name={file.name}
+      detail={formatBytes(file.size)}
+      href={href}
+      action={<Download size={15} strokeWidth={1.33} absoluteStrokeWidth className="mr-[3px] shrink-0 text-alt-text transition-[color,transform] duration-200 ease-out group-hover/line:translate-y-[1px] group-hover/line:text-text" />}
+    />
+  );
+}
+
+export function QrPanel({ open, value }) {
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      {open && <motion.div {...phaseSwap} className="w-full rounded-[12px] border border-border bg-white p-[16px]"><QRCode value={value} /></motion.div>}
+    </AnimatePresence>
+  );
+}
+
+/* A centered icon with one sentence, for errors and closed links. */
+export function Notice({ Icon, children }) {
+  return (
+    <div className="flex min-h-[126px] flex-col items-center justify-center gap-[9px] rounded-[12px] border border-border bg-bg px-[18px] py-[14px] text-center">
+      <StackIcon Icon={Icon} />
+      <p className="text-pretty text-[13px] leading-[18px] text-alt-text">{children}</p>
     </div>
+  );
+}
+
+export function PasswordGate({ title, cta, password, setPassword, error, onUnlock }) {
+  const ready = password.length >= 4;
+  return (
+    <form className="contents" onSubmit={(event) => { event.preventDefault(); if (ready) void onUnlock(); }}>
+      <div className="flex min-h-[112px] flex-col items-center justify-center gap-[8px] rounded-[12px] border border-border bg-bg px-[18px] text-center">
+        <StackIcon Icon={LockKeyhole} />
+        <div><p className="text-[14px] text-text">Password required</p><p className="text-[12px] text-alt-text">{title}</p></div>
+      </div>
+      <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" autoFocus enterKeyHint="go" className={cn(FIELD, "h-[38px]")} />
+      {error && <p role="alert" className="px-[4px] text-center text-[12px] text-red-600">{error}</p>}
+      <CtaButton label={cta} disabled={!ready} onClick={onUnlock} />
+    </form>
   );
 }

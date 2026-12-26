@@ -9,8 +9,8 @@ export function ToolShell({ children, align = "center" }) {
     <div
       className={
         align === "left"
-          ? "flex flex-1 items-center justify-center px-[10px] pt-[60px] pb-[44px] [align-items:safe_center] [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32"
-          : "flex flex-1 items-center justify-center px-[10px] pt-[60px] pb-[44px] [align-items:safe_center] [&>*]:pointer-events-auto"
+          ? "flex flex-1 items-center justify-center page-pad [align-items:safe_center] [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32"
+          : "flex flex-1 items-center justify-center page-pad [align-items:safe_center] [&>*]:pointer-events-auto"
       }
     >
       {children}

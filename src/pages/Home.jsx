@@ -1,31 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Cloud, Plus, Radio, Settings2, WavesLadder } from "lucide-react";
+import { Cloud, Plus, Radio, Settings2, WavesLadder, X } from "lucide-react";
 import { useLocation } from "react-router-dom";
-import { DropBox, FileList } from "@/components/BeamUpload";
+import { DropBox, FIELD, FileList } from "@/components/BeamUpload";
 import { Streaming, StreamStopped } from "@/components/Streaming";
 import { ExpirySelect, TransferAdvancedSettings, TransferFileList, TransferProgress, TransferSuccess } from "@/components/TransferUI";
-import { CtaButton, Dropzone, TabBar } from "@/components/ui";
+import { CtaButton, Dropzone, GlassCard, IconButton, Phases, TabBar } from "@/components/ui";
 import { basePages, seoPageForPath } from "@/content/seoCatalog";
 import { useBeamHost } from "@/hooks/useBeamHost";
 import { gatherDropItems, kindOf } from "@/lib/files";
+import { phaseSwap } from "@/lib/motion";
 import { pageJsonLd, useSeo } from "@/lib/seo";
-import { addPoolTransfer, createPool, poolShareUrl } from "@/lib/pools";
+import { addPoolTransfer, closePool, createPool, poolShareUrl } from "@/lib/pools";
 import { createDropShare } from "@/lib/drops";
-import { cancelTransferJob, startHostedTransfer, waitForHostedTransfer } from "@/lib/transferCompanion";
+import { MAX_TRANSFER_BYTES, cancelTransferJob, flattenTransferItems, startHostedTransfer, waitForHostedTransfer } from "@/lib/transferCompanion";
 
 const TABS = [
   { id: "drop", label: "Drop", Icon: Cloud },
   { id: "beam", label: "Beam", Icon: Radio },
   { id: "pool", label: "Pool", Icon: WavesLadder },
 ];
-
-const phaseSwap = {
-  initial: { opacity: 0, filter: "blur(12px)", y: 4 },
-  animate: { opacity: 1, filter: "blur(0px)", y: 0, transitionEnd: { filter: "none" } },
-  exit: { opacity: 0, filter: "blur(12px)", y: -3 },
-  transition: { duration: 0.28, ease: "easeInOut" },
-};
 
 let uid = 0;
 function toItems(gathered) {
@@ -62,12 +56,15 @@ export default function Home() {
   const dragDepth = useRef(0);
   const inputRef = useRef(null);
   const abortRef = useRef(null);
+  const poolRef = useRef(null);
   const beam = useBeamHost();
   const phaseRef = useRef(phase);
   const itemsRef = useRef(items);
   phaseRef.current = phase;
   itemsRef.current = items;
   const hasFiles = items.length > 0;
+  const totalBytes = flattenTransferItems(items).reduce((sum, file) => sum + file.size, 0);
+  const tooBig = activeId !== "beam" && totalBytes > MAX_TRANSFER_BYTES;
 
   useSeo({ title: seoPage.title, description: seoPage.description, path: seoPage.path, jsonLd: pageJsonLd(seoPage) });
 
@@ -145,7 +142,8 @@ export default function Home() {
     setPhase("transfer");
     setTransfer({ state: "opening", localProgress: 0, transferProgress: 0, error: "", jobId: "", shareUrl: "" });
     try {
-      const created = await createPool({ name: poolName, expiresInDays: expiry, password, maxDownloads });
+      // "Try again" continues with the pool that is already open.
+      const created = poolRef.current ||= await createPool({ name: poolName, expiresInDays: expiry, password, maxDownloads });
       const shareUrl = poolShareUrl(created.id);
       if (!hasFiles) {
         setTransfer((value) => ({ ...value, state: "complete", shareUrl, poolId: created.id }));
@@ -178,73 +176,98 @@ export default function Home() {
   const cancelDrop = async () => {
     abortRef.current?.abort();
     if (transfer.jobId) await cancelTransferJob(transfer.jobId).catch(() => {});
+    if (poolRef.current) closePool(poolRef.current.id, poolRef.current.ownerSecret).catch(() => {});
+    poolRef.current = null;
     setTransfer({ state: "", localProgress: 0, transferProgress: 0, error: "", jobId: "", shareUrl: "" });
     setPhase("upload");
   };
 
   const reset = () => {
+    poolRef.current = null;
     items.forEach((item) => item.url && URL.revokeObjectURL(item.url));
     setItems([]); setNote(""); setPoolName(""); setPassword(""); setMaxDownloads(0); setSettingsOpen(false); setPhase("upload");
     setTransfer({ state: "", localProgress: 0, transferProgress: 0, error: "", jobId: "", shareUrl: "" });
   };
 
   const startCurrent = () => {
+    if (tooBig) { setActiveId("beam"); setSettingsOpen(false); return; }
     if (activeId === "beam") { beam.start(items, note); setPhase("live"); return; }
     if (activeId === "drop") { void beginDrop(); return; }
     void beginPool();
   };
 
-  const uploadCard = (
-    <motion.div key="upload" {...phaseSwap} className="w-full max-w-[280px]">
-      <motion.div layout="size" transition={{ layout: { duration: 0.3, ease: "easeOut" } }} className="glass-surface w-full overflow-hidden rounded-2xl border border-white/30 bg-white/55">
-        <div className="flex flex-col gap-[8px] p-[8px]">
-          {!hasFiles ? (
-            <motion.div key="empty" {...phaseSwap} className="flex flex-col gap-[8px]">
-              <TabBar tabs={TABS} activeId={activeId} onChange={setActiveId} />
-              {activeId === "beam" ? <DropBox isDragging={isDragging} onOpen={openPicker} /> : (
-                <Dropzone
-                  isDragging={isDragging}
-                  onOpen={openPicker}
-                  Icon={Plus}
-                  title="Add files"
-                  subtitle={activeId === "pool" ? "Add now, or open an empty pool" : "Share up to 900 MB with one link"}
-                  dragTitle="Drop files to add"
-                />
-              )}
-            </motion.div>
-          ) : activeId === "beam" ? (
-            <FileList items={items} onRemove={removeItem} onOpen={openPicker} note={note} setNote={setNote} isDragging={isDragging} />
-          ) : (
-            <TransferFileList items={items} onRemove={removeItem} onOpen={openPicker} mode={activeId} note={note} setNote={setNote} expiry={expiry} setExpiry={setExpiry} poolName={poolName} setPoolName={setPoolName} isDragging={isDragging} />
-          )}
-          {activeId === "pool" && !hasFiles && (
-            <div className="flex gap-[4px]"><ExpirySelect value={expiry} onChange={setExpiry} /><input value={poolName} onChange={(event) => setPoolName(event.target.value)} placeholder="Pool name…" className="h-[36px] min-w-0 flex-1 rounded-[10px] border border-border bg-white px-[10px] text-[13px] text-text outline-none placeholder:text-dalt-text focus:border-text/50" /></div>
-          )}
-          <AnimatePresence initial={false}>
-            {activeId !== "beam" && settingsOpen && <TransferAdvancedSettings password={password} setPassword={setPassword} maxDownloads={maxDownloads} setMaxDownloads={setMaxDownloads} />}
-          </AnimatePresence>
-          <div className="flex gap-[4px]">
-            <CtaButton label={activeId === "beam" ? "Start streaming" : activeId === "pool" ? "Start a pool" : "Get a link"} disabled={activeId !== "pool" && !hasFiles || Boolean(password) && password.length < 4} onClick={startCurrent} />
-            {activeId !== "beam" && <button type="button" aria-label="Transfer settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)} className="flex h-[38px] w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-[11px] border border-border bg-white text-text transition-colors hover:bg-white-hover"><Settings2 size={16} strokeWidth={1.17} absoluteStrokeWidth /></button>}
-          </div>
-        </div>
-      </motion.div>
-    </motion.div>
+  const stats = { state: transfer.state, localProgress: transfer.localProgress, transferProgress: transfer.transferProgress, totalBytes, error: transfer.error };
+  const uploadStep = (
+    <>
+      {!hasFiles && <TabBar tabs={TABS} activeId={activeId} onChange={setActiveId} />}
+      <Phases id={hasFiles ? "files" : "empty"}>
+        {!hasFiles ? (
+          activeId === "beam" ? <DropBox isDragging={isDragging} onOpen={openPicker} /> : (
+            <Dropzone
+              isDragging={isDragging}
+              onOpen={openPicker}
+              Icon={Plus}
+              title="Add files"
+              subtitle={activeId === "pool" ? "Add now, or open an empty pool" : "Share up to 900 MB with one link"}
+              dragTitle="Drop files to add"
+            />
+          )
+        ) : activeId === "beam" ? (
+          <FileList items={items} onRemove={removeItem} onOpen={openPicker} note={note} setNote={setNote} isDragging={isDragging} />
+        ) : (
+          <TransferFileList items={items} onRemove={removeItem} onOpen={openPicker} mode={activeId} note={note} setNote={setNote} expiry={expiry} setExpiry={setExpiry} poolName={poolName} setPoolName={setPoolName} isDragging={isDragging} />
+        )}
+      </Phases>
+      <AnimatePresence initial={false} mode="popLayout">
+        {activeId === "pool" && !hasFiles && (
+          <motion.div key="pool" {...phaseSwap} className="flex w-full gap-[4px]">
+            <ExpirySelect value={expiry} onChange={setExpiry} />
+            <input value={poolName} onChange={(event) => setPoolName(event.target.value)} placeholder="Pool name…" className={`${FIELD} flex-1`} />
+          </motion.div>
+        )}
+        {activeId !== "beam" && settingsOpen && (
+          <motion.div key="settings" {...phaseSwap} className="w-full">
+            <TransferAdvancedSettings password={password} setPassword={setPassword} maxDownloads={maxDownloads} setMaxDownloads={setMaxDownloads} />
+          </motion.div>
+        )}
+        {tooBig && (
+          <motion.p key="too-big" {...phaseSwap} className="w-full text-pretty rounded-[10px] bg-white px-[10px] py-[7px] text-center text-[12px] leading-[16px] text-alt-text">
+            Links hold up to 900 MB. Beam sends any size straight to the other device.
+          </motion.p>
+        )}
+      </AnimatePresence>
+      <div className="flex gap-[4px]">
+        <CtaButton
+          label={activeId !== "pool" && !hasFiles ? "Choose files" : tooBig ? "Use Beam instead" : activeId === "beam" ? "Start streaming" : activeId === "pool" ? "Start a pool" : "Get a link"}
+          disabled={(hasFiles || activeId === "pool") && Boolean(password) && password.length < 4}
+          onClick={activeId !== "pool" && !hasFiles ? openPicker : startCurrent}
+        />
+        {activeId !== "beam" && <IconButton label="Transfer settings" Icon={settingsOpen ? X : Settings2} expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)} />}
+      </div>
+    </>
   );
+  const live = phase === "live";
 
   return (
     <>
-      <div className="flex min-h-[100svh] shrink-0 items-center justify-center px-[10px] pb-[44px] pt-[60px] [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
-        <AnimatePresence mode="wait">
-          {phase === "upload" ? uploadCard : phase === "transfer" ? (
-            <motion.div key="transfer" {...phaseSwap} className="glass-surface w-full max-w-[280px] rounded-2xl border border-white/30 bg-white/55 p-[8px]"><TransferProgress state={transfer.state} localProgress={transfer.localProgress} transferProgress={transfer.transferProgress} error={transfer.error} onCancel={cancelDrop} onRetry={activeId === "pool" ? beginPool : beginDrop} /></motion.div>
-          ) : phase === "transfer-success" ? (
-            <motion.div key="success" {...phaseSwap} className="glass-surface w-full max-w-[280px] rounded-2xl border border-white/30 bg-white/55 p-[8px]"><TransferSuccess shareUrl={transfer.shareUrl} pool={Boolean(transfer.poolId)} onReset={reset} /></motion.div>
-          ) : phase === "stopped" ? (
-            <motion.div key="stopped" {...phaseSwap}><StreamStopped onUploadMore={reset} /></motion.div>
-          ) : (
-            <motion.div key="live" {...phaseSwap}><Streaming items={items} users={beam.users} speed={beam.aggregateSpeed} shareUrl={beam.shareUrl} onStop={() => { beam.stop(); setPhase("stopped"); }} onKick={beam.kick} onOverdrive={beam.setOverdrive} onAddMore={openPicker} onRemove={removeItem} isDragging={isDragging} /></motion.div>
-          )}
+      <div className="flex min-h-[100svh] shrink-0 items-center justify-center page-pad [&>*]:pointer-events-auto lg:justify-start lg:p-0 lg:pl-32">
+        {/* Every step of a transfer happens in one card; only going live, which
+            needs two, replaces it. */}
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.div key={live ? "live" : "card"} {...phaseSwap} className={live ? undefined : "w-full max-w-[280px]"}>
+            {live ? (
+              <Streaming items={items} users={beam.users} speed={beam.aggregateSpeed} shareUrl={beam.shareUrl} onStop={() => { beam.stop(); setPhase("stopped"); }} onKick={beam.kick} onOverdrive={beam.setOverdrive} onAddMore={openPicker} onRemove={removeItem} isDragging={isDragging} />
+            ) : (
+              <GlassCard width="max-w-[280px]">
+                <Phases id={phase}>
+                  {phase === "upload" ? uploadStep
+                    : phase === "transfer" ? <TransferProgress {...stats} onCancel={cancelDrop} onRetry={activeId === "pool" ? beginPool : beginDrop} />
+                    : phase === "transfer-success" ? <TransferSuccess shareUrl={transfer.shareUrl} pool={Boolean(transfer.poolId)} onReset={reset} />
+                    : <StreamStopped onUploadMore={reset} />}
+                </Phases>
+              </GlassCard>
+            )}
+          </motion.div>
         </AnimatePresence>
       </div>
       <input ref={inputRef} type="file" multiple hidden onChange={onInputChange} />

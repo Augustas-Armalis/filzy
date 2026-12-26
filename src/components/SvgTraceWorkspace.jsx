@@ -12,7 +12,7 @@ function TraceToggle({ active, onClick, Icon, label }) {
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex h-[36px] min-w-0 cursor-pointer touch-manipulation items-center justify-center gap-[5px] rounded-[9px] border px-[8px] text-[11px] transition-[background-color,border-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
+        "flex h-[36px] min-w-0 cursor-pointer touch-manipulation items-center justify-center gap-[5px] rounded-[9px] border px-[8px] text-[12px] transition-[background-color,border-color,color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-text/20",
         active ? "border-text bg-text text-white" : "border-border bg-white text-alt-text hover:bg-white-hover hover:text-text",
       )}
     >
@@ -53,8 +53,8 @@ export function SvgTraceControls({ value, onChange, compact = false }) {
       </div>
       <label className="flex h-[36px] cursor-pointer items-center gap-[7px] rounded-[9px] border border-border bg-white px-[8px] transition-colors hover:bg-white-hover focus-within:ring-2 focus-within:ring-text/20">
         <input aria-label="SVG path color" name="svg-path-color" type="color" value={value.svgColor || "#111111"} onChange={(event) => patch({ svgColor: event.target.value, svgMonochrome: true })} className="h-[22px] w-[22px] cursor-pointer rounded-[5px] border-0 bg-transparent p-0 focus-visible:outline-none" />
-        <span className="min-w-0 truncate text-[11px] text-alt-text">Path color</span>
-        <span className="ml-auto text-[10px] uppercase text-dalt-text">{value.svgColor || "#111111"}</span>
+        <span className="min-w-0 truncate text-[12px] text-alt-text">Path color</span>
+        <span className="ml-auto text-[12px] uppercase text-alt-text">{value.svgColor || "#111111"}</span>
       </label>
     </div>
   );
@@ -65,11 +65,11 @@ function PreviewPanel({ title, icon: Icon, children, footer, ready, busy }) {
     <div className="overflow-hidden rounded-[11px] border border-border bg-white">
       <div className="flex h-[34px] items-center gap-[6px] border-b border-border px-[9px]">
         <Icon size={14} strokeWidth={1.4} absoluteStrokeWidth className="text-alt-text" />
-        <span className="text-[11px] text-alt-text">{title}</span>
+        <span className="text-[12px] text-alt-text">{title}</span>
         {busy ? <span className="ml-auto h-[5px] w-[5px] animate-pulse rounded-full bg-alt-text" /> : ready ? <Check size={12} strokeWidth={2} absoluteStrokeWidth className="ml-auto text-green-600" /> : null}
       </div>
       <div
-        className="relative flex h-[260px] items-center justify-center overflow-hidden p-[12px]"
+        className="relative flex h-[180px] sm:h-[260px] items-center justify-center overflow-hidden p-[12px]"
         style={{
           backgroundColor: "#f8f8f8",
           backgroundImage: "linear-gradient(45deg,#ececec 25%,transparent 25%),linear-gradient(-45deg,#ececec 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#ececec 75%),linear-gradient(-45deg,transparent 75%,#ececec 75%)",
@@ -79,7 +79,7 @@ function PreviewPanel({ title, icon: Icon, children, footer, ready, busy }) {
       >
         {children}
       </div>
-      <div aria-live="polite" className="flex h-[30px] items-center justify-between border-t border-border bg-bg px-[9px] text-[10px] text-alt-text">{footer}</div>
+      <div aria-live="polite" className="flex h-[30px] items-center justify-between border-t border-border bg-bg px-[9px] text-[12px] text-alt-text">{footer}</div>
     </div>
   );
 }
@@ -129,11 +129,11 @@ export function SvgTraceWorkspace({ item, value, onChange, disabled = false }) {
 
   return (
     <div className={cn("border-t border-border/80 bg-bg/70 p-[6px] transition-opacity", disabled && "pointer-events-none opacity-60")}>
-      <div className="mb-[6px] rounded-[11px] border border-border bg-bg p-[5px]">
+      <div className="mb-[6px]">
         <SvgTraceControls value={value} onChange={onChange} />
       </div>
-      <div className="grid gap-[6px] md:grid-cols-2">
-        <PreviewPanel title="Original image" icon={ImageIcon} footer={<><span>Raster source</span><span>{item.file.name}</span></>}>
+      <div className="grid grid-cols-2 gap-[6px]">
+        <PreviewPanel title="Original image" icon={ImageIcon} footer={<span className="truncate">{item.file.name}</span>}>
           <img src={item.url} alt="Original" className="max-h-full max-w-full rounded-[6px] object-contain shadow-sm" />
         </PreviewPanel>
         <PreviewPanel title="Vector preview" icon={PenTool} busy={updating} ready={Boolean(preview)} footer={<><span>{updating ? status || "Updating preview…" : preview ? `${preview.paths} paths` : status || "Preview"}</span><span>{preview ? `${preview.width} × ${preview.height}` : "SVG"}</span></>}>
@@ -143,7 +143,7 @@ export function SvgTraceWorkspace({ item, value, onChange, disabled = false }) {
             ) : (
               <motion.div key="loading" className="flex flex-col items-center gap-[7px] text-center">
                 <PenTool size={20} strokeWidth={1.2} absoluteStrokeWidth className="animate-pulse text-alt-text" />
-                <span className={cn("text-[11px]", error ? "text-red-600" : "text-alt-text")}>{error || status}</span>
+                <span className={cn("text-[12px]", error ? "text-red-600" : "text-alt-text")}>{error || status}</span>
               </motion.div>
             )}
           </AnimatePresence>

@@ -2,7 +2,7 @@
 // and recursive folder traversal for drag-and-drop.
 
 export function formatBytes(bytes) {
-  if (!bytes) return "0 B";
+  if (!(bytes >= 1)) return "0 B";
   const k = 1024;
   const units = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
@@ -15,8 +15,8 @@ export function formatBytes(bytes) {
 export function kindOf(file) {
   const type = file.type || "";
   const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (type.startsWith("image/")) return "image";
-  if (type.startsWith("video/")) return "video";
+  if (type.startsWith("image/") || ["png", "jpg", "jpeg", "webp", "avif", "gif", "heic", "heif", "bmp", "tiff", "svg"].includes(ext)) return "image";
+  if (type.startsWith("video/") || ["mp4", "mov", "webm", "mkv", "avi", "m4v"].includes(ext)) return "video";
   if (type.startsWith("audio/") || ["mp3", "wav", "flac", "aac", "ogg", "m4a", "opus"].includes(ext)) return "audio";
   if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz"].includes(ext)) return "archive";
   if (ext === "pdf") return "pdf";

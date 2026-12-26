@@ -30,7 +30,7 @@ export function SeoLandingContent({ page }) {
     <section aria-labelledby="filzy-page-heading" className="pointer-events-auto relative z-10 mx-auto w-full max-w-[980px] px-[10px] pb-[94px] lg:px-0">
       <article className="rounded-[18px] border border-white/30 bg-white/95 p-[18px] text-text shadow-[0_20px_70px_rgba(0,0,0,0.14)] backdrop-blur-[18px] sm:p-[24px] lg:p-[30px]">
         <header className="max-w-[720px]">
-          <p className="text-[10px] uppercase tracking-[0.08em] text-alt-text">{page.eyebrow}</p>
+          <p className="text-[12px] uppercase tracking-[0.08em] text-alt-text">{page.eyebrow}</p>
           <h1 id="filzy-page-heading" className="mt-[7px] text-[28px] leading-[1.03] tracking-[-0.05em] text-text sm:text-[36px]">{page.heading}</h1>
           <p className="mt-[12px] text-[14px] font-normal leading-[1.55] tracking-[-0.025em] text-alt-text sm:text-[15px]">{page.intro}</p>
         </header>
@@ -38,7 +38,7 @@ export function SeoLandingContent({ page }) {
         {!!page.highlights?.length && (
           <ul className="mt-[20px] grid gap-[6px] sm:grid-cols-2 lg:grid-cols-4">
             {page.highlights.map((item) => (
-              <li key={item} className="flex items-center gap-[7px] rounded-[10px] border border-border bg-bg px-[10px] py-[9px] text-[11px] text-alt-text">
+              <li key={item} className="flex items-center gap-[7px] rounded-[10px] border border-border bg-bg px-[10px] py-[9px] text-[12px] text-alt-text">
                 <Check size={13} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-text" aria-hidden="true" />
                 <span>{item}</span>
               </li>
@@ -52,7 +52,7 @@ export function SeoLandingContent({ page }) {
             <ol className="mt-[10px] grid gap-[7px] md:grid-cols-3">
               {page.steps.map((step, index) => (
                 <li key={step} className="flex gap-[9px] rounded-[11px] border border-border p-[11px] text-[12px] font-normal leading-[1.45] tracking-[-0.025em] text-alt-text">
-                  <span className="flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-text text-[10px] text-white">{index + 1}</span>
+                  <span className="flex h-[20px] w-[20px] shrink-0 items-center justify-center rounded-full bg-text text-[12px] text-white">{index + 1}</span>
                   <span>{step}</span>
                 </li>
               ))}
@@ -83,10 +83,10 @@ export function ArticleContent({ page }) {
   return (
     <article className="rounded-[18px] border border-white/30 bg-white/95 p-[18px] text-text shadow-[0_20px_70px_rgba(0,0,0,0.14)] backdrop-blur-[18px] sm:p-[28px] lg:p-[38px]">
       <header className="max-w-[760px]">
-        <Link to="/blog" className="text-[10px] uppercase tracking-[0.08em] text-alt-text transition-colors hover:text-text">Filzy guides / {page.eyebrow}</Link>
+        <Link to="/blog" className="text-[12px] uppercase tracking-[0.08em] text-alt-text transition-colors hover:text-text">Filzy guides / {page.eyebrow}</Link>
         <h1 className="mt-[10px] text-[32px] leading-[1.02] tracking-[-0.055em] text-text sm:text-[44px]">{page.heading}</h1>
         <p className="mt-[14px] text-[15px] font-normal leading-[1.6] tracking-[-0.025em] text-alt-text sm:text-[16px]">{page.description}</p>
-        <div className="mt-[12px] flex items-center gap-[6px] text-[10px] text-dalt-text">
+        <div className="mt-[12px] flex items-center gap-[6px] text-[12px] text-alt-text">
           <Clock3 size={12} strokeWidth={1.17} absoluteStrokeWidth aria-hidden="true" />
           <span>{page.readMinutes} minute read</span>
           <span aria-hidden="true">·</span>
