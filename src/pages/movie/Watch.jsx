@@ -76,7 +76,7 @@ function Episodes({ media, episodes, onEpisode }) {
   );
 }
 
-export function Watch({ media, related, covered, watchlist, cardProps, onSelect, onClose, onHistory, onTrack }) {
+export function Watch({ media, autoStart, related, covered, watchlist, cardProps, onSelect, onClose, onHistory, onTrack }) {
   const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailer: null }));
   const [copied, setCopied] = useState(false);
   const latest = useRef(details);
@@ -100,7 +100,7 @@ export function Watch({ media, related, covered, watchlist, cardProps, onSelect,
 
   const playEpisode = useCallback((episode) => {
     const { episodes, trailer, ...rest } = latest.current;
-    onSelect({ ...rest, season: episode.season, episode: episode.episode, progress: undefined });
+    onSelect({ ...rest, season: episode.season, episode: episode.episode, progress: undefined }, true);
   }, [onSelect]);
   const saveProgress = useCallback((progress) => {
     const { episodes, trailer, cast, ...rest } = latest.current;
@@ -129,7 +129,7 @@ export function Watch({ media, related, covered, watchlist, cardProps, onSelect,
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
-      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} resumeAt={resumeAt} next={next} covered={covered} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
+      <Screen key={`${mediaKey(media)}:${media.season || 0}:${media.episode || 0}`} media={media} details={details} autoStart={autoStart} resumeAt={resumeAt} next={next} covered={covered} onNext={playNext} onProgress={saveProgress} onTrack={onTrack} />
       <section className="af-about">
         <motion.div className="af-about__main" variants={stagger} initial="hidden" animate="shown">
           <motion.div variants={rise}><TitleArt media={{ ...details, title: details.title || media.title }} /></motion.div>

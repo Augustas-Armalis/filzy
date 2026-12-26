@@ -41,7 +41,7 @@ function MovieExperience() {
   const [scrolled, setScrolled] = useState(false);
   const watchlist = useWatchlist();
   const catalogScroll = useRef(0);
-  const { view, media: active } = route;
+  const { view, media: active, play } = route;
   const { track } = useMovieAnalytics(active);
 
   useEffect(() => {
@@ -73,7 +73,9 @@ function MovieExperience() {
   const openSearch = useCallback(() => { track("search_open"); setSearchOpen(true); }, [track]);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
-  const select = useCallback((media) => {
+  // A press on "Play", "Resume" or an episode starts the film. Everything else
+  // opens its poster first, so the browser hears a real press and allows sound.
+  const select = useCallback((media, start = false) => {
     const saved = loadMovieHistory().find((item) => mediaKey(item) === mediaKey(media));
     const tv = media.mediaType === "tv";
     const season = tv ? media.season || saved?.season || 1 : undefined;
@@ -83,7 +85,7 @@ function MovieExperience() {
     if (!readRoute().media) catalogScroll.current = window.scrollY;
     preloadDetails(next).catch(() => {});
     setHistory(saveMovieHistory(next));
-    setRoute((current) => ({ ...current, media: next }));
+    setRoute((current) => ({ ...current, media: next, play: start === true }));
     window.history.pushState({}, "", buildMovieShareUrl(next, window.location.href));
     jump(0);
   }, [jump]);
@@ -91,6 +93,8 @@ function MovieExperience() {
   // Catalog cards carry a placeholder first episode, so drop it and let the
   // saved position decide where a series opens.
   const selectCard = useCallback(({ season, episode, ...media }) => select(media), [select]);
+  const playCard = useCallback(({ season, episode, ...media }) => select(media, true), [select]);
+  const resume = useCallback((media) => select(media, true), [select]);
 
   const showView = useCallback((nextView) => {
     if (active) track("media_close", mediaAnalyticsContext(active) || {});
@@ -171,9 +175,9 @@ function MovieExperience() {
           <MyList items={watchlist.items} cardProps={cardProps} onBrowse={() => changeView("all")} />
         ) : (
           <>
-            <Hero key={view} items={heroItems} paused={Boolean(active) || searchOpen} onSelect={selectCard} watchlist={watchlist} />
+            <Hero key={view} items={heroItems} paused={Boolean(active) || searchOpen} onSelect={playCard} watchlist={watchlist} />
             <div className="af-content">
-              {view === "all" && <ContinueRail items={continuing} onSelect={select} onRemove={removeHistory} />}
+              {view === "all" && <ContinueRail items={continuing} onSelect={resume} onRemove={removeHistory} />}
               {view !== "tv" && <ReleaseTimeline items={home.fresh} loading={homeStatus === "loading"} cardProps={cardProps} />}
               <Browse key={view} view={view} seed={library.filter((item) => view === "all" || item.mediaType === view).slice(0, 36)} active={!active} cardProps={cardProps} onTrack={track} />
             </div>
@@ -181,7 +185,7 @@ function MovieExperience() {
         )}
         <footer className="af-footer"><span className="af-wordmark">AFilm</span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
       </div>
-      {known && <Watch key={mediaKey(known)} media={known} related={related} covered={searchOpen} watchlist={watchlist} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
+      {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} watchlist={watchlist} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
       {!active && <Dock view={view} onView={changeView} onSearch={openSearch} />}
       <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} onTrack={track} />
     </div>

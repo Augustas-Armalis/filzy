@@ -248,7 +248,20 @@ img.af-art[data-loaded] { animation: af-develop 620ms var(--out); }
 .af-stage__guard { position: absolute; z-index: 1; inset: 0; pointer-events: auto; }
 .af-stage:not(.has-chrome) .af-stage__guard { cursor: none; }
 .af-stage__cover { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; overflow: hidden; background: #000; pointer-events: none; animation: af-fade 200ms ease both; }
-.af-stage__cover > .af-art { position: absolute; inset: 0; opacity: 0.42; }
+.af-stage__cover > .af-art { position: absolute; inset: 0; opacity: 0.42; transition: opacity 600ms ease, transform 1400ms var(--out); }
+.af-stage__cover:not(.is-poster) { background-image: none !important; }
+.af-stage__cover.is-poster { background: #000 center / cover; }
+.af-stage__cover.is-poster > img.af-art { background: none; }
+.af-stage__cover.is-poster > .af-art { opacity: 1; transform: scale(1.03); }
+.af-stage__cover.is-poster::after { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, #00000059, transparent 42%), linear-gradient(0deg, #000000b8, transparent 46%); content: ""; }
+.af-stage[data-phase="poster"] .af-stage__guard { cursor: pointer; }
+.af-stage[data-phase="poster"] { cursor: pointer; }
+.af-stage__poster { position: relative; z-index: 1; display: grid; justify-items: center; gap: 18px; color: #fff; font-weight: 600; text-shadow: 0 1px 14px #000000a6; }
+.af-stage__poster > * { animation: af-arrive 700ms var(--out) 120ms both; }
+.af-stage__poster > span { animation-delay: 210ms; font-size: 15px; font-variant-numeric: tabular-nums; }
+.af-stage__play { display: grid; width: 96px; height: 96px; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.94) !important; color: #000 !important; box-shadow: 0 18px 60px #00000080; pointer-events: auto; transition: scale 260ms var(--out); }
+.af-stage__play svg { translate: 2px 0; }
+.af-stage__play:active { scale: 0.94; }
 .af-stage__cover > .af-art svg, .af-light .af-art svg { display: none; }
 .af-stage__rest > * { animation: af-arrive 620ms var(--out) both; }
 .af-stage__rest > .af-spin { animation: af-spin 0.9s linear infinite; }
@@ -334,6 +347,7 @@ img.af-art[data-loaded] { animation: af-develop 620ms var(--out); }
   .af-hero__picker button:hover { opacity: 0.9; }
   .af-chrome__row button:hover { background: rgba(255, 255, 255, 0.16); }
   .af-stage__resume:hover { transform: scale(1.05); }
+  .af-stage[data-phase="poster"]:hover .af-stage__play { scale: 1.06; }
   .af-rail:hover .af-rail__arrow { opacity: 1; }
   .af-card:hover { position: relative; z-index: 2; }
   .af-card:hover .af-card__frame { transition-duration: 120ms; }
@@ -433,6 +447,9 @@ img.af-art[data-loaded] { animation: af-develop 620ms var(--out); }
   .af-stage:not(.is-immersive, :fullscreen) .af-stage__rest :is(.af-title, .af-stage__episode) { display: none; }
   .af-stage__rest .af-title img { max-width: 170px; max-height: 50px; }
   .af-stage__resume { width: 56px; height: 56px; margin-top: 0; }
+  .af-stage__play { width: 68px; height: 68px; }
+  .af-stage__play svg { width: 25px; height: 25px; }
+  .af-stage__poster { gap: 12px; }
   .af-stage__next { font-size: 18px; }
   .af-stage__choices { margin-top: 2px; }
   .af-stage__choices .af-button { height: 40px; }

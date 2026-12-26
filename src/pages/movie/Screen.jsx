@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { preconnect } from "react-dom";
 import {
   Captions, CaptionsOff, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
   SlidersHorizontal, Volume2, VolumeX, X,
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
+import { backdropUrl } from "@/lib/movieCatalog";
 import { Artwork, icon, TitleArt } from "@/pages/movie/parts";
 import { cn } from "@/lib/cn";
 
@@ -20,6 +22,9 @@ import { cn } from "@/lib/cn";
   on everything else, except a modal dialog. So the overlay is a dialog that
   opens on top of the frame, and the next key or click moves full screen to
   the whole stage, where the guard and the shortcuts work as usual.
+
+  The film waits behind its poster until someone presses play. Browsers only
+  allow sound after a press, and the frame opened by that press inherits it.
 
   On iPhone and iPad every tap inside the frame opens another ad, and the ad
   eats the tap, so the guard matters most there. The price is sound: Safari
@@ -46,9 +51,9 @@ const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").match
 const adIsDue = () => Date.now() - (Number(stored(AD_KEY)) || 0) > AD_PAUSE;
 const fullscreenNode = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
-export function Screen({ media, details, resumeAt, next, covered, onNext, onProgress, onTrack }) {
+export function Screen({ media, details, autoStart, resumeAt, next, covered, onNext, onProgress, onTrack }) {
   const [source, setSource] = useState(() => ({ startAt: resumeAt, captions: false, sequence: 0 }));
-  const [phase, setPhase] = useState("loading");
+  const [phase, setPhase] = useState(autoStart ? "loading" : "poster");
   const [clock, setClock] = useState({ time: resumeAt, duration: 0 });
   const [audible, setAudible] = useState(true);
   const [guarded, setGuarded] = useState(() => stored(CONTROLS_KEY) !== "vidup");
@@ -64,7 +69,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   const stage = useRef(null);
   const frame = useRef(null);
   const overlay = useRef(null);
-  const live = useRef({ time: resumeAt, duration: 0, phase: "loading" });
+  const live = useRef({ time: resumeAt, duration: 0, phase });
   const idle = useRef(0);
   const clickTimer = useRef(0);
   const seekTimer = useRef(0);
@@ -94,6 +99,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
     window.clearTimeout(idle.current);
     idle.current = window.setTimeout(() => setChrome(false), IDLE_MS);
   }, []);
+  useEffect(() => preconnect(VIDUP_ORIGIN), []);
   useEffect(() => { wake(); return () => { window.clearTimeout(idle.current); window.clearTimeout(clickTimer.current); window.clearTimeout(seekTimer.current); }; }, [wake]);
 
   const open = useCallback((time, patch = {}) => {
@@ -259,10 +265,14 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
   }, [phase, source.sequence, started]);
   useEffect(() => { if (phase === "playing" || phase === "paused") focusFrame(); }, [focusFrame, phase]);
   useEffect(() => {
-    if (!notice || phase === "loading") return undefined;
+    if (!notice || phase === "loading" || phase === "poster") return undefined;
     const timer = window.setTimeout(() => setNotice(""), notice === "resumed" || appleTouch ? 9000 : 5000);
     return () => window.clearTimeout(timer);
-  }, [notice, phase === "loading"]);
+  }, [notice, phase === "loading" || phase === "poster"]);
+  // If the browser still started it silent, say how to fix that once.
+  useEffect(() => {
+    if (phase === "playing" && !audible && guarded) setNotice("sound");
+  }, [phase === "playing", audible, guarded]);
   useEffect(() => {
     if (countdown == null) return undefined;
     if (countdown <= 0) { onNext(); return undefined; }
@@ -279,6 +289,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
       if (event.code === "Escape" && immersive) { event.preventDefault(); setImmersive(false); return; }
       if (control && (event.code === "Space" || event.target.closest("input, textarea, select"))) return;
       if (event.code !== "KeyF" && event.code !== "Escape") adoptFullscreen();
+      if (live.current.phase === "poster" && !["Space", "KeyK", "KeyF"].includes(event.code)) return;
       const action = {
         Space: toggle, KeyK: toggle, KeyF: toggleFullscreen, KeyC: () => open(live.current.time, { captions: !source.captions }),
         ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: () => { if (live.current.phase !== "loading") { setNotice("sound"); focusFrame(true); } },
@@ -298,6 +309,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
 
   const act = (action) => (event) => { event.stopPropagation(); action(); wake(); if (event.detail > 0) window.setTimeout(focusFrame, 0); };
   const pressSurface = (event) => {
+    if (waiting) { toggle(); return; }
     if (event.pointerType === "touch" || event.pointerType === "pen") {
       if (chrome) setChrome(false); else wake();
       focusFrame();
@@ -312,7 +324,8 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
     clickTimer.current = window.setTimeout(() => { clickTimer.current = 0; toggle(); }, 230);
   };
 
-  const resting = phase === "held" || phase === "paused" || phase === "ended";
+  const waiting = phase === "poster";
+  const resting = waiting || phase === "held" || phase === "paused" || phase === "ended";
   const visible = chrome || phase !== "playing" || scrub != null;
   const shownTime = scrub ?? clock.time;
   const ratio = clock.duration ? Math.min(1, shownTime / clock.duration) : 0;
@@ -328,7 +341,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
         onPointerMove={(event) => { if (event.pointerType === "mouse") wake(); }}
         onPointerLeave={(event) => { if (event.pointerType === "mouse" && phase === "playing") setChrome(false); }}
       >
-        {phase !== "held" && (
+        {phase !== "held" && !waiting && (
           <iframe
             key={source.sequence}
             ref={frame}
@@ -340,12 +353,18 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
-        {guarded && <div className="af-stage__guard" onPointerUp={pressSurface} />}
-        {(guarded || phase === "stalled") && phase !== "playing" && (
-          <div className="af-stage__cover">
+        {(guarded || waiting) && <div className="af-stage__guard" onPointerUp={pressSurface} />}
+        {(guarded || waiting || phase === "stalled") && phase !== "playing" && (
+          <div className={cn("af-stage__cover", waiting && "is-poster")} style={details.background ? { backgroundImage: `url("${backdropUrl(details.background)}")` } : undefined}>
             <Artwork src={details.background || details.image} type={media.mediaType} eager />
             {phase === "loading" && <div className="af-stage__rest" role="status"><LoaderCircle size={40} strokeWidth={1.5} className="af-spin" aria-label="Loading" />{slow && <span>{started ? "Buffering" : "The server is slow today. Still trying."}</span>}</div>}
-            {resting && countdown == null && (
+            {waiting && (
+              <div className="af-stage__poster">
+                <button type="button" className="af-stage__play" onClick={act(toggle)} aria-label={`Play ${details.title || media.title}`}><Play size={34} fill="currentColor" strokeWidth={0} aria-hidden="true" /></button>
+                {(heading || resumeAt > 0) && <span>{[heading, resumeAt > 0 && `Resume at ${formatRuntime(resumeAt)}`].filter(Boolean).join(" · ")}</span>}
+              </div>
+            )}
+            {resting && !waiting && countdown == null && (
               <div className="af-stage__rest">
                 <TitleArt media={{ ...media, ...details }} as="p" />
                 {heading && <span className="af-stage__episode">{heading}</span>}
@@ -368,7 +387,7 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
             )}
           </div>
         )}
-        {guarded && phase !== "stalled" && countdown == null && (
+        {guarded && !waiting && phase !== "stalled" && countdown == null && (
           <div className="af-chrome">
             <div className="af-chrome__seek">
               <input
@@ -394,14 +413,14 @@ export function Screen({ media, details, resumeAt, next, covered, onNext, onProg
           </div>
         )}
         {immersive && !guarded && <button type="button" className="af-icon-button af-stage__exit" onClick={toggleFullscreen} aria-label="Exit full screen"><X {...icon} /></button>}
-        {notice && guarded && (
+        {notice && guarded && !waiting && (
           <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long")} role="status">
             {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : <>Press <kbd>M</kbd> to {audible ? "mute" : "unmute"}, <kbd>↑</kbd> <kbd>↓</kbd> for volume</>}
           </div>
         )}
         </dialog>
       </div>
-      {!guarded && (
+      {!guarded && !waiting && (
         <div className="af-open-note">
           <span>{appleTouch ? "Every tap in Vidup's player opens an ad on iPhone. A Safari ad blocker can stop them." : adDue ? "Vidup opens one ad tab on your first click. Close it, and the next hour is clear." : "You're using Vidup's own player."}</span>
           <button type="button" className="af-button" onClick={() => switchControls(true)}><ShieldCheck {...icon} />Use the ad-free controls</button>

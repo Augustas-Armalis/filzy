@@ -39,6 +39,9 @@ layer over the frame and gives the frame keyboard focus, so its real shortcuts
 frame at the current second. On iPhone every tap inside the frame opens an ad,
 so the layer stays on there too; Safari then keeps the film silent.
 
+A film opens on its poster and loads Vidup only when someone presses play. That
+press is what lets browsers start it with sound.
+
 Shared links get their own title, text and artwork from `workers/share`, which
 runs in front of `filzy.site/movie*` and rewrites the static HTML. Deploy it
 with `npx wrangler deploy` from that folder. My list exports a CSV that
