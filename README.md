@@ -44,8 +44,11 @@ press is what lets browsers start it with sound.
 
 Shared links get their own title, text and artwork from `workers/share`, which
 runs in front of `filzy.site/movie*` and rewrites the static HTML. Deploy it
-with `npx wrangler deploy` from that folder. My list exports a CSV that
-Letterboxd's importer reads; there is no Letterboxd API access.
+with `npx wrangler deploy` from that folder.
+
+Letterboxd gives no API access to personal projects, so films carry a button
+that opens their Letterboxd page. Ratings open the title on their own site. My
+list only shows on devices that saved something before that change.
 
 ## AFilm analytics
 

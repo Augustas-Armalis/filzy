@@ -5,10 +5,10 @@ import {
 } from "lucide-react";
 import { backdropUrl, fetchFeed, GENRES, isReleased, mediaKey, SORTS, uniqueMedia } from "@/lib/movieCatalog";
 import { getScores, requestScore, useScoresVersion } from "@/lib/movieScores";
-import { AnimatePresence, motion } from "framer-motion";
-import { EASE, rise, stagger } from "@/pages/movie/motion";
+import { animate, AnimatePresence, motion, useMotionValue, useTransform } from "framer-motion";
+import { EASE, heavyBlur, rise, stagger } from "@/pages/movie/motion";
 import { Reveal } from "@/pages/movie/Reveal";
-import { Artwork, icon, PosterCard, progressRatio, Rail, SaveButton, Scores, TitleArt } from "@/pages/movie/parts";
+import { Artwork, icon, PosterCard, progressRatio, Rail, LetterboxdLink, Scores, TitleArt } from "@/pages/movie/parts";
 import { LetterboxdIcon, TomatoIcon } from "@/pages/movie/brandIcons";
 import { letterboxdCsv } from "@/lib/movieLibrary";
 import { cn } from "@/lib/cn";
@@ -38,7 +38,7 @@ function sinceLabel(released) {
   return `${months} month${months > 1 ? "s" : ""} ago`;
 }
 
-export function Hero({ items, paused, onSelect, watchlist }) {
+export function Hero({ items, paused, onSelect }) {
   const [index, setIndex] = useState(0);
   const media = items[index % Math.max(1, items.length)];
   useEffect(() => setIndex(0), [items[0]?.id]);
@@ -47,23 +47,37 @@ export function Hero({ items, paused, onSelect, watchlist }) {
     const timer = window.setTimeout(() => setIndex((current) => (current + 1) % items.length), HERO_SECONDS * 1000);
     return () => window.clearTimeout(timer);
   }, [index, items.length, paused]);
-  const touch = useRef(0);
+  // The artwork and title follow the finger, then settle on a spring.
+  const x = useMotionValue(0);
+  const artX = useTransform(x, (value) => value * 0.35);
+  const pan = (event, { offset }) => {
+    if (event.pointerType === "mouse" || Math.abs(offset.y) > Math.abs(offset.x)) return;
+    x.set(offset.x * 0.55);
+  };
+  const release = (event, { offset, velocity }) => {
+    if (event.pointerType === "mouse") return;
+    const sideways = Math.abs(offset.x) > Math.abs(offset.y) * 1.2;
+    if (sideways && event.type !== "pointercancel" && (Math.abs(offset.x) > 60 || Math.abs(velocity.x) > 420)) {
+      setIndex((current) => (current + (offset.x < 0 ? 1 : items.length - 1)) % items.length);
+    }
+    animate(x, 0, { type: "spring", bounce: 0.12, duration: 0.55 });
+  };
   if (!media) return <section className="af-hero" aria-hidden="true" />;
   return (
-    <section
+    <motion.section
       className="af-hero"
       aria-label="Featured"
-      onTouchStart={(event) => { touch.current = event.touches[0].clientX; }}
-      onTouchEnd={(event) => {
-        const distance = event.changedTouches[0].clientX - touch.current;
-        if (Math.abs(distance) > 60) setIndex((current) => (current + (distance < 0 ? 1 : items.length - 1)) % items.length);
-      }}
+      onPan={pan}
+      onPanEnd={release}
     >
+      <motion.div className="af-hero__slide" style={{ x: artX }}>
       <AnimatePresence initial={false}>
-        <motion.div key={media.id} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }} initial={{ opacity: 0, scale: 1.08, filter: "blur(18px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} exit={{ opacity: 0 }} transition={{ duration: 1.1, ease: EASE }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></motion.div>
+        <motion.div key={media.id} className="af-hero__art" style={{ backgroundImage: `url("${backdropUrl(media.background)}")` }} initial={{ opacity: 0, transform: "scale(1.07)", ...(heavyBlur ? {} : { filter: "blur(18px)" }) }} animate={{ opacity: 1, transform: "scale(1)", ...(heavyBlur ? {} : { filter: "blur(0px)" }) }} exit={{ opacity: 0 }} transition={{ duration: 1.1, ease: EASE }}><Artwork src={media.background || media.image} type={media.mediaType} eager /></motion.div>
       </AnimatePresence>
+      </motion.div>
       <div className="af-hero__shade" aria-hidden="true" />
       <div className="af-hero__inner">
+        <motion.div className="af-hero__lead" style={{ x }}>
         <AnimatePresence mode="wait">
         <motion.div key={media.id} className="af-hero__copy" variants={stagger} initial="hidden" animate="shown" exit="gone">
           <motion.div variants={rise}><TitleArt media={media} /></motion.div>
@@ -74,10 +88,11 @@ export function Hero({ items, paused, onSelect, watchlist }) {
           {media.detail && <motion.p variants={rise}>{media.detail}</motion.p>}
           <motion.div variants={rise} className="af-hero__actions">
             <button type="button" className="af-button is-primary" onClick={() => onSelect(media)}><Play size={16} fill="currentColor" strokeWidth={0} aria-hidden="true" />Play</button>
-            <SaveButton saved={watchlist.has(media)} title={media.title} onToggle={() => watchlist.toggle(media)} />
+            <LetterboxdLink media={media} />
           </motion.div>
         </motion.div>
         </AnimatePresence>
+        </motion.div>
         <Reveal className="af-hero__picker" role="group" aria-label="Featured titles">
           {items.map((item, itemIndex) => (
             <button key={item.id} type="button" onClick={() => setIndex(itemIndex)} aria-label={`Show ${item.title}`} aria-current={itemIndex === index}>
@@ -87,7 +102,7 @@ export function Hero({ items, paused, onSelect, watchlist }) {
           ))}
         </Reveal>
       </div>
-    </section>
+    </motion.section>
   );
 }
 
@@ -238,7 +253,7 @@ export function Browse({ view, seed, active, cardProps, onTrack }) {
   );
 }
 
-export function MyList({ items, onBrowse, cardProps }) {
+export function MyList({ items, onBrowse, onRemove, cardProps }) {
   const films = items.filter((item) => item.mediaType === "movie").length;
   const exportList = () => {
     const url = URL.createObjectURL(new Blob([letterboxdCsv(items)], { type: "text/csv" }));
@@ -257,9 +272,9 @@ export function MyList({ items, onBrowse, cardProps }) {
         )}
       </Reveal>
       {items.length ? (
-        <div className="af-grid">{items.map((media, index) => <PosterCard key={mediaKey(media)} media={media} eager={index < 12} {...cardProps(media)} />)}</div>
+        <div className="af-grid">{items.map((media, index) => <PosterCard key={mediaKey(media)} media={media} eager={index < 12} {...cardProps(media)} saved onToggleSave={onRemove} />)}</div>
       ) : (
-        <div className="af-empty"><Bookmark size={28} strokeWidth={1.5} aria-hidden="true" /><p>Save a film or series and it waits for you here.</p><button type="button" className="af-button is-primary" onClick={onBrowse}>Find something</button></div>
+        <div className="af-empty"><Bookmark size={28} strokeWidth={1.5} aria-hidden="true" /><p>Your list is empty.</p><button type="button" className="af-button is-primary" onClick={onBrowse}>Find something</button></div>
       )}
     </section>
   );

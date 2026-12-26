@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clapperboard, Film, House, Play, Search, Tv,
 } from "lucide-react";
-import { ImdbIcon, MetacriticIcon, SplatIcon, TomatoIcon } from "@/pages/movie/brandIcons";
+import { ImdbIcon, LetterboxdIcon, MetacriticIcon, SplatIcon, TomatoIcon } from "@/pages/movie/brandIcons";
 import { posterUrl } from "@/lib/movieCatalog";
 import { useScores } from "@/lib/movieScores";
 import { EASE, useReveal } from "@/pages/movie/motion";
@@ -26,21 +26,30 @@ export function progressRatio(progress) {
 // Metacritic's own bands: green from 61, yellow from 40, red below.
 const metaBand = (score) => (score >= 61 ? "is-good" : score >= 40 ? "is-mixed" : "is-bad");
 
-export function Scores({ media, className }) {
-  const { tomatometer, metascore } = useScores(media.id);
+// Each rating opens that title on its own site. Inside a button, where a link
+// cannot live, "plain" keeps them as text.
+function Score({ href, className, title, label, children }) {
+  if (!href) return <span role="img" className={className} title={title} aria-label={label}>{children}</span>;
+  return <a className={className} href={href} target="_blank" rel="noreferrer" title={`Open on ${title}`} aria-label={`${label}, opens ${title}`}>{children}</a>;
+}
+
+export function Scores({ media, className, plain = false }) {
+  const { tomatometer, metascore, tomatoesPage, metacriticPage } = useScores(media.id);
   const imdb = Number(media.rating) || 0;
   if (!imdb && tomatometer == null && metascore == null) return null;
   const fresh = tomatometer >= 60;
+  const name = encodeURIComponent(media.title || "");
+  const link = (page) => (plain ? undefined : page);
   return (
     <span className={cn("af-scores", className)}>
       {imdb > 0 && (
-        <span role="img" title="IMDb" aria-label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon className="is-imdb" />{imdb.toFixed(1)}</span>
+        <Score href={link(/^tt\d+$/.test(media.id) ? `https://www.imdb.com/title/${media.id}/` : undefined)} title="IMDb" label={`IMDb ${imdb.toFixed(1)} out of 10`}><ImdbIcon className="is-imdb" />{imdb.toFixed(1)}</Score>
       )}
       {tomatometer != null && (
-        <span role="img" title={`Rotten Tomatoes, ${fresh ? "fresh" : "rotten"}`} aria-label={`Rotten Tomatoes ${tomatometer} percent, ${fresh ? "fresh" : "rotten"}`}>{fresh ? <TomatoIcon className="is-fresh" /> : <SplatIcon className="is-rotten" />}{tomatometer}%</span>
+        <Score href={link(tomatoesPage || `https://www.rottentomatoes.com/search?search=${name}`)} title="Rotten Tomatoes" label={`Rotten Tomatoes ${tomatometer} percent, ${fresh ? "fresh" : "rotten"}`}>{fresh ? <TomatoIcon className="is-fresh" /> : <SplatIcon className="is-rotten" />}{tomatometer}%</Score>
       )}
       {metascore != null && (
-        <span role="img" title="Metacritic" className="af-scores__meta" aria-label={`Metacritic ${metascore} out of 100`}><MetacriticIcon className={metaBand(metascore)} />{metascore}</span>
+        <Score href={link(metacriticPage || `https://www.metacritic.com/search/${name}/`)} className="af-scores__meta" title="Metacritic" label={`Metacritic ${metascore} out of 100`}><MetacriticIcon className={metaBand(metascore)} />{metascore}</Score>
       )}
     </span>
   );
@@ -117,6 +126,16 @@ export function TitleArt({ media, as: Tag = "h1", className }) {
   );
 }
 
+// Letterboxd only catalogues films, so series have no button.
+export function LetterboxdLink({ media, compact = false }) {
+  if (media.mediaType !== "movie" || !/^tt\d+$/.test(media.id)) return null;
+  return (
+    <a className={compact ? "af-icon-button af-card__out" : "af-button"} href={`https://letterboxd.com/imdb/${media.id}/`} target="_blank" rel="noreferrer" title="Open on Letterboxd" aria-label={compact ? `Open ${media.title} on Letterboxd` : undefined}>
+      <LetterboxdIcon size={compact ? 22 : 26} />{!compact && "Letterboxd"}
+    </a>
+  );
+}
+
 export function SaveButton({ saved, onToggle, title, compact = false }) {
   const Icon = saved ? BookmarkCheck : Bookmark;
   const label = saved ? `Remove ${title} from My list` : `Save ${title} to My list`;
@@ -155,7 +174,7 @@ export function PosterCard({ media, progress, saved, onSelect, onToggleSave, onP
           <span className="af-card__play" aria-hidden="true"><Play size={18} fill="currentColor" strokeWidth={0} /></span>
           {watched > 0 && <span className="af-progress"><i style={{ transform: `scaleX(${watched})` }} /></span>}
         </button>
-        {onToggleSave && <SaveButton compact saved={saved} title={media.title} onToggle={() => onToggleSave(media)} />}
+        {onToggleSave ? <SaveButton compact saved={saved} title={media.title} onToggle={() => onToggleSave(media)} /> : <LetterboxdLink compact media={media} />}
       </div>
       <div className="af-card__copy">
         <h3 title={media.title}>{media.title}</h3>
@@ -192,15 +211,15 @@ export function Rail({ label, className, children }) {
   );
 }
 
-export function Header({ view, onView, onSearch, onHome, scrolled }) {
+export function Header({ views, view, onView, onSearch, onHome, scrolled }) {
   return (
     <>
-    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true" />
+    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true"><i /><i /><i /></div>
     <header className="af-header">
       <div className="af-header__inner">
         <button type="button" onClick={onHome} className="af-wordmark" aria-label="AFilm home">AFilm</button>
         <nav aria-label="Browse" className="af-header__nav">
-          {VIEWS.map(({ id, label, Icon }) => (
+          {views.map(({ id, label, Icon }) => (
             <button key={id} type="button" onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}>
               {view === id && <motion.i layoutId="af-nav" className="af-header__pill" transition={{ type: "spring", bounce: 0.16, duration: 0.5 }} />}
               <Icon size={16} strokeWidth={1.75} aria-hidden="true" />{label}
@@ -216,10 +235,10 @@ export function Header({ view, onView, onSearch, onHome, scrolled }) {
   );
 }
 
-export function Dock({ view, onView, onSearch }) {
+export function Dock({ views, view, onView, onSearch }) {
   return (
     <nav className="af-dock" aria-label="Browse">
-      {VIEWS.map(({ id, label, Icon }) => (
+      {views.map(({ id, label, Icon }) => (
         <button key={id} type="button" onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}><Icon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span></button>
       ))}
       <button type="button" onClick={onSearch}><Search size={21} strokeWidth={1.75} aria-hidden="true" /><span>Search</span></button>

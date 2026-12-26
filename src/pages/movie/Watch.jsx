@@ -5,8 +5,7 @@ import { backdropUrl, mediaKey } from "@/lib/movieCatalog";
 import { motion } from "framer-motion";
 import { EASE, rise, stagger } from "@/pages/movie/motion";
 import { Reveal } from "@/pages/movie/Reveal";
-import { LetterboxdIcon } from "@/pages/movie/brandIcons";
-import { Artwork, icon, PosterCard, progressRatio, Rail, SaveButton, Scores, TitleArt } from "@/pages/movie/parts";
+import { Artwork, icon, PosterCard, progressRatio, LetterboxdLink, Rail, Scores, TitleArt } from "@/pages/movie/parts";
 import { Screen } from "@/pages/movie/Screen";
 import { cn } from "@/lib/cn";
 
@@ -76,7 +75,7 @@ function Episodes({ media, episodes, onEpisode }) {
   );
 }
 
-export function Watch({ media, autoStart, related, covered, watchlist, cardProps, onSelect, onClose, onHistory, onTrack }) {
+export function Watch({ media, autoStart, related, covered, cardProps, onSelect, onClose, onHistory, onTrack }) {
   const [details, setDetails] = useState(() => ({ ...media, episodes: [], trailer: null }));
   const [copied, setCopied] = useState(false);
   const latest = useRef(details);
@@ -125,7 +124,7 @@ export function Watch({ media, autoStart, related, covered, watchlist, cardProps
 
   return (
     <article className="af-watch">
-      <motion.div className="af-light" aria-hidden="true" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 0.7, scale: 1 }} transition={{ duration: 1.4, ease: EASE }}><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></motion.div>
+      <motion.div className="af-light" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 0.7 }} transition={{ duration: 1.2, ease: EASE }}><Artwork src={backdropUrl(details.background) || details.image} type={media.mediaType} eager /></motion.div>
       <div className="af-watch__bar">
         <button type="button" className="af-back" onClick={onClose}><ArrowLeft {...icon} /><span>Back</span></button>
       </div>
@@ -137,10 +136,9 @@ export function Watch({ media, autoStart, related, covered, watchlist, cardProps
           <motion.div variants={rise} className="af-meta"><Scores media={details} />{details.year && <span>{details.year}</span>}{details.runtime && <span><Clock size={14} strokeWidth={1.75} aria-hidden="true" />{details.runtime}</span>}</motion.div>
           <motion.p variants={rise} className="af-about__text">{current?.description || details.detail}</motion.p>
           <motion.div variants={rise} className="af-about__actions">
-            <SaveButton saved={watchlist.has(media)} title={details.title || media.title} onToggle={() => watchlist.toggle({ ...details, id: media.id, mediaType: media.mediaType })} />
+            <LetterboxdLink media={media} />
             {details.trailer?.id && <button type="button" className="af-button" onClick={() => document.getElementById("trailer")?.scrollIntoView({ behavior: "smooth", block: "center" })}><Clapperboard {...icon} />Trailer</button>}
             <button type="button" className={cn("af-button", copied && "is-on")} onClick={share}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : "Share"}</span></button>
-            {media.mediaType === "movie" && /^tt\d+$/.test(media.id) && <a className="af-button" href={`https://letterboxd.com/imdb/${media.id}/`} target="_blank" rel="noreferrer" title="Log, rate or save it on Letterboxd"><LetterboxdIcon />Letterboxd</a>}
           </motion.div>
         </motion.div>
         {facts.length > 0 && <dl className="af-about__facts">{facts.map(([label, value]) => <Reveal key={label}><dt>{label}</dt><dd>{value}</dd></Reveal>)}</dl>}

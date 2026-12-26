@@ -120,10 +120,10 @@ function SearchPanel({ library, onClose, onSelect, onPreview, onTrack }) {
           )}
           {!term && <p className="af-search__label"><TrendingUp size={16} strokeWidth={1.75} aria-hidden="true" />Popular right now</p>}
           {shown.map((media, itemIndex) => (
-            <motion.button key={mediaKey(media)} initial={{ opacity: 0, y: 18, filter: "blur(8px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.45, ease: EASE, delay: Math.min(itemIndex, 9) * 0.035 }} id={`af-result-${itemIndex}`} type="button" role="option" aria-selected={itemIndex === index} tabIndex={-1} data-index={itemIndex} className={cn("af-result", itemIndex === index && "is-on")} onPointerMove={() => { if (itemIndex !== index) setHighlighted(itemIndex); }} onClick={() => choose(media)}>
+            <motion.button key={mediaKey(media)} initial={{ opacity: 0, transform: "translateY(18px)" }} animate={{ opacity: 1, transform: "translateY(0px)" }} transition={{ duration: 0.45, ease: EASE, delay: Math.min(itemIndex, 9) * 0.035 }} id={`af-result-${itemIndex}`} type="button" role="option" aria-selected={itemIndex === index} tabIndex={-1} data-index={itemIndex} className={cn("af-result", itemIndex === index && "is-on")} onPointerMove={() => { if (itemIndex !== index) setHighlighted(itemIndex); }} onClick={() => choose(media)}>
               <Poster media={media} eager={itemIndex < 8} sizes="56px" />
               <span className="af-result__copy"><b>{media.title}</b><span>{media.mediaType === "tv" ? <Tv size={14} strokeWidth={1.75} aria-hidden="true" /> : <Clapperboard size={14} strokeWidth={1.75} aria-hidden="true" />}{[media.year, media.mediaType === "tv" ? "Series" : "Film", media.genres?.[0]].filter(Boolean).join(" · ")}</span></span>
-              <Scores media={media} />
+              <Scores media={media} plain />
               <span className="af-result__go" aria-hidden="true">{itemIndex === index ? <><Play size={14} fill="currentColor" strokeWidth={0} /><CornerDownLeft size={14} strokeWidth={1.75} /></> : null}</span>
             </motion.button>
           ))}

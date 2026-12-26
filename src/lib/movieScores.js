@@ -1,9 +1,9 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 // Tomatometer and Metascore come from Wikidata, which needs no key and allows
-// cross-origin requests. Titles without a published score simply show none.
+// cross-origin requests. It also names each title's page on both sites. Titles without a published score simply show none.
 const ENDPOINT = "https://query.wikidata.org/sparql";
-const STORAGE_KEY = "afilm-scores-v2";
+const STORAGE_KEY = "afilm-scores-v3";
 const ROTTEN_TOMATOES = "Q105584";
 const METACRITIC = "Q150248";
 const TOMATOMETER = "Q108403393";
@@ -58,15 +58,20 @@ export function parseScores(bindings = []) {
       if (!match || Number(match[1]) > 100) continue;
       entry.metascore = Number(match[1]);
     } else continue;
+    const tomatoes = String(row.tomatoes?.value || "");
+    const critic = String(row.critic?.value || "");
+    if (/^(?:m|tv)\/[\w-]+$/.test(tomatoes)) entry.tomatoesPage ||= `https://www.rottentomatoes.com/${tomatoes}`;
+    if (/^(?:movie|tv)\/[\w!-]+$/.test(critic)) entry.metacriticPage ||= `https://www.metacritic.com/${critic}/`;
     found.set(id, entry);
   }
   return found;
 }
 
 export async function fetchScores(ids) {
-  const query = `SELECT ?imdb ?score ?site ?method WHERE { VALUES ?imdb { ${ids.map((id) => `"${id}"`).join(" ")} } `
+  const query = `SELECT ?imdb ?score ?site ?method ?tomatoes ?critic WHERE { VALUES ?imdb { ${ids.map((id) => `"${id}"`).join(" ")} } `
     + `VALUES ?site { wd:${ROTTEN_TOMATOES} wd:${METACRITIC} } `
-    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 ?site. OPTIONAL { ?review pq:P459 ?method } }";
+    + "?film wdt:P345 ?imdb; p:P444 ?review. ?review ps:P444 ?score; pq:P447 ?site. OPTIONAL { ?review pq:P459 ?method } "
+    + "OPTIONAL { ?film wdt:P1258 ?tomatoes } OPTIONAL { ?film wdt:P1712 ?critic } }";
   const response = await fetch(`${ENDPOINT}?${new URLSearchParams({ query, format: "json" })}`);
   if (!response.ok) throw new Error("Scores are unavailable right now.");
   return parseScores((await response.json()).results?.bindings);

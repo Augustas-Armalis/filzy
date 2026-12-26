@@ -82,4 +82,15 @@ describe("film catalog", () => {
       ["tt1", { tomatometer: 87, metascore: 74 }], ["tt2", { tomatometer: 55, metascore: null }], ["tt4", { tomatometer: null, metascore: 40 }],
     ]);
   });
+
+  it("links each score to that title's own page", () => {
+    const row = (site, score, extra) => ({ imdb: { value: "tt1" }, score: { value: score }, site: { value: `http://www.wikidata.org/entity/${site}` }, tomatoes: { value: "m/dune_2021" }, critic: { value: "movie/dune-part-one" }, ...extra });
+    expect(parseScores([row("Q105584", "83%"), row("Q150248", "74/100")]).get("tt1")).toEqual({
+      tomatometer: 83, metascore: 74,
+      tomatoesPage: "https://www.rottentomatoes.com/m/dune_2021",
+      metacriticPage: "https://www.metacritic.com/movie/dune-part-one/",
+    });
+    const odd = parseScores([row("Q105584", "83%", { tomatoes: { value: "javascript:alert(1)" }, critic: {} })]).get("tt1");
+    expect(odd.tomatoesPage).toBeUndefined();
+  });
 });

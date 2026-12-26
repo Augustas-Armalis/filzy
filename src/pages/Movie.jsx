@@ -7,6 +7,7 @@ import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCat
 import { useWatchlist } from "@/lib/movieLibrary";
 import { useSeo } from "@/lib/seo";
 import { Browse, ContinueRail, Hero, MyList, ReleaseTimeline } from "@/pages/movie/Home";
+import { morph, onScreen } from "@/pages/movie/motion";
 import { Dock, Header, progressRatio, VIEWS } from "@/pages/movie/parts";
 import { SearchOverlay } from "@/pages/movie/SearchOverlay";
 import { preloadDetails, Watch } from "@/pages/movie/Watch";
@@ -27,6 +28,14 @@ function withSaved(media) {
   return { ...saved, ...media, title: saved.title || media.title, progress: same ? saved.progress : undefined };
 }
 
+// The artwork inside whatever was just pressed.
+function pressedPicture() {
+  const target = window.event?.target;
+  if (!(target instanceof Element)) return null;
+  const card = target.closest(".af-card__open, .af-resume__open, .af-episode button");
+  return card ? card.querySelector("img.af-art") : target.closest(".af-hero")?.querySelector(".af-hero__art:last-child") || null;
+}
+
 function preview(media) {
   preloadDetails(media).catch(() => {});
 }
@@ -40,7 +49,10 @@ function MovieExperience() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const watchlist = useWatchlist();
+  // Letterboxd replaced saving. The old list stays reachable where it has films.
+  const [views] = useState(() => VIEWS.filter((item) => item.id !== "list" || watchlist.items.length > 0));
   const catalogScroll = useRef(0);
+  const pressed = useRef(null);
   const { view, media: active, play } = route;
   const { track } = useMovieAnalytics(active);
 
@@ -61,14 +73,13 @@ function MovieExperience() {
     return () => window.removeEventListener("scroll", update);
   }, []);
 
-  const jump = useCallback((top) => {
-    // The page height changes with the view, so wait for layout before moving.
-    window.requestAnimationFrame(() => {
-      lenis?.resize();
-      if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
-      else window.scrollTo(0, top);
-    });
+  const land = useCallback((top) => {
+    lenis?.resize();
+    if (lenis) lenis.scrollTo(top, { immediate: true, force: true });
+    else window.scrollTo(0, top);
   }, [lenis]);
+  // The page height changes with the view, so wait for layout before moving.
+  const jump = useCallback((top) => { window.requestAnimationFrame(() => land(top)); }, [land]);
 
   const openSearch = useCallback(() => { track("search_open"); setSearchOpen(true); }, [track]);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
@@ -82,13 +93,17 @@ function MovieExperience() {
     const episode = tv ? media.episode || saved?.episode || 1 : undefined;
     const sameEpisode = !tv || (saved?.season === season && saved?.episode === episode);
     const next = { ...media, season, episode, progress: sameEpisode ? saved?.progress : undefined };
-    if (!readRoute().media) catalogScroll.current = window.scrollY;
+    const picture = pressedPicture();
+    if (!readRoute().media) { catalogScroll.current = window.scrollY; pressed.current = picture; }
     preloadDetails(next).catch(() => {});
-    setHistory(saveMovieHistory(next));
-    setRoute((current) => ({ ...current, media: next, play: start === true }));
+    const history = saveMovieHistory(next);
     window.history.pushState({}, "", buildMovieShareUrl(next, window.location.href));
-    jump(0);
-  }, [jump]);
+    morph(picture, () => {
+      setHistory(history);
+      setRoute((current) => ({ ...current, media: next, play: start === true }));
+    }, () => { land(0); return document.querySelector(".af-stage"); });
+    if (!picture) jump(0);
+  }, [jump, land]);
 
   // Catalog cards carry a placeholder first episode, so drop it and let the
   // saved position decide where a series opens.
@@ -105,7 +120,14 @@ function MovieExperience() {
     return nextView;
   }, [active, track]);
   const changeView = useCallback((nextView) => { showView(nextView); track("catalog_filter", { view: nextView }); jump(0); }, [jump, showView, track]);
-  const close = useCallback(() => { showView(view); jump(catalogScroll.current); }, [jump, showView, view]);
+  const close = useCallback(() => {
+    const stage = document.querySelector(".af-stage");
+    morph(onScreen(stage) ? stage : null, () => showView(view), () => {
+      land(catalogScroll.current);
+      return onScreen(pressed.current) ? pressed.current : null;
+    });
+    jump(catalogScroll.current);
+  }, [jump, land, showView, view]);
 
   useEffect(() => {
     const sync = () => {
@@ -136,11 +158,9 @@ function MovieExperience() {
   const progressByKey = useMemo(() => new Map(history.map((item) => [mediaKey(item), item.progress])), [history]);
   const cardProps = useCallback((media) => ({
     progress: progressByKey.get(mediaKey(media)),
-    saved: watchlist.has(media),
     onSelect: selectCard,
-    onToggleSave: watchlist.toggle,
     onPreview: preview,
-  }), [progressByKey, selectCard, watchlist]);
+  }), [progressByKey, selectCard]);
 
   const library = useMemo(() => uniqueMedia([...home.popular, ...home.fresh]), [home]);
   const continuing = useMemo(() => history.filter((item) => { const ratio = progressRatio(item.progress); return ratio > 0.005 && ratio < 0.95; }), [history]);
@@ -169,13 +189,13 @@ function MovieExperience() {
 
   return (
     <div className="af" data-mode={active ? "watch" : "browse"}>
-      <Header view={active ? "" : view} onView={changeView} onSearch={openSearch} onHome={() => changeView("all")} scrolled={scrolled} />
+      <Header views={views} view={active ? "" : view} onView={changeView} onSearch={openSearch} onHome={() => changeView("all")} scrolled={scrolled} />
       <div hidden={Boolean(active)}>
         {view === "list" ? (
-          <MyList items={watchlist.items} cardProps={cardProps} onBrowse={() => changeView("all")} />
+          <MyList items={watchlist.items} cardProps={cardProps} onRemove={watchlist.toggle} onBrowse={() => changeView("all")} />
         ) : (
           <>
-            <Hero key={view} items={heroItems} paused={Boolean(active) || searchOpen} onSelect={playCard} watchlist={watchlist} />
+            <Hero key={view} items={heroItems} paused={Boolean(active) || searchOpen} onSelect={playCard} />
             <div className="af-content">
               {view === "all" && <ContinueRail items={continuing} onSelect={resume} onRemove={removeHistory} />}
               {view !== "tv" && <ReleaseTimeline items={home.fresh} loading={homeStatus === "loading"} cardProps={cardProps} />}
@@ -185,13 +205,18 @@ function MovieExperience() {
         )}
         <footer className="af-footer"><span className="af-wordmark">AFilm</span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p></footer>
       </div>
-      {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} watchlist={watchlist} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
-      {!active && <Dock view={view} onView={changeView} onSearch={openSearch} />}
+      {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} onTrack={track} />}
+      {!active && <Dock views={views} view={view} onView={changeView} onSearch={openSearch} />}
       <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} onTrack={track} />
     </div>
   );
 }
 
+// Phones already scroll smoothly. Listening to their touches only makes Safari
+// wait for this script before it moves the page.
+const touchFirst = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
 export default function Movie() {
+  if (touchFirst) return <MovieExperience />;
   return <ReactLenis root options={{ autoRaf: true, lerp: 0.13, smoothWheel: true, allowNestedScroll: false }}><MovieExperience /></ReactLenis>;
 }
