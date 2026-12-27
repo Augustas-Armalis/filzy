@@ -24,7 +24,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__rays { position: absolute; inset: 0; pointer-events: none; }
 .af-room__halo, .af-room__gloss { position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0; }
 .af-room__halo { -webkit-backdrop-filter: blur(46px) saturate(1.3); backdrop-filter: blur(46px) saturate(1.3); }
-.af-room__gloss { backdrop-filter: url("#af-floor-mirror") blur(6px); clip-path: inset(50% 0 0); }
+.af-room__gloss { backdrop-filter: url("#af-floor-mirror") blur(6px) saturate(0.7); clip-path: inset(50% 0 0); }
 .af-room__guard { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
 .af-room__guard.is-free, .af-room__guard[data-free="yes"] { cursor: grab !important; }
 .af-room__guard.is-flying { cursor: none !important; }
@@ -67,7 +67,9 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__sound[aria-pressed="true"] { background: #fff !important; color: #000 !important; }
 .af-room__sound[aria-pressed="true"] b { color: #000; }
 
-.af-room__foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 150px max(40px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left)); background: linear-gradient(transparent 45%, #00000073), radial-gradient(50% 96% at 0 100%, #000000c7, #0000007a 48%, transparent 78%), radial-gradient(40% 98% at 100% 100%, #000000bd, #00000078 50%, transparent 78%); pointer-events: none; }
+.af-room__foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 150px max(40px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left)); background: linear-gradient(transparent 55%, #00000085); pointer-events: none; }
+.af-room__name { text-shadow: 0 0 26px rgba(0, 0, 0, 0.75), 0 1px 4px rgba(0, 0, 0, 0.6); }
+.af-seats { filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.8)); }
 .af-room__foot > * { animation: af-room-in 900ms var(--out) 260ms both; }
 .af-room__foot > :nth-child(2) { animation-delay: 340ms; }
 .af-room__foot > :nth-child(3) { animation-delay: 420ms; }
@@ -91,7 +93,39 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__peek p + p { margin-top: 2px !important; color: var(--quiet); }
 .af-room__peek b { color: #fff; font-weight: 600; }
 .af-room__hint { position: absolute; bottom: max(44px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: var(--soft); font-size: 15px; pointer-events: none; transform: translateX(-50%); animation: af-fade 900ms ease 900ms both; }
-.af-room__dot { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; opacity: 0.8; }
+.af-room__dot { position: absolute; z-index: 2; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; opacity: 0.8; transition: transform 160ms var(--out); }
+[data-dot="press"] > .af-room__dot { opacity: 0; }
+/* The controls on the cinema screen. Theatre.jsx lays this sheet on it, one pixel is a few centimetres. */
+.af-deck { position: absolute; top: 0; left: 0; box-sizing: border-box; display: grid; align-content: center; gap: 6px; padding: 10px 40px; border-radius: 48px; background: rgba(0, 0, 0, 0.8); color: #fff; opacity: 0; transform-origin: 0 0; transition: opacity 200ms ease; }
+.af-deck[data-lone] { top: 0; clip-path: inset(44% 0 0 round 48px); align-content: end; padding-bottom: 32px; }
+.af-deck[data-on] { opacity: 1; }
+.af-room__ui .af-deck:not([data-on]) button { pointer-events: none; }
+.af-deck__row { display: flex; align-items: center; gap: 12px; }
+.af-deck__row.is-lone { justify-content: center; gap: 24px; }
+.af-deck__row button { position: relative; display: grid; width: 124px; height: 124px; flex: none; place-items: center; border-radius: 36px; transition: background-color 140ms ease, color 140ms ease, transform 160ms var(--out); }
+.af-deck__row small { position: absolute; font-size: 18px; font-weight: 700; }
+.af-deck .is-off { color: rgba(255, 255, 255, 0.5); }
+.af-deck button[data-aim]:not(.af-deck__bar) { background: #fff !important; color: #000 !important; }
+.af-deck button:active { transform: scale(0.95); }
+.af-deck time { margin-left: auto; font-size: 38px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.af-deck__cuts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.af-deck__cuts button { height: 84px; border-radius: 26px; background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.72); font-size: 34px !important; font-weight: 500 !important; transition: background-color 140ms ease, color 140ms ease; }
+.af-deck__cuts [aria-pressed="true"] { background: rgba(255, 255, 255, 0.3); color: #fff; }
+.af-deck__bar { display: grid; width: 100%; height: 76px; align-items: center; }
+.af-deck__bar i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, #fff calc(var(--ratio) * 100%), rgba(255, 255, 255, 0.3) 0); transition: height 160ms var(--out); }
+.af-deck__bar[data-aim] i { height: 24px; border-radius: 12px; }
+/* Hidden with H, or the crossed out eye: only the hall and the film stay. */
+[data-clear] :is(.af-room__ui, .af-chrome, .af-notice, .af-swipe) { visibility: hidden !important; opacity: 0 !important; }
+[data-clear] :is(.af-room__ui, .af-chrome) * { visibility: hidden !important; pointer-events: none !important; }
+[data-clear] .af-room__guard { cursor: none !important; }
+.af-room__cleared { position: absolute; z-index: 3; bottom: max(40px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: #fff; font-size: 15px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: af-cleared 2600ms ease both; }
+@keyframes af-cleared { 0%, 100% { opacity: 0; } 12%, 76% { opacity: 1; } }
+.af-reels { display: grid; gap: 2px; margin: 12px -10px 8px; }
+.af-reels button { display: grid; grid-template-columns: 112px 1fr 20px; align-items: center; gap: 14px; padding: 8px 10px !important; border-radius: 14px; color: var(--soft) !important; font-size: 15px !important; font-weight: 500 !important; line-height: 1.3; text-align: left; transition: background-color 160ms ease; }
+.af-reels img { width: 112px; height: 63px; border-radius: 8px; object-fit: cover; }
+.af-reels span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.af-reels [aria-checked="true"] { color: #fff !important; }
+@media (hover: hover) { .af-reels button:hover { background: rgba(255, 255, 255, 0.08); } }
 .af-room__keys { position: absolute; bottom: 34px; left: 50%; display: flex; gap: 22px; margin: 0; color: var(--soft); font-size: 14px; white-space: nowrap; transform: translateX(-50%); animation: af-fade 500ms ease both; }
 .af-room__keys span { display: inline-flex; align-items: center; gap: 5px; }
 .af-room__keys kbd { min-width: 22px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; font-size: 12px; font-weight: 500; text-align: center; }

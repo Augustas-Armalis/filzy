@@ -33,7 +33,7 @@ export const ROOMS = [
     aspect: 1.9,
     screen: { width: 34, bottom: 0.9 },
     room: { width: 36, back: 3.6 },
-    air: 1.3,
+    air: 2.8,
     seats: { rows: 14, perSide: 10, middle: 20, pitch: 0.7, aisle: 1.4, first: 10.8, rowPitch: 1.32, rise: 0.44, curve: 0.0095 },
     best: { row: 8, seat: 20 },
     price: 14,
@@ -48,8 +48,8 @@ export const ROOMS = [
     fixed: 1.43,
     screen: { width: 38.8, bottom: 0.9 },
     room: { width: 41.6, back: 3.8 },
-    air: 1.2,
-    seats: { rows: 16, perSide: 12, middle: 20, pitch: 0.7, aisle: 1.45, first: 12.4, rowPitch: 1.36, rise: 0.66, curve: 0.008 },
+    air: 2.6,
+    seats: { rows: 16, perSide: 12, middle: 20, pitch: 0.7, aisle: 1.45, first: 11.2, rowPitch: 1.36, rise: 0.66, curve: 0.008 },
     best: { row: 10, seat: 22 },
     price: 17,
     glow: 7,
@@ -61,7 +61,7 @@ export const ROOMS = [
     aspect: 2.39,
     screen: { width: 32, bottom: 1.2 },
     room: { width: 34, back: 3.4 },
-    air: 1.4,
+    air: 2.8,
     seats: { rows: 9, perSide: 5, middle: 12, pitch: 1.02, aisle: 1.5, first: 10.4, rowPitch: 2.1, rise: 0.56, curve: 0.0095 },
     best: { row: 4, seat: 11 },
     price: 19,
@@ -74,7 +74,7 @@ export const ROOMS = [
     aspect: 1.85,
     screen: { width: 29, bottom: 1.9 },
     room: { width: 34.6, back: 3.8 },
-    air: 2.9,
+    air: 4.2,
     seats: { rows: 15, perSide: 9, middle: 20, pitch: 0.66, aisle: 1.4, first: 11, rowPitch: 1.2, rise: 0.4, curve: 0.01 },
     best: { row: 8, seat: 19 },
     price: 12,
@@ -265,13 +265,14 @@ export function priceOf(room, choice) {
 export function overview(room, aspect, fly = 0) {
   const { rows } = room.seats;
   const { width, height, bottom, middle } = screenOf(room);
-  const top = floorAt(room, rows);
-  const back = hallDepth(room) - 0.9;
   const tall = aspect < 1;
-  const eye = { x: 0, y: top + 3.4 - fly * (top - 1.6), z: back + (7 - back) * fly };
+  // You stand among the rows, not behind them, so the screen towers over you.
+  const back = (hallDepth(room) - 0.9) * (tall ? 0.96 : 0.9);
+  const top = floorAt(room, Math.min(rows, Math.ceil((back - room.seats.first) / room.seats.rowPitch) + 1));
+  const eye = { x: 0, y: top + 3 - fly * (top + 1.2 - 1.8), z: back + (7 - back) * fly };
   // From the top of the screen down to a row a little ahead of you.
   const high = Math.atan2(bottom + height * (tall ? 1.12 : 1.16) - eye.y, eye.z);
-  const low = -(tall ? 0.72 : 0.6) * (1 - fly) + Math.atan2(bottom - eye.y, eye.z) * fly;
+  const low = -(tall ? 0.72 : 0.58) * (1 - fly) + Math.atan2(bottom - eye.y, eye.z) * fly;
   const across = Math.atan((width * (tall ? 0.53 : 0.62)) / eye.z / aspect);
   const half = Math.min(tall ? 0.86 : 0.74, Math.max((high - low) / 2, across));
   const pitch = (high + low) / 2 + fly * Math.atan2(middle - eye.y, eye.z) * 0.3;

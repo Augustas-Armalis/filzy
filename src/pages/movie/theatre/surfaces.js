@@ -454,7 +454,9 @@ const FRAGMENT = /* glsl */ `
           vec3 to = vec3(spot.x, uDown.z, spot.y) - vAt;
           float far = dot(to, to);
           vec3 l = to * inversesqrt(far);
-          float cone = smoothstep(0.86, 0.985, l.y);
+          // Only the four nearest count, so each fades out before the next takes its place.
+          vec2 off = 1.0 - min(abs(cell - base - vec2(mod(float(i), 2.0), floor(float(i) * 0.5))), 1.0);
+          float cone = smoothstep(0.86, 0.985, l.y) * off.x * off.y * 4.0;
           house += uDown.w * cone * max(dot(n, l), 0.0) / far * seen.y;
           shine += uLampColor * uHouse * uDown.w * cone / far * fresnel * pow(max(dot(ray, l), 0.0), sharp) * sharp * 0.16;
         }
@@ -478,6 +480,7 @@ const FRAGMENT = /* glsl */ `
     // Where the film's own light arrives in the window it takes over from the stills.
     float there = 0.0;
     float rays = 0.0;
+    float calm = 1.0;
     if (uRays > 0.0) {
       there = reaches(gl_FragCoord.xy);
       rays = uRays * smoothstep(0.01, 0.06, there);
@@ -487,12 +490,19 @@ const FRAGMENT = /* glsl */ `
         vec2 hit = vAt.xy - past.xy * (vAt.z / past.z);
         if (abs(hit.x) < uScreen.x * 0.5 && abs(hit.y - uScreen.z) < uScreen.y * 0.5) { there = 1.0; rays = uRays; }
       }
-      // The film's mirror image lies below the canvas as well. Whatever stands in front
-      // of the polished floor keeps it covered, or the floor would shine through the chairs.
+      // The film's mirror image lies below the canvas as well, also behind the chairs that
+      // stand in front of the polished floor.
       if (uLive * (1.0 - uMirror) > 0.0 && past.y < -0.001) {
         vec2 on = cameraPosition.xz + past.xz * ((cameraPosition.y - uPolished.y) / -past.y);
         float covers = (1.0 - smoothstep(uPolished.x, uPolished.x + 0.6, abs(on.x))) * step(-0.4, on.y) * (1.0 - smoothstep(uPolished.z, uPolished.z + 2.5, on.y));
-        rays *= 1.0 - covers * step(uPolished.y + 0.03, vAt.y);
+        covers *= step(uPolished.y + 0.03, vAt.y);
+        // Behind it lies that image and not the blur. It is sharper and stronger in colour
+        // than the light in the hall, so less of it comes through.
+        vec2 low = vAt.xy - past.xy * (vAt.z / min(past.z, -0.001));
+        float imaged = covers * (1.0 - smoothstep(uScreen.x * 0.5 - 0.4, uScreen.x * 0.5 + 0.4, abs(low.x)));
+        there = mix(there, 1.0, imaged);
+        rays = max(rays, uRays * imaged);
+        calm = 1.0 - 0.5 * imaged;
       }
       // Stills know nothing of what is on right now. A black film leaves the hall black.
       light *= 1.0 - uRays;
@@ -510,7 +520,7 @@ const FRAGMENT = /* glsl */ `
     if (rays > 0.0) {
       float white = dot(tone, vec3(0.4, 0.45, 0.15)) * bare * (1.0 + rim * uSheen * 3.0) * occlusion + gleam * mix(1.0, occlusion, 0.75);
       white += (white > 0.0 ? 0.0007 * uGlow * air : 0.0);
-      through = min(finish(vec3(white)).g / max(there, 0.03), 0.9) * rays;
+      through = min(finish(vec3(white)).g / max(there, 0.03), 0.9) * rays * calm;
     }
     gl_FragColor = vec4(finish(color) * (1.0 - through), 1.0 - through);
   }

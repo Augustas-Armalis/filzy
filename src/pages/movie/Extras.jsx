@@ -9,7 +9,7 @@ const thumb = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${
 const MOST_STILLS = 9;
 
 // YouTube names the video, and answers with an error once it has been removed.
-async function describe(trailer, signal) {
+export async function describe(trailer, signal) {
   try {
     const page = encodeURIComponent(`https://www.youtube.com/watch?v=${trailer.id}`);
     const response = await fetch(`https://www.youtube.com/oembed?format=json&url=${page}`, { signal });

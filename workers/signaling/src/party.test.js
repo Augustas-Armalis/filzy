@@ -56,6 +56,8 @@ describe("a shared showing", () => {
     const old = hallOf(null, { lights: 40, cut: 2 }, 1000);
     expect(hallOf(old, { lights: 500, cut: "x", wait: -4, reel: 9 }, 2000)).toMatchObject({ lights: 40, cut: 2, start: 0, reel: 1 });
     expect(hallOf(old, { lights: null }, 2000).lights).toBeNull();
+    expect(hallOf(old, { tape: 2, reel: 1, at: 0 }, 2000)).toMatchObject({ tape: 2, reel: 1, at: 0, since: 2000, lights: 40 });
+    expect(hallOf({ ...old, tape: 1 }, { tape: "3" }, 2000).tape).toBe(1);
     expect(hallOf(hallOf(old, { wait: 5000 }, 1000), { wait: 0 }, 2000).start).toBe(0);
   });
   it("passes on what was thrown, and only things there are", async () => {

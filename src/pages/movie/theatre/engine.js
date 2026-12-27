@@ -185,13 +185,26 @@ export class RoomEngine {
     shared.uAmbient.value = ambient;
     const { width, height, bottom, middle } = wallOf(room);
     const { wall, floor } = this.rooms.get(room.key).group.userData;
-    shared.uPolished.value.set(floor.half, floor.high, floor.deep);
+    this.laid = floor;
+    this.polish(this.shiny);
     this.masks.forEach((mask) => { mask.material = wall; });
     this.opening.scale.set(width, height, 1);
     this.opening.position.set(0, middle, 0);
     this.still.position.copy(this.opening.position);
     this.screen = { width, height, bottom, middle };
     this.beyond?.enter(room, this.rooms.get(room.key).group.userData.doors);
+    this.wake();
+  }
+
+  // The black mirror in front of the screen, or the carpet that lies there otherwise.
+  polish(on = false) {
+    this.shiny = on;
+    if (!this.laid) return;
+    const { half, high, deep, shiny, matte } = this.laid;
+    shiny.visible = on;
+    matte.visible = !on;
+    this.shared.uPolished.value.set(half, high, on ? deep : -100);
+    this.shaded = "";
     this.wake();
   }
 
@@ -402,6 +415,12 @@ export class RoomEngine {
     if (!this.size || !this.beyond) return null;
     const ray = this.aimRay(x, y);
     return this.beyond.at(ray, this.seating.reach(this.ray));
+  }
+  // Where a line from here through the window meets the wall of the screen, in metres.
+  onWall(x, y) {
+    const { origin, direction } = this.aimRay(x, y);
+    const far = -origin.z / Math.min(direction.z, -0.001);
+    return { x: origin.x + direction.x * far, y: origin.y + direction.y * far };
   }
   onScreen(x, y, margin = 0) {
     if (!this.size || !this.screen) return false;

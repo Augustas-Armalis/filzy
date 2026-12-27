@@ -51,13 +51,15 @@ const cleanName = (value) => String(value || "").replace(/[\p{C}<>]/gu, "").repl
   What the host has set for everyone. Only what is named changes, the rest stays.
     lights  0 to 100, or null for the hall's own lights
     reel    the trailer: 1 runs, 2 is paused, at second "at"
+    tape    which of the film's trailers, as a number
     cut     which screen shape, as a number
     wait    start the film in so many milliseconds, 0 calls it off
 */
 export function hallOf(old, message, now = Date.now()) {
-  const next = { lights: null, reel: 1, at: 0, since: 0, cut: 0, start: 0, ...old, when: now };
+  const next = { lights: null, reel: 1, at: 0, since: 0, cut: 0, tape: 0, start: 0, ...old, when: now };
   if (message.lights === null || small(message.lights, 100) != null) next.lights = message.lights;
   if (message.reel === 1 || message.reel === 2) { next.reel = message.reel; next.at = Number.isFinite(message.at) ? within(message.at, 0, 3600) : 0; next.since = now; }
+  if (small(message.tape, 19) != null) next.tape = message.tape;
   if (small(message.cut, 9) != null) next.cut = message.cut;
   if (small(message.wait, LONGEST) != null) next.start = message.wait ? now + message.wait : 0;
   return next;
