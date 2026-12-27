@@ -42,3 +42,21 @@ export function applyMatrix(m, x, y) {
 }
 
 export const cssMatrix = (m) => `matrix3d(${m.map((value) => Number(value.toFixed(12))).join(",")})`;
+
+// The outline of an upright rectangle at the front wall, as it lies in the window.
+// It is cut to what is in front of you and not far outside the window: corners
+// behind you would come out upside down, and huge numbers lose the shape.
+export function outlineOf(matrix, { left, right, top, bottom }, { width, height }) {
+  let corners = [[left, top], [right, top], [right, bottom], [left, bottom]].map(([x, y]) => [0, 1, 3].map((row) => matrix[row] * x + matrix[row + 4] * y + matrix[row + 12]));
+  const sides = [([, , w]) => w - 0.05, ([x, , w]) => x + 1.5 * w, ([x, , w]) => 1.5 * w - x, ([, y, w]) => y + 1.5 * w, ([, y, w]) => 1.5 * w - y];
+  for (const inside of sides) {
+    corners = corners.flatMap((from, index) => {
+      const to = corners[(index + 1) % corners.length];
+      const [a, b] = [inside(from), inside(to)];
+      const kept = a >= 0 ? [from] : [];
+      if (a >= 0 !== b >= 0) kept.push(from.map((value, axis) => value + (to[axis] - value) * (a / (a - b))));
+      return kept;
+    });
+  }
+  return corners.map(([x, y, w]) => [((x / w) * 0.5 + 0.5) * width, (0.5 - (y / w) * 0.5) * height]);
+}

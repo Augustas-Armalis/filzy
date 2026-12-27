@@ -1,4 +1,5 @@
-import { BufferAttribute, CanvasTexture, LinearFilter, HalfFloatType, LinearMipmapLinearFilter, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector2, WebGLRenderer, WebGLRenderTarget } from "three";
+import { BufferAttribute, CanvasTexture, LinearFilter, HalfFloatType, LinearMipmapLinearFilter, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget } from "three";
+import { tv } from "@/lib/tv";
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
@@ -49,10 +50,14 @@ function settleCamera(camera) {
 }
 
 export function deviceTier() {
+  if (tv) return "light";
   const memory = navigator.deviceMemory || 8;
   const cores = navigator.hardwareConcurrency || 4;
   return memory <= 3 || cores <= 3 ? "light" : "full";
 }
+
+// How far the film's light is blurred over the window, in CSS pixels, and how much it is lifted after that.
+export const blurOf = ({ width, height }) => Math.round(Math.max(120, Math.min(460, Math.hypot(width, height) * 0.25)));
 
 export class RoomEngine {
   constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly } = {}) {
@@ -69,9 +74,10 @@ export class RoomEngine {
     this.camera = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
     this.camera.rotation.order = "YXZ";
     this.shared = createShared();
+    this.corner = new Vector3();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt", "rays"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
     this.drifting = false;
     this.flicker = false;
@@ -344,10 +350,10 @@ export class RoomEngine {
     peek.rotation.set(view.pitch, view.yaw, 0);
     settleCamera(peek);
     const mine = shared.uMine.value.clone();
-    const [house, glow] = [shared.uHouse.value, shared.uGlow.value];
+    const [house, glow, rays] = [shared.uHouse.value, shared.uGlow.value, shared.uRays.value];
     shared.uMine.value.x = this.peeking.row; shared.uMine.value.y = this.peeking.seat;
     shared.uMine.value.z = 0;
-    shared.uHouse.value = 0.22; shared.uGlow.value = this.room.glow * 0.8;
+    shared.uRays.value = 0; shared.uHouse.value = 0.22; shared.uGlow.value = this.room.glow * 0.8;
     const hot = shared.uHot.value.map((slot) => slot.z);
     shared.uHot.value.forEach((slot) => { slot.z = 0; });
     this.opening.visible = false; this.still.visible = true;
@@ -361,7 +367,7 @@ export class RoomEngine {
     renderer.setViewport(0, 0, size.width, size.height);
     this.opening.visible = true; this.still.visible = false;
     shared.uMine.value.copy(mine);
-    shared.uHouse.value = house; shared.uGlow.value = glow;
+    shared.uHouse.value = house; shared.uGlow.value = glow; shared.uRays.value = rays;
     shared.uHot.value.forEach((slot, index) => { slot.z = hot[index]; });
     this.peeked = true;
   }
@@ -459,6 +465,8 @@ export class RoomEngine {
     shared.uHouse.value = s.house.value;
     shared.uGlow.value = s.glow.value;
     shared.uPresence.value = Math.max(0, s.presence.value);
+    shared.uRays.value = s.rays.value > 0.002 ? s.rays.value : 0;
+    if (shared.uRays.value) this.frameFilm(s);
     shared.uCurtain.value = s.curtain.value;
     shared.uMine.value.z = Math.max(0, Math.min(2, s.ahead.value));
     shared.uMine.value.w = s.people.value;
@@ -476,6 +484,27 @@ export class RoomEngine {
     this.renderer.render(this.scene, camera);
     this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
     this.onEars?.(camera.position, camera.rotation.y, camera.rotation.x);
+  }
+
+  floor() { const { floor } = this.rooms.get(this.room?.id)?.group.userData || {}; return floor && { ...floor, eye: this.camera.position }; }
+
+  // Where the film lies in the window, for the light it throws.
+  frameFilm(s) {
+    const { camera, shared, canvas, size } = this;
+    const [across, up, at] = [s.openWidth.value / 2, s.openHeight.value / 2, s.openMiddle.value];
+    const { x: w, y: h } = { x: canvas.width, y: canvas.height };
+    let [left, right, low, high, seen] = [Infinity, -Infinity, Infinity, -Infinity, 0];
+    // A few points along the edges, so a screen half behind you still counts.
+    for (let i = 0; i <= 8; i += 1) for (let j = 0; j <= 4; j += 1) {
+      this.corner.set(-across + (across * i) / 4, at - up + (up * j) / 2, 0).applyMatrix4(camera.matrixWorldInverse);
+      if (this.corner.z > -0.2) continue;
+      this.corner.applyMatrix4(camera.projectionMatrix);
+      const [x, y] = [Math.max(0, Math.min(w, (this.corner.x * 0.5 + 0.5) * w)), Math.max(0, Math.min(h, (this.corner.y * 0.5 + 0.5) * h))];
+      left = Math.min(left, x); right = Math.max(right, x); low = Math.min(low, y); high = Math.max(high, y); seen += 1;
+    }
+    if (!seen || right - left < 2 || high - low < 2) { shared.uFilm.value.set(-1e6, -1e6, 1, 1); return; }
+    shared.uFilm.value.set((left + right) / 2, (low + high) / 2, (right - left) / 2, (high - low) / 2);
+    shared.uFilmBlur.value = blurOf(size) * (w / size.width);
   }
 
   mask(across, up, at) {

@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import legacy from "@vitejs/plugin-legacy";
 import { loadFilms } from "./scripts/films.mjs";
+import { oldBrowsers } from "./scripts/old-browsers.mjs";
 import {
   allSeoPages,
   DEFAULT_SOCIAL_IMAGE,
@@ -369,7 +371,9 @@ function seoStaticPages() {
   return {
     name: "filzy-static-seo-pages",
     apply: "build",
-    async writeBundle(outputOptions) {
+    async writeBundle(outputOptions, bundle) {
+      // The old-browser scripts are written on their own, without a page.
+      if (!bundle["index.html"]) return;
       const outDir = outputOptions.dir || "dist";
       const template = await readFile(join(outDir, "index.html"), "utf8");
 
@@ -449,6 +453,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     extractorDevProxy(),
+    // TV browsers from 2018 on get their own scripts and styles.
+    legacy({ targets: ["chrome >= 53", "safari >= 11", "ios >= 11", "firefox >= 60"], modernPolyfills: false }),
+    oldBrowsers(),
     seoStaticPages(),
   ],
   resolve: {

@@ -6,6 +6,8 @@
   never leaves the browser and the page never sees it.
 */
 export const LIVE = typeof navigator !== "undefined" && /Chrome\/\d/.test(navigator.userAgent);
+// The film's own light on the whole hall needs only a blur, which nearly every browser has.
+export const RAYS = typeof CSS !== "undefined" && Boolean(CSS.supports?.("backdrop-filter", "blur(2px)") || CSS.supports?.("-webkit-backdrop-filter", "blur(2px)"));
 const SVG = "http://www.w3.org/2000/svg";
 export const FILTER = "af-floor-mirror";
 

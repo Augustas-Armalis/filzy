@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
 
+    <!-- Some TVs open the plain address. Films, voice and full screen need the secure one. -->
+    <script>
+      if (location.protocol === "http:" && /(^|\.)filzy\.site$/.test(location.hostname)) location.replace("https:" + location.href.slice(5));
+    </script>
+
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-TP65E55QRP"></script>
     <script>

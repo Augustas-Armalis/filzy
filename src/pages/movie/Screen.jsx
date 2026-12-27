@@ -1,3 +1,4 @@
+import { tv } from "@/lib/tv";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import {
@@ -133,6 +134,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   // Before the first frame, a Space press inside Vidup makes it mute itself and
   // start again. Until then the page answers the keys.
   const focusFrame = useCallback((force = false) => {
+    // A remote speaks to the page, never to the frame.
+    if (tv) return;
     if (appleTouch || covered || (step && step !== "watch") || (jammed.current && force !== true) || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
     frame.current.focus({ preventScroll: true });
   }, [covered, step]);
@@ -572,7 +575,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {bars && guarded && phase !== "loading" && <p className="af-swipe"><ArrowUp size={18} strokeWidth={2} aria-hidden="true" />Swipe for full screen</p>}
         {notice && guarded && !waiting && !(immersive && notice === "sound" && appleTouch) && (
           <div className={cn("af-notice", notice === "sound" && appleTouch && "is-long", notice === "sound" && !appleTouch && !audible && "is-sound")} role="status">
-            {notice === "sound" && appleTouch ? <>Safari keeps this silent. Sound needs Vidup's own player, where taps open ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "shape" ? <>Original shape while captions are on</> : notice === "room" ? <>The theatre could not open in this browser</> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
+            {notice === "sound" && appleTouch ? <>Safari keeps films silent here. Vidup's own player has sound, and ads.<button type="button" onClick={act(() => switchControls(false))}>Open it</button></> : notice === "quality" ? <>Playing in up to 1080p<button type="button" onClick={act(() => switchControls(false))}>Set 4K once</button></> : notice === "shape" ? <>Original shape while captions are on</> : notice === "room" ? <>The theatre could not open in this browser</> : notice === "resumed" ? <>Resumed at {formatRuntime(resumeAt)}<button type="button" onClick={act(() => { setNotice(""); open(0); })}>Start over</button></> : volumeOff ? <><strong>Press</strong> <kbd>↑</kbd> <strong>for sound</strong><small>The volume was turned all the way down.</small></> : audible ? <>Press <kbd>M</kbd> to mute, <kbd>↑</kbd> <kbd>↓</kbd> for volume</> : safari && !soundAllowed ? <><strong>Press</strong> <kbd>M</kbd> <strong>for sound</strong><small>For sound every time: Safari menu, Settings for {window.location.hostname}, Auto-Play, Allow All Auto-Play.</small></> : <>The sound is off<button type="button" onClick={act(toggleSound)}>Turn it on</button></>}
           </div>
         )}
         </dialog>

@@ -22,6 +22,8 @@ import { material } from "@/pages/movie/theatre/textures";
   phones cool, and lets everything dim to real black like a real dimmer.
 */
 export const LAMPS = 6;
+// The blurred film is made this much brighter, see .af-room__rays.
+const LIFT = "1.5";
 const maps = new Map();
 const mapOf = (kind) => { if (!maps.has(kind)) maps.set(kind, material(kind)); return maps.get(kind); };
 const blank = () => { const texture = new DataTexture(new Uint8Array([90, 82, 74, 255]), 1, 1, RGBAFormat); texture.needsUpdate = true; return texture; };
@@ -50,6 +52,16 @@ export function createShared() {
     uPresence: { value: 1 },
     // 1 while the browser mirrors the moving picture itself, see Theatre.jsx.
     uLive: { value: 0 },
+    // The light of the moving film itself. The browser blurs the film over the whole
+    // window below the canvas, and every surface lets through as much of it as the
+    // screen would throw on it. x: 1 while that is so. See "rays" in Theatre.jsx.
+    uRays: { value: 0 },
+    // Where the film lies in the window, in pixels: its middle and half its size.
+    uFilm: { value: new Vector4(0, 0, 1, 1) },
+    // How far the browser blurs it, in the same pixels.
+    uFilmBlur: { value: 1 },
+    // How strongly light bounces from wall to wall.
+    uBounce: { value: 0 },
     // 1 while the picture moves. Walls only know stills of it, so they show its
     // colours and not a sharp picture that is no longer on the screen.
     uMoving: { value: 0 },
@@ -134,7 +146,7 @@ const VERTEX = /* glsl */ `
       // position.x runs 0 (outer edge) to 1 (middle), z is the side.
       float side = position.z;
       float half_ = uCurtainFrom.x;
-      float gathered = 0.17;
+      float gathered = 0.082; // Never in front of the picture.
       float span = half_ * mix(1.02, gathered, uCurtain);
       float folds = 22.0 * 6.2832;
       float phase = position.x * folds + position.y * 0.12;
@@ -198,6 +210,17 @@ const FRAGMENT = /* glsl */ `
   uniform float uLive;
   uniform float uMoving;
   uniform float uMirror;
+  uniform float uRays;
+  uniform vec4 uFilm;
+  uniform float uFilmBlur;
+  uniform float uBounce;
+  // How much of the blurred film arrives at this spot of the window, 0 to 1.
+  float bell(float x) { float s = sign(x); x = abs(x); float t = 1.0 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108))); t *= t; return s * (1.0 - 1.0 / (t * t)); }
+  float reaches(vec2 p) {
+    vec2 low = (p - uFilm.xy - uFilm.zw) / (uFilmBlur * 1.4142);
+    vec2 high = (p - uFilm.xy + uFilm.zw) / (uFilmBlur * 1.4142);
+    return 0.25 * (bell(high.x) - bell(low.x)) * (bell(high.y) - bell(low.y)) * ${LIFT};
+  }
   #ifdef MAPPED
     uniform sampler2D uMap;
   #endif
@@ -346,6 +369,9 @@ const FRAGMENT = /* glsl */ `
     vec3 light = vec3(0.0);
     vec3 shine = vec3(0.0);
     vec3 all = vec3(0.0);
+    // The same light once more, for a plain white film.
+    float bare = 0.0;
+    float gleam = 0.0;
     float facing = max(dot(n, eye), 0.0);
     float fresnel = gloss + (1.0 - gloss) * pow(1.0 - facing, 5.0) * smoothstep(0.0, 0.03, gloss);
     if (uGlow > 0.001) {
@@ -355,17 +381,37 @@ const FRAGMENT = /* glsl */ `
         vec3 l = to * inversesqrt(far);
         float leaves = max(-l.z, 0.0);
         float lands = max((dot(n, l) + 0.08) / 1.08, 0.0);
-        light += uZone[i] * lands * uZoneArea * leaves / (3.1416 * far + uZoneArea);
+        float lit_ = lands * uZoneArea * leaves / (3.1416 * far + uZoneArea);
+        light += uZone[i] * lit_;
+        bare += lit_;
         all += uZone[i];
       }
       #ifdef SEATED
         // Light creeping around an edge, which is what draws a seat or a person
         // in front of you against the screen.
         float edge = pow(1.0 - max(dot(flat_, eye), 0.0), 4.0) * max(eye.z, 0.0);
+        bare += 6.0 * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
         light += all * edge * uZoneArea / (vAt.z * vAt.z * 3.1416 + uZoneArea * 2.0) * (0.25 + 0.75 * max(flat_.y, 0.0)) * 0.5;
       #endif
-      light = (light * uSpill * seen.z * 1.35 * (0.35 + 0.65 * seen.x) + all * 0.0009 * seen.x) * uGlow;
+      // Light that has hit something already: the lit floor and side walls near the
+      // screen throw it on, and the back wall sends some to the seats' backs.
+      float deep = clamp(vAt.z / uHall.y, 0.0, 1.0);
+      float bounced = uBounce * seen.x * (mix(1.0, 0.42, deep) * (0.62 + 0.38 * dot(n, vec3(0.0, -0.5, -0.86))) + 0.34 * max(n.z, 0.0) + 0.2 * max(n.y, 0.0));
+      float falls = uSpill * seen.z * 1.35 * (0.35 + 0.65 * seen.x);
+      light = (light * falls + all * (0.0009 * seen.x + bounced)) * uGlow;
+      bare = (bare * falls + 6.0 * (0.0009 * seen.x + bounced)) * uGlow;
       if (gloss > 0.001) shine += mirrored(vAt, reflect(-eye, n), uRough + uMoving * 0.3) * fresnel * min(uGlow, 1.6) * (0.62 - 0.3 * uMoving) * (1.0 - uLive * uMirror) * seen.z;
+      if (gloss > 0.001 && uRays > 0.0) {
+        // A mirrored ray either meets the film or it does not.
+        vec3 ray = reflect(-eye, n);
+        if (ray.z < -0.015) {
+          float far = vAt.z / -ray.z;
+          vec2 uv = vec2((vAt.x + ray.x * far) / uScreen.x, (vAt.y + ray.y * far - uScreen.z) / uScreen.y) + 0.5;
+          float soft = 0.02 + uRough * far / uScreen.y;
+          vec2 inside = smoothstep(vec2(-soft), vec2(soft), uv) * smoothstep(vec2(-soft), vec2(soft), 1.0 - uv);
+          gleam = inside.x * inside.y / (1.0 + soft * soft * 2.0) * fresnel * min(uGlow, 1.6) * 0.62 * (1.0 - uLive * uMirror) * seen.z;
+        }
+      }
     }
 
     vec3 house = vec3(0.0);
@@ -408,6 +454,21 @@ const FRAGMENT = /* glsl */ `
       house *= uLampColor * uHouse;
     }
     float rim = pow(1.0 - facing, 3.0);
+    // Where the film's own light arrives in the window it takes over from the stills.
+    float there = 0.0;
+    float rays = 0.0;
+    if (uRays > 0.0) {
+      there = reaches(gl_FragCoord.xy);
+      rays = uRays * smoothstep(0.03, 0.3, there);
+      // In front of the film there is no blur, only the film.
+      vec3 past = vAt - cameraPosition;
+      if (past.z < -0.001) {
+        vec2 hit = vAt.xy - past.xy * (vAt.z / past.z);
+        if (abs(hit.x) < uScreen.x * 0.5 && abs(hit.y - uScreen.z) < uScreen.y * 0.5) { there = 1.0; rays = uRays; }
+      }
+      light *= 1.0 - rays;
+      shine *= mix(1.0, house.r > 0.0 ? 1.0 : 0.0, rays);
+    }
     vec3 lit = light + house;
     vec3 color = tone * lit * (1.0 + rim * uSheen * 3.0) * occlusion + shine * mix(1.0, occlusion, 0.75);
     #ifdef SEATED
@@ -416,7 +477,13 @@ const FRAGMENT = /* glsl */ `
     // Air: far things sink a little into the light that hangs in the hall.
     float air = 1.0 - exp(-length(cameraPosition - vAt) * 0.011);
     color = mix(color, uLampColor * uHouse * 0.012 + all * uGlow * 0.00012, air);
-    gl_FragColor = vec4(finish(color), 1.0);
+    float through = 0.0;
+    if (rays > 0.0) {
+      float white = dot(tone, vec3(0.4, 0.45, 0.15)) * bare * (1.0 + rim * uSheen * 3.0) * occlusion + gleam * mix(1.0, occlusion, 0.75);
+      white += (white > 0.0 ? 0.0007 * uGlow * air : 0.0);
+      through = min(finish(vec3(white)).g / max(there, 0.05), 0.8) * rays;
+    }
+    gl_FragColor = vec4(finish(color) * (1.0 - through), 1.0 - through);
   }
 `;
 

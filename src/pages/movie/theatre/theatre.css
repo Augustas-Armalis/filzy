@@ -17,11 +17,15 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__slate:has(.af-room__count) > .af-art { opacity: 0.3; }
 .af-room__trailer { position: absolute; top: 50%; left: 50%; width: max(100%, 177.78cqh); min-width: 100%; height: calc(max(56.25cqw, 100cqh) + 240px); border: 0; opacity: 0; transform: translate(-50%, -50%); transition: opacity 1200ms ease; }
 .af-room__trailer[data-live] { opacity: 1; }
+/* The player itself takes the tap that turns its sound on. */
+.af-room__trailer[data-asking] { pointer-events: auto; }
+.af-room__guard.is-asking, .af-room:has(.is-asking) :is(.af-room__canvas, .af-room__rays, .af-room__gloss, .af-room__halo) { pointer-events: none !important; }
 .af-room__count { position: relative; display: grid; place-content: center; justify-items: center; gap: 10px; color: #fff; animation: af-fade 900ms ease both; }
 .af-room__count span { color: var(--soft); font-size: 40px; font-weight: 500; }
 .af-room__count b { font-size: 200px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
 [data-step="seats"] .af-seats { max-height: 21cqh; }
 /* These two blur whatever the browser has drawn below them, the playing film included. */
+.af-room__rays { position: absolute; inset: 0; pointer-events: none; -webkit-backdrop-filter: blur(var(--far, 200px)) brightness(1.5); backdrop-filter: blur(var(--far, 200px)) brightness(1.5); }
 .af-room__halo, .af-room__gloss { position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: 0 0; }
 .af-room__halo { -webkit-backdrop-filter: blur(46px) saturate(1.3); backdrop-filter: blur(46px) saturate(1.3); }
 .af-room__gloss { backdrop-filter: url("#af-floor-mirror") blur(6px); clip-path: inset(50% 0 0); }
@@ -58,13 +62,21 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__top:focus-within { opacity: 1; }
 .af-room__top > div { display: flex; margin-left: auto; gap: 4px; }
 .af-room__film { display: block; min-width: 0; }
+.af-room__top > div { flex: none; }
 .af-room__film .af-title { --logo: 38px; max-width: min(200px, 40vw); overflow: hidden; font-size: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .af-room__film .af-title img { max-width: min(170px, 38vw); max-height: 38px; object-fit: contain; object-position: left center; }
 .af-room__icon { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 12px; transition: background-color 160ms ease, transform 160ms var(--out); }
 .af-room__icon[aria-expanded="true"] { background: #fff !important; color: #000 !important; }
 .af-room__icon:active, .af-room__back:active { transform: scale(0.95); }
-.af-room__back, .af-room__join { display: inline-flex; height: 44px; align-items: center; gap: 8px; padding: 0 12px 0 4px !important; border-radius: 12px; font-weight: 500 !important; transition: background-color 160ms ease, transform 160ms var(--out); }
-.af-room__join { padding: 0 16px !important; background: #fff !important; color: #000 !important; }
+.af-room__back { display: inline-flex; height: 44px; flex: none; white-space: nowrap; align-items: center; gap: 8px; padding: 0 12px 0 4px !important; border-radius: 12px; font-weight: 500 !important; transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-room__call { position: absolute; top: max(18px, env(safe-area-inset-top)); left: 50%; display: flex; gap: 8px; transform: translateX(-50%); animation: af-fade 300ms ease both; }
+.af-room__call button { height: 44px; padding: 0 18px !important; border-radius: 12px; background: #fff !important; color: #000 !important; font-weight: 600 !important; white-space: nowrap; transition: transform 160ms var(--out); }
+.af-room__call button:active { transform: scale(0.97); }
+.af-room__sound { display: inline-flex; height: 44px; align-items: center; gap: 8px; padding: 0 14px 0 12px !important; border-radius: 12px; font-weight: 500 !important; white-space: nowrap; transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-room__sound b { min-width: 22px; color: var(--quiet); font-weight: 500; }
+.af-room__sound:active { transform: scale(0.97); }
+.af-room__sound[aria-pressed="true"] { background: #fff !important; color: #000 !important; }
+.af-room__sound[aria-pressed="true"] b { color: #000; }
 
 .af-room__foot { position: absolute; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 150px max(40px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(40px, env(safe-area-inset-left)); background: linear-gradient(transparent 45%, #00000073), radial-gradient(50% 96% at 0 100%, #000000c7, #0000007a 48%, transparent 78%), radial-gradient(40% 98% at 100% 100%, #000000bd, #00000078 50%, transparent 78%); pointer-events: none; }
 .af-room__foot > * { animation: af-room-in 900ms var(--out) 260ms both; }
@@ -142,8 +154,11 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__tip { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); left: max(20px, env(safe-area-inset-left)); margin: 0 !important; font-size: 14px; line-height: 44px; animation: af-fade 400ms ease both; }
 .af-room__throw { position: absolute; right: max(26px, env(safe-area-inset-right)); bottom: max(150px, calc(env(safe-area-inset-bottom) + 150px)); display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .af-room__throw:active { background: rgba(255, 255, 255, 0.3) !important; }
+.af-room__tip.is-asking { top: auto; bottom: 50%; left: 50%; padding: 0 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.78); color: #fff; font-weight: 500; white-space: nowrap; pointer-events: none; transform: translate(-50%, 50%); }
+.af-room__reel { position: absolute; top: calc(max(18px, env(safe-area-inset-top) + 8px) + 52px); right: max(14px, env(safe-area-inset-right)); display: flex; }
+.af-room__reel.is-low { position: absolute; z-index: 1; top: 84px; right: max(10px, env(safe-area-inset-right)); }
 .af-room__land { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); right: max(20px, env(safe-area-inset-right)); height: 44px; padding: 0 18px !important; border-radius: 12px; background: #fff !important; color: #000 !important; font-weight: 600 !important; }
-.af-room__icon[aria-pressed="true"]:is(.is-switch, :has(.lucide-audio-lines, .lucide-mic)) { background: #fff !important; color: #000 !important; }
+.af-room__icon[aria-pressed="true"]:is(.is-switch:not(:has(.lucide-lightbulb)), :has(.lucide-mic)) { background: #fff !important; color: #000 !important; }
 
 /* Watching together: how many are here, your microphone, and who just came in. */
 .af-room__party { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
@@ -165,12 +180,18 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-guests { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 14px 0 0; padding: 0; list-style: none; color: var(--soft); font-size: 14px; }
 .af-guests li { display: inline-flex; align-items: center; gap: 6px; }
 @container (max-width: 1240px) { .af-room__hint { display: none; } }
+/* Narrow windows keep the switch and drop its name. With friends in there is less room still. */
+@container (max-width: 860px) { .af-room__sound span { display: none; } }
+@container (max-width: 1100px) { .af-room__ui:has(.af-room__party) .af-room__sound span { display: none; } }
+@container (max-width: 1240px) { .af-room__call { top: calc(max(18px, env(safe-area-inset-top)) + 56px); } }
+/* On a phone the way back sits by your thumb, above the film's controls. */
+@media (pointer: coarse) { .af-room__call { top: auto; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .af-room__call button { height: 48px; border-radius: 14px; } }
 
 /* A finger has no hover, so there is nothing to preview. */
 @media (pointer: coarse) { .af-room__peek { display: none; } .af-room__hint { animation: af-hint 5s ease 1200ms both; } }
 @keyframes af-hint { 0%, 100% { opacity: 0; } 14%, 80% { opacity: 1; } }
 @media (hover: hover) and (pointer: fine) {
-  .af-room__icon:hover, .af-room__back:hover { background: rgba(255, 255, 255, 0.14); }
+  .af-room__icon:hover, .af-room__back:hover, .af-room__sound:hover { background: rgba(255, 255, 255, 0.14); }
   .af-room__here:hover, .af-you button:hover { background: rgba(255, 255, 255, 0.24); }
   .af-room__rooms button:hover { color: #fff !important; }
 }
@@ -226,4 +247,5 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__offer.is-said { pointer-events: none; animation: af-hint 5s ease 900ms both; }
 @container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__offer { top: max(8px, env(safe-area-inset-top)); bottom: auto; } }
 @media (pointer: coarse) { .af-panel { background: #0b0b0b; } .af-chrome__row kbd { display: none; } }
+@container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__reel.is-low { top: auto; right: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(50%); } }
 @container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__foot { background: linear-gradient(transparent, #000000a6 55%, #000000d1); } }

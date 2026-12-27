@@ -108,6 +108,7 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
       const boards = front.mesh(surface(shared, { ...material, mirror: true }));
       boards.userData.height = heights(shared);
       group.add(boards);
+      group.userData.floor = { half, high, deep };
       const glass = new Mesh(new PlaneGeometry(wide, deep).rotateX(-Math.PI / 2).translate(0, high + 0.015, deep / 2), mirror(shared, deep));
       glass.renderOrder = 3;
       group.add(glass);
