@@ -2,13 +2,12 @@
   The four halls, in metres. The screen hangs at z = 0 and faces +z, the seats
   climb away from it, x runs to the right as you look at the screen.
 
-  Every screen is as wide as its hall allows, whatever its shape, and the hall
-  grows as tall as that shape needs. A film cut to 1.43:1 is the giant it should
-  be and not a small window in a wide wall. The sizes come from the largest ever
+  Every screen is as wide as its hall allows. The sizes come from the largest ever
   built: IMAX is 38.8 m wide like the one in Leonberg, the largest permanent
-  cinema screen there is (38.8 by 21 m, which is what 1.85:1 gives here). Its
-  wall stays 1.43:1 for every film, the others are cut to measure.
-  The first hall is Auto: its screen takes the film's own shape.
+  cinema screen there is, and here it is 1.43:1 tall on top of that.
+  The first hall is Auto: its screen takes the film's own shape or the one you
+  pick, and the hall grows as tall as that needs. The other walls never change,
+  a picked shape only changes the picture on them.
 
   "air" is the wall left above the screen. "glow" is how strongly a film lights
   the hall once your eyes are used to the dark.
@@ -21,7 +20,7 @@ const HEAD_ROOM = 0.34;
 // The hall for a screen of this shape. "key" tells two builds of one hall apart.
 function cutTo(room, aspect) {
   const { width, bottom } = room.screen;
-  const height = width / (room.fixed ? room.fixed : aspect);
+  const height = width / (aspect);
   return { ...room, aspect, key: `${room.id}:${height.toFixed(1)}`, screen: { width, height, bottom }, room: { ...room.room, height: bottom + height + room.air } };
 }
 
@@ -102,9 +101,10 @@ export function keepInside(room, { x, y, z }) {
 // The shapes films are made in.
 const FORMATS = [1.33, 1.66, 1.78, 1.85, 2, 2.2, 2.39];
 export const nearestFormat = (shape) => FORMATS.reduce((best, format) => (Math.abs(format - shape) < Math.abs(best - shape) ? format : best));
-// "cut" is a shape picked by hand, which counts in every hall.
+// Only the first hall cuts its screen: to the film, or to a shape picked by hand.
+// Everywhere else the wall stays as it is and only the picture on it changes.
 export function fitRoom(room, shape, cut = 0) {
-  if (cut) return cutTo(room, cut);
+  if (room.own && cut) return cutTo(room, cut);
   return room.own && shape ? { ...cutTo(room, nearestFormat(shape)), fitted: true } : room;
 }
 export const ratioText = (room) => `${room.aspect.toFixed(2)}:1`;
@@ -192,9 +192,10 @@ const tangent = (degrees) => Math.tan((degrees * Math.PI) / 360);
   for controls.
 */
 const LEVEL = 0.3;
-export function seatView(room, choice, aspect, { base = 46, most = 96, wide = 98, margin = 1.08, lift = 0.05, standing = false } = {}) {
+export function seatView(room, choice, aspect, { base = 46, most = 96, wide = 98, margin = 1.08, lift = 0.05, standing = false, on = null } = {}) {
   const eye = eyeOf(room, choice, { standing });
-  const { width, height, bottom, middle } = screenOf(room);
+  // "on" is the film itself. In front of a giant wall you look at that, not at all of the wall.
+  const { width, height, bottom, middle } = on ? { ...on, bottom: on.middle - on.height / 2 } : screenOf(room);
   const yaw = (Math.atan2(width / 2 + eye.x, eye.z) - Math.atan2(width / 2 - eye.x, eye.z)) / 2;
   const pitch = Math.max(0, aimAt(eye, { x: 0, y: middle, z: 0 }).pitch - LEVEL);
   const sides = [];

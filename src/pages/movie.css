@@ -265,29 +265,34 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 @container (max-aspect-ratio: 180/100) {
   .is-cropped > iframe { top: -84px; height: calc(100% + 168px); }
 }
+/* The opening has the picked ratio and is as large as the stage allows. The film,
+   whose own ratio is --film, is made just large enough to cover it. */
+.af-stage:is([data-shape="fill"], [data-ratio]) > iframe {
+  --open-w: min(100cqw, calc(var(--ratio) * 100cqh)); --open-h: calc(var(--open-w) / var(--ratio));
+  --across: max(calc(var(--open-w) * max(1, 1.7778 / var(--film, 2.39))), calc(var(--open-h) * max(1.7778, var(--film, 2.39))));
+}
+.af-stage[data-shape="fill"] > iframe { --open-w: 100cqw; --open-h: 100cqh; }
 /* Screen shapes. The stage keeps its size and only the picture changes, so the
    controls stay under the pointer. The frame always fits its whole picture
    inside itself: a bigger frame trims the edges, a clip makes the wide band.
    The same rule for the 3D rooms is in theatre/shapes.js. */
 @container (max-aspect-ratio: 180/100) {
   .is-cropped > iframe { clip-path: inset(84px 0); }
-  .af-stage[data-shape="fill"] > iframe { scale: tan(atan2(max(100cqw, 239cqh), 100cqw)); }
-  .af-stage[data-shape="wide"] > iframe { clip-path: inset(calc((100cqh + 168px - 100cqw / 2.39) / 2) 0); }
+  .af-stage:is([data-shape="fill"], [data-ratio]) > iframe { --grow: tan(atan2(var(--across), 100cqw)); scale: var(--grow); clip-path: inset(calc((100cqh + 168px - var(--open-h) / var(--grow)) / 2) calc((100cqw - var(--open-w) / var(--grow)) / 2)); }
 }
 @container (min-aspect-ratio: 180001/100000) {
   .is-cropped > iframe { clip-path: inset(0); }
   /* A file with black bars in it would sit small in the middle. With the film's
      own ratio known, the picture runs to the edges and only the bars fall off. */
-  .af-stage:is([data-shape="fill"], [data-shape="wide"], .is-cropped.has-ratio) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
+  .af-stage:is([data-shape="fill"], [data-ratio], .is-cropped.has-ratio) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
   .af-stage.is-cropped.has-ratio[data-shape="original"] > iframe { --across: min(100cqw, calc(var(--film) * 100cqh)); }
-  .af-stage[data-shape="fill"] > iframe { --across: max(100cqw, calc(var(--film, 2.39) * 100cqh)); }
-  .af-stage[data-shape="wide"] > iframe { --across: min(100cqw, 239cqh); clip-path: inset(calc((var(--tall) - var(--across) / 2.39) / 2) 0); }
+  .af-stage:is([data-shape="fill"], [data-ratio]) > iframe { clip-path: inset(calc((var(--tall) - var(--open-h)) / 2) calc((var(--across) - var(--open-w)) / 2)); }
 }
 .is-shaping:not(.is-cinema) > iframe { transition: 520ms var(--out); transition-property: scale, clip-path, top, left, width, height; }
 .is-cinema > iframe { scale: none !important; transition: none !important; }
 
 .af-shape { transform: none !important; }
-.af-shape::before { position: absolute; right: 0; bottom: 100%; width: 316px; height: 12px; pointer-events: none; content: ""; }
+.af-shape::before { position: absolute; right: 0; bottom: 100%; width: 392px; max-width: calc(100vw - 32px); height: 12px; pointer-events: none; content: ""; }
 .af-shape.is-live::before { pointer-events: auto; }
 .af-shape__menu { position: absolute; z-index: 2; right: 0; bottom: calc(100% + 10px); display: grid; --col: 100px; grid-template-columns: repeat(var(--count), var(--col)); padding: 6px; border-radius: 16px; background: rgba(18, 18, 18, 0.94); opacity: 0; visibility: hidden; transform: translateY(6px) scale(0.98); transform-origin: 62% 100%; transition: opacity 140ms ease, transform 220ms var(--out), visibility 0s 140ms; }
 .is-live .af-shape__menu { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
@@ -296,12 +301,11 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-chrome__row .af-shape__menu button[aria-checked="true"] { color: #fff; }
 .af-shape__menu i { position: relative; width: 36px; height: 21px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px currentColor; }
 .af-shape__menu i::after { position: absolute; inset: 5px 4px; border-radius: 1.5px; background: currentColor; content: ""; }
-.af-shape__menu[data-count="4"] { --col: 76px; }
-.af-chrome__row .af-shape__menu[data-count="4"] button { grid-template-rows: 24px auto; align-items: center; justify-items: center; gap: 6px; }
+.af-shape__menu:is([data-count="4"], [data-count="5"]) { --col: min(76px, calc((100vw - 44px) / var(--count))); }
+.af-chrome__row .af-shape__menu:is([data-count="4"], [data-count="5"]) button { grid-template-rows: 24px auto; align-items: center; justify-items: center; gap: 6px; }
 .af-shape__menu i[data-ratio] { width: 34px; height: calc(34px / var(--ratio)); }
 .af-shape__menu i[data-ratio]::after { display: none; }
 .af-shape__menu [data-shape="fill"] i::after { inset: 0; border-radius: 4px; }
-.af-shape__menu [data-shape="wide"] i::after { inset: 5px 0; border-radius: 0; }
 .has-captions .af-chrome { background: linear-gradient(transparent, #000 45%); }
 .af-overlay { position: absolute; z-index: 1; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; outline: 0; background: none; color: inherit; pointer-events: none; }
 .af-overlay::backdrop { background: none; }

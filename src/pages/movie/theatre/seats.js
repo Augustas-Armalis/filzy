@@ -134,6 +134,7 @@ export class Seating {
     const box = new BoxGeometry(room.seats.pitch * 0.96, 1.12, Math.min(1.05, room.seats.rowPitch * 0.8)).translate(0, 0.56, 0.05);
     this.targets = instances(box, undefined, this.seats.map(({ matrix }) => matrix));
     this.targets.computeBoundingSphere();
+    this.chair = new BoxGeometry(room.seats.pitch * 0.86, 0.94, 0.6).translate(0, 0.47, 0.1);
     this.sort({ x: 0, y: 5, z: 40 });
   }
 
@@ -167,5 +168,14 @@ export class Seating {
     if (!hit) return null;
     const { row, seat } = this.seats[hit.instanceId];
     return { row, seat };
+  }
+  // How far away the first seat is on this ray.
+  // The boxes to aim at are generous, so here they are as big as a chair really is.
+  reach(raycaster) {
+    const { geometry } = this.targets;
+    this.targets.geometry = this.chair;
+    const [hit] = raycaster.intersectObject(this.targets, false);
+    this.targets.geometry = geometry;
+    return hit ? hit.distance : Infinity;
   }
 }

@@ -171,11 +171,17 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     const sleep = () => { if (choosing.current) idle.current = window.setTimeout(sleep, IDLE_MS); else setChrome(false); };
     idle.current = window.setTimeout(sleep, IDLE_MS);
   }, []);
-  const rest = useCallback(() => setChrome(false), []);
   // The mouse arrow goes away when the mouse has been still for a moment.
   const [still, setStill] = useState(false);
   const stillTimer = useRef(0);
-  const stir = useCallback(() => { setStill(false); window.clearTimeout(stillTimer.current); stillTimer.current = window.setTimeout(() => setStill(true), 3200); }, []);
+  const pointed = useRef("");
+  const stir = useCallback((event) => {
+    // Safari sends a "move" whenever the page changes under a resting mouse.
+    const spot = `${event.screenX}:${event.screenY}`;
+    if (spot === pointed.current) return;
+    pointed.current = spot;
+    setStill(false); window.clearTimeout(stillTimer.current); stillTimer.current = window.setTimeout(() => setStill(true), 2600);
+  }, []);
   useEffect(() => () => window.clearTimeout(stillTimer.current), []);
   useEffect(() => preconnect(VIDUP_ORIGIN), []);
   useEffect(() => { wake(); return () => { window.clearTimeout(idle.current); window.clearTimeout(clickTimer.current); window.clearTimeout(seekTimer.current); window.clearTimeout(queue.current.timer); }; }, [wake]);
@@ -506,6 +512,9 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const shownTime = scrub ?? clock.time;
   const ratio = clock.duration ? Math.min(1, shownTime / clock.duration) : 0;
   const FullscreenIcon = fullscreen || immersive ? Minimize : Maximize;
+  // In the theatre the hall gives the film its shape.
+  const shaped = guarded && !source.captions && !step ? shape : "original";
+  const cutRatio = SHAPES.find(({ id }) => id === shaped)?.ratio || 0;
   const heading = media.mediaType === "tv" ? `S${media.season || 1} E${media.episode || 1}` : "";
 
   return (
@@ -513,11 +522,12 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
       <div
         ref={stage}
         className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome", still && guarded && (step || ["playing", "loading", "queued"].includes(phase)) && "is-idle")}
-        style={film ? { "--film": film.toFixed(3) } : undefined}
+        style={film || cutRatio ? { ...(film && { "--film": film.toFixed(3) }), ...(cutRatio && { "--ratio": cutRatio }) } : undefined}
         data-phase={phase}
-        data-shape={guarded && !source.captions ? shape : "original"}
+        data-shape={shaped}
+        data-ratio={cutRatio || undefined}
         data-step={step || undefined}
-        onPointerMove={(event) => { if (event.pointerType !== "mouse") return; stir(); if (!step) wake(); }}
+        onPointerMove={(event) => { if (event.pointerType !== "mouse") return; stir(event); if (!step) wake(); }}
         onPointerLeave={(event) => { if (event.pointerType === "mouse" && phase === "playing") setChrome(false); }}
       >
         {phase !== "held" && phase !== "queued" && !waiting && (
@@ -534,7 +544,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {cinema && Theatre && (
           <Theatre
             stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
-            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
+            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>

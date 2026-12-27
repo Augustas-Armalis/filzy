@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { aimAt, clampSeat, eyeOf, fitRoom, flatView, overview, priceOf, ROOMS, roomById, rowZ, screenOf, seatNear, seatPosition, seatsPerRow, seatView, seatX, viewFrom, wallOf, windowOf } from "@/pages/movie/theatre/rooms";
 import { applyMatrix, cssMatrix, frameMatrix, multiply } from "@/pages/movie/theatre/projection";
-import { CUTS, frameFit, nextShape } from "@/pages/movie/theatre/shapes";
+import { CUTS, frameFit, SHAPES } from "@/pages/movie/theatre/shapes";
 import { buildPremiereUrl, countdownText, lengthOf, parsePremiere, premiereState, quickTimes, stampOf, timeOf, whenText } from "@/pages/movie/theatre/premiere";
 
 describe("rooms and seats", () => {
@@ -161,9 +161,11 @@ describe("screen shapes", () => {
     expect(picture(fit, 2.39)).toEqual(fit.open);
     expect(frameFit("wide", { width: 4, height: 1 }).open.height).toBeCloseTo(1);
   });
-  it("leaves the picture alone in its original shape and cycles", () => {
+  it("leaves the picture alone in its original shape", () => {
     expect(frameFit("original", { width: 16, height: 9 })).toMatchObject({ width: 16, height: 9 });
-    expect([nextShape("original"), nextShape("fill"), nextShape("wide")]).toEqual(["fill", "wide", "original"]);
+  });
+  it("offers the cinema shapes in the normal player as well", () => {
+    expect(SHAPES.filter(({ ratio }) => ratio)).toMatchObject(CUTS.filter(({ ratio }) => ratio).map(({ id, ratio }) => ({ id, ratio })));
   });
 });
 
@@ -221,23 +223,31 @@ describe("the hall switched off", () => {
 
 describe("a screen that changes shape", () => {
   const ratios = CUTS.filter(({ ratio }) => ratio);
-  it.each(ROOMS)("stays inside the wall and stands on the same line: $name", (room) => {
+  it("cuts the first hall's screen to every shape, at its full width", () => {
+    const room = ROOMS[0];
     for (const { ratio } of ratios) {
       const cut = fitRoom(room, 0, ratio);
       const [wall, screen] = [wallOf(cut), screenOf(cut)];
       expect(screen.width / screen.height).toBeCloseTo(ratio);
-      expect(screen.width).toBeLessThanOrEqual(wall.width + 1e-9);
-      expect(screen.height).toBeLessThanOrEqual(wall.height + 1e-9);
+      expect(screen.width).toBeCloseTo(screenOf(room).width);
       expect(screen.bottom).toBeCloseTo(wall.bottom);
       expect(wall.bottom + wall.height).toBeLessThan(cut.room.height);
     }
   });
-  it("keeps the whole width in every hall, and a hall that fits around it", () => {
-    for (const room of ROOMS.filter(({ fixed }) => !fixed)) for (const { ratio } of ratios) expect(screenOf(fitRoom(room, 0, ratio)).width).toBeCloseTo(screenOf(room).width);
-    const imax = fitRoom(roomById("colossus"), 0, 1.85);
-    // The size of the largest permanent cinema screen there is.
-    expect([screenOf(imax).width, Math.round(screenOf(imax).height)]).toEqual([38.8, 21]);
-    expect(imax.name).toBe("IMAX");
+  it.each(ROOMS.slice(1))("keeps its own screen whatever shape is picked: $name", (room) => {
+    for (const { id, ratio } of ratios) {
+      expect(fitRoom(room, 2.37, ratio)).toBe(room);
+      const { open } = frameFit(id, screenOf(room), { film: 1.85 });
+      expect(open.width / open.height).toBeCloseTo(ratio);
+      expect(open.width).toBeLessThanOrEqual(screenOf(room).width + 1e-9);
+      expect(open.height).toBeLessThanOrEqual(screenOf(room).height + 1e-9);
+    }
+  });
+  it("fills the whole IMAX wall at 1.43:1", () => {
+    const imax = screenOf(roomById("colossus"));
+    expect([imax.width, Math.round(imax.height)]).toEqual([38.8, 27]);
+    const { open } = frameFit("tall", imax, { film: 2.39 });
+    expect([open.width, open.height]).toEqual([imax.width, imax.height].map((side) => expect.closeTo(side)));
   });
   it("only the first hall takes the film's shape by itself", () => {
     expect(ROOMS.map((room) => fitRoom(room, 2.37).aspect)).toEqual([2.39, 1.43, 2.39, 1.85]);

@@ -3,16 +3,20 @@
   always fits the whole picture inside itself, so its size decides the crop.
 
   Auto      the whole picture, whatever its shape
-  Fill      no black bars, the edges are trimmed
-  Wide      a 2.39:1 band, films shot wide lose their bars and nothing else
+  1.43      tall like an IMAX wall, the sides of the film are trimmed
+  1.85      the usual cinema shape
+  2.39      a wide band, films shot wide lose their bars and nothing else
+  Fill      no black bars at all, the edges are trimmed
 
   The page does this in CSS (movie.css, data-shape). This is the same rule for
   the screens in the 3D rooms.
 */
 export const SHAPES = [
   { id: "original", label: "Auto" },
-  { id: "fill", label: "Fill screen" },
-  { id: "wide", label: "Wide 2.39:1" },
+  { id: "tall", label: "IMAX 1.43", ratio: 1.43 },
+  { id: "flat", label: "1.85:1", ratio: 1.85 },
+  { id: "wide", label: "2.39:1", ratio: 2.39 },
+  { id: "fill", label: "Fill" },
 ];
 // In the theatre the cinema screen itself takes the shape. Auto is the whole film.
 export const CUTS = [
@@ -23,7 +27,6 @@ export const CUTS = [
 ];
 export const cutOf = (id) => CUTS.find((cut) => cut.id === id)?.ratio || 0;
 export const WIDE = 2.39;
-export const nextShape = (id) => SHAPES[(SHAPES.findIndex((shape) => shape.id === id) + 1) % SHAPES.length].id;
 
 // Pixels of Vidup's own bars that a taller frame pushes out of sight, top and bottom.
 export const TRIM = 84;

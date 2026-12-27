@@ -57,8 +57,19 @@ export function deviceTier() {
   return memory <= 3 || cores <= 3 ? "light" : "full";
 }
 
-// How far the film's light is blurred over the window, in CSS pixels, and how much it is lifted after that.
-export const blurOf = ({ width, height }) => Math.round(Math.max(120, Math.min(460, Math.hypot(width, height) * 0.25)));
+// The film's light is a very wide blur of the film. A browser stops a blur at about
+// 520 real pixels, half as far on a sharp display, so it takes a few in a row to
+// reach the far side of the window. "all" is how wide they are together, in CSS
+// pixels. A second row of them joins in when you turn away and only a slice of the
+// film is left in the window.
+export const LIFT = 2.1;
+export const blurOf = ({ width, height }, sharp = globalThis.devicePixelRatio || 1) => {
+  const cap = 515 / Math.max(1, sharp);
+  const goal = Math.max(130, Math.min(740, Math.hypot(width, height) * 0.27));
+  const count = Math.max(1, Math.min(4, Math.ceil((goal / cap) ** 2 - 0.15)));
+  const step = Math.round(Math.min(cap, goal / Math.sqrt(count)));
+  return { step, count, all: step * Math.sqrt(count) };
+};
 
 export class RoomEngine {
   constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly } = {}) {
@@ -78,7 +89,7 @@ export class RoomEngine {
     this.corner = new Vector3();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt", "rays", "kickYaw", "kickPitch"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "melt", "rays", "kickYaw", "kickPitch"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
     this.springs.kickYaw.time = this.springs.kickPitch.time = 0.22;
     this.drifting = false;
@@ -108,6 +119,8 @@ export class RoomEngine {
     this.throws = new Throws(this.shared);
     this.scene.add(this.friends.mesh, this.throws.group);
     this.party = [];
+    // What is behind the exit doors, see stadium/doorway.js.
+    this.beyond = null;
     // The longest wait between two pictures while friends are in the hall, 0 for none.
     this.lively = 0;
     this.peek = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
@@ -178,6 +191,7 @@ export class RoomEngine {
     this.opening.position.set(0, middle, 0);
     this.still.position.copy(this.opening.position);
     this.screen = { width, height, bottom, middle };
+    this.beyond?.enter(room, this.rooms.get(room.key).group.userData.doors);
     this.wake();
   }
 
@@ -302,6 +316,7 @@ export class RoomEngine {
     const { springs: s } = this;
     s.yaw.goal = s.yaw.value += yaw;
     s.pitch.goal = s.pitch.value = Math.max(-1.45, Math.min(1.45, s.pitch.value + pitch));
+    this.beyond?.nudge(yaw, pitch);
     this.wake();
   }
   // Stay where you are, or take the seat you are headed for.
@@ -309,12 +324,16 @@ export class RoomEngine {
   fly(delta) {
     const { flight, springs: s } = this;
     if (!flight) return false;
-    const pace = 7.5 / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
+    if (this.beyond?.carry(delta)) { this.onFly?.(); return true; }
+    const pace = (this.beyond?.pace || 7.5) / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
     const [sin, cos] = [Math.sin(s.yaw.value), Math.cos(s.yaw.value)];
     const wanted = [(flight.side * cos - flight.ahead * sin) * pace, flight.up * pace * 0.8, (-flight.side * sin - flight.ahead * cos) * pace];
     const follow = 1 - Math.exp(-delta * 7);
     flight.speed = flight.speed.map((speed, index) => speed + (wanted[index] - speed) * follow);
-    const next = keepInside(this.room, { x: s.x.value + flight.speed[0] * delta, y: s.y.value + flight.speed[1] * delta, z: s.z.value + flight.speed[2] * delta });
+    const from = { x: s.x.value, y: s.y.value, z: s.z.value };
+    const to = { x: from.x + flight.speed[0] * delta, y: from.y + flight.speed[1] * delta, z: from.z + flight.speed[2] * delta };
+    const keep = keepInside(this.room, to);
+    const next = this.beyond ? this.beyond.inside(from, to, keep, delta) : keep;
     for (const name of ["x", "y", "z"]) { s[name].value = next[name]; s[name].goal = next[name]; s[name].speed = 0; }
     this.onFly?.();
     return Math.hypot(...flight.speed) > 0.01 || Boolean(flight.side || flight.up || flight.ahead);
@@ -378,6 +397,12 @@ export class RoomEngine {
     return this.ray.ray;
   }
   pick(x, y) { if (!this.size) return null; this.aimRay(x, y); return this.seating.pick(this.ray); }
+  // The exit door at this spot, unless a seat stands in front of it.
+  pickDoor(x, y) {
+    if (!this.size || !this.beyond) return null;
+    const ray = this.aimRay(x, y);
+    return this.beyond.at(ray, this.seating.reach(this.ray));
+  }
   onScreen(x, y, margin = 0) {
     if (!this.size || !this.screen) return false;
     const { origin, direction } = this.aimRay(x, y);
@@ -469,6 +494,7 @@ export class RoomEngine {
     for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
     if (this.fly(delta)) moving = true;
     if (this.down(delta)) moving = true;
+    if (this.beyond?.step(delta)) moving = true;
     if (this.warm(delta)) moving = true;
     if (this.friends.step(delta)) moving = true;
     if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing))) moving = true;
@@ -542,6 +568,7 @@ export class RoomEngine {
     camera.rotation.set(Math.max(-1.45, Math.min(1.45, s.pitch.value + s.lookPitch.value + s.kickPitch.value)), s.yaw.value + s.lookYaw.value + s.kickYaw.value + sway * Math.sin(t * 0.09) * 0.045, 0);
     lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
     settleCamera(camera);
+    if (this.beyond?.drawAlone()) return;
     shared.uHouse.value = s.house.value;
     shared.uGlow.value = s.glow.value;
     shared.uPresence.value = Math.max(0, s.presence.value);
@@ -561,7 +588,7 @@ export class RoomEngine {
     this.paint();
     this.mask(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.drawPreview();
-    this.renderer.render(this.scene, camera);
+    if (!this.beyond?.drawBoth()) this.renderer.render(this.scene, camera);
     this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
     this.onEars?.(camera.position, camera.rotation.y, camera.rotation.x);
   }
@@ -571,7 +598,7 @@ export class RoomEngine {
   // Where the film lies in the window, for the light it throws.
   frameFilm(s) {
     const { camera, shared, canvas, size } = this;
-    const [across, up, at] = [s.openWidth.value / 2, s.openHeight.value / 2, s.openMiddle.value];
+    const [across, up, at] = [s.openWidth.value / 2, Math.min(s.openHeight.value, this.filmed?.height || Infinity) / 2, s.openMiddle.value];
     const { x: w, y: h } = { x: canvas.width, y: canvas.height };
     let [left, right, low, high, seen] = [Infinity, -Infinity, Infinity, -Infinity, 0];
     // A few points along the edges, so a screen half behind you still counts.
@@ -582,9 +609,19 @@ export class RoomEngine {
       const [x, y] = [Math.max(0, Math.min(w, (this.corner.x * 0.5 + 0.5) * w)), Math.max(0, Math.min(h, (this.corner.y * 0.5 + 0.5) * h))];
       left = Math.min(left, x); right = Math.max(right, x); low = Math.min(low, y); high = Math.max(high, y); seen += 1;
     }
-    if (!seen || right - left < 2 || high - low < 2) { shared.uFilm.value.set(-1e6, -1e6, 1, 1); return; }
+    // With the screen out of sight the film shines from behind the whole picture instead, see layout() in Theatre.jsx.
+    this.behind = !seen || right - left < w * 0.025 || high - low < h * 0.025;
+    this.aside = 0;
+    if (this.behind) { shared.uFilmAside.value = 0; shared.uFilm.value.set(w / 2, h / 2, w / 2, h / 2); shared.uFilmRoom.value.set(w, h); shared.uFilmBlur.value = w / 3; shared.uFilmLift.value = 1.1; return; }
+    // A sliver of film gives little light, so what there is is turned up.
+    const share = ((right - left) * (high - low)) / (w * h);
+    this.boost = Math.max(1, Math.min(10, 0.2 / share));
+    this.aside = Math.max(0, Math.min(1, (0.42 - share) / 0.2));
+    shared.uFilmAside.value = this.aside;
+    shared.uFilmLift.value = LIFT * this.boost;
+    shared.uFilmRoom.value.set(w, h);
     shared.uFilm.value.set((left + right) / 2, (low + high) / 2, (right - left) / 2, (high - low) / 2);
-    shared.uFilmBlur.value = blurOf(size) * (w / size.width);
+    shared.uFilmBlur.value = blurOf(size).all * (w / size.width);
   }
 
   mask(across, up, at) {
@@ -606,6 +643,7 @@ export class RoomEngine {
 
   dispose() {
     this.stop();
+    this.beyond?.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
