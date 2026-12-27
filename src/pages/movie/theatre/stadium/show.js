@@ -60,8 +60,8 @@ export class Show {
     way in is made, which is next to nothing. The arena is made while you walk
     through the passage, and the curtain waits for it.
   */
-  prepare(run, view) { return this.hand(this.first(run, view)); }
-  furnish(run, view) { return this.whole ||= this.hand(this.second(run, view)); }
+  prepare(run, view) { return this.hand(this.makeWay(run, view)); }
+  furnish(run, view) { return this.whole ||= this.hand(this.makeArena(run, view)); }
   hand(job) { return new Promise((resolve, reject) => { this.job = { job, resolve, reject }; }); }
   // Called before every picture. True while there is something left to do.
   work() {
@@ -75,7 +75,7 @@ export class Show {
     } catch (error) { this.job = null; reject(error); }
     return true;
   }
-  *first(run, view) {
+  *makeWay(run, view) {
     const { glow, scene } = this;
     const { way, mouth, own } = tunnel(glow);
     this.own = own; this.mouth = mouth;
@@ -89,7 +89,7 @@ export class Show {
     yield "rest";
     yield* this.warm(run, view, [way, this.gap, ...this.sill, this.spill]);
   }
-  *second(run, view) {
+  *makeArena(run, view) {
     const { glow, light, calm, scene } = this;
     const group = new Group();
     const mine = [group];
