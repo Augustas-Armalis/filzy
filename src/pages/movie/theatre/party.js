@@ -101,8 +101,8 @@ function tabId() {
 
 /** The line to the room. It comes back by itself after a lost connection. */
 export class PartyLine {
-  constructor(code, { onPeople, onSeat, onTaken, onArrive, onLeave, onHead, onToss, onShow, onSignal, onFull, api = resolveMovieAnalyticsApi() || MOVIE_ANALYTICS_API_DEFAULT } = {}) {
-    Object.assign(this, { code, api, onPeople, onSeat, onTaken, onArrive, onLeave, onHead, onToss, onShow, onSignal, onFull });
+  constructor(code, { onPeople, onSeat, onTaken, onArrive, onLeave, onHead, onToss, onShow, onHall, onSignal, onFull, api = resolveMovieAnalyticsApi() || MOVIE_ANALYTICS_API_DEFAULT } = {}) {
+    Object.assign(this, { code, api, onPeople, onSeat, onTaken, onArrive, onLeave, onHead, onToss, onShow, onHall, onSignal, onFull });
     this.url = `${api.replace(/^http/, "ws")}/afilm/party/${code}?self=${tabId()}`;
     this.people = new Map();
     this.you = "";
@@ -141,6 +141,7 @@ export class PartyLine {
       this.ready = true;
       this.tell();
       this.onShow?.(this.timed(message.show));
+      this.onHall?.(this.placed(message.hall));
       if (this.wish) this.ask();
     } else if (message.t === "one") {
       const { person } = message;
@@ -153,13 +154,15 @@ export class PartyLine {
       if (this.people.delete(message.id)) { this.tell(); this.onLeave?.(gone); }
     } else if (message.t === "taken") { if (message.n === this.count) this.onTaken?.(); }
     else if (message.t === "look") this.onHead?.(message.id, message.y, message.p, message.at);
-    else if (message.t === "toss") this.onToss?.(message.id, message.y, message.p, message.at);
+    else if (message.t === "toss") this.onToss?.(message.id, message.y, message.p, message.at, message.k || 0);
     else if (message.t === "rtc") this.onSignal?.(message.from, message.d);
     else if (message.t === "show") this.onShow?.(this.timed(message.show));
+    else if (message.t === "hall") this.onHall?.(this.placed(message.hall));
     else if (message.t === "full") this.onFull?.();
   }
   // The film's place in the words of this browser's own clock.
   timed(show) { return show ? { playing: show.playing, at: show.at, since: show.when - this.ahead, stamp: show.when } : null; }
+  placed(hall) { return hall ? { ...hall, since: hall.since - this.ahead, start: hall.start ? hall.start - this.ahead : 0 } : null; }
   tell() { this.onPeople?.([...this.people.values()].map((person) => ({ ...person, me: person.id === this.you }))); }
   // The seats you would like, best first. "seats" is asked again after a lost line.
   sit(wish) { this.wish = wish; if (this.ready && this.live()) this.ask(); }
@@ -171,9 +174,11 @@ export class PartyLine {
   dress(me, mic = false) { if (this.wish) this.wish = { ...this.wish, me }; this.say({ t: "me", name: me.name || nameOf(me.look), look: me.look, mic }); }
   // "at" only while you fly: where you are in the hall.
   head(y, p, at) { this.say(at ? { t: "look", y, p, at } : { t: "look", y, p }); }
-  toss(y, p, at) { this.say({ t: "toss", y, p, at }); }
+  toss(y, p, at, k = 0) { this.say({ t: "toss", y, p, at, k: k || undefined }); }
   signal(to, d) { this.say({ t: "rtc", to, d }); }
   show(playing, at) { this.say({ t: "show", playing, at }); }
+  // The host sets the hall for everyone: lights, trailer, screen shape, countdown.
+  hall(change) { this.say({ t: "hall", ...change }); }
   say(message) { if (this.live()) this.socket.send(JSON.stringify(message)); }
   close() {
     this.closed = true;

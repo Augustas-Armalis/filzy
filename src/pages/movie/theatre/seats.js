@@ -64,8 +64,8 @@ function recliner(fine) {
 }
 
 const KINDS = {
-  vilnia: { arm: 0.13, model: (fine) => armchair(fine), cloth: { tone: [0.034, 0.030, 0.028], map: "velvet", span: 0.2, bump: 0.4, sheen: 0.7 }, frame: { tone: [0.015, 0.0135, 0.013], map: "weave", span: 0.12, bump: 0.3, sheen: 0.25, gloss: 0.045, rough: 0.13 } },
-  colossus: { arm: 0.12, model: (fine) => armchair(fine, { width: 0.57, tall: 0.8, rows: 2, deep: 0.03, wing: 0.065, head: 0.05 }), cloth: { tone: [0.026, 0.0255, 0.0265], map: "weave", span: 0.14, bump: 0.5, sheen: 0.7 }, frame: { tone: [0.011, 0.011, 0.012], map: "weave", span: 0.12, bump: 0.3, sheen: 0.2, gloss: 0.045, rough: 0.13 } },
+  vilnia: { arm: 0.13, model: (fine) => armchair(fine), cloth: { tone: [0.031, 0.0295, 0.029], map: "velvet", span: 0.2, bump: 0.4, sheen: 0.7 }, frame: { tone: [0.015, 0.0135, 0.013], map: "weave", span: 0.12, bump: 0.3, sheen: 0.25, gloss: 0.045, rough: 0.13 } },
+  colossus: { arm: 0.12, model: (fine) => armchair(fine, { width: 0.57, tall: 0.8, rows: 2, deep: 0.03, wing: 0.065, head: 0.05 }), cloth: { tone: [0.021, 0.021, 0.0214], map: "weave", span: 0.14, bump: 0.5, sheen: 0.7 }, frame: { tone: [0.0095, 0.0095, 0.0098], map: "weave", span: 0.12, bump: 0.3, sheen: 0.2, gloss: 0.03, rough: 0.13 } },
   noir: { arm: 0.29, model: recliner, cloth: { tone: [0.062, 0.038, 0.027], map: "velvet", span: 0.26, bump: 0.3, sheen: 0.55 }, frame: { tone: [0.02, 0.015, 0.012], map: "weave", span: 0.12, bump: 0.3, sheen: 0.2, gloss: 0.045, rough: 0.13 } },
   palace: { arm: 0.105, model: (fine) => armchair(fine, { width: 0.52, tall: 0.72, upright: 5, deep: 0.026, wing: 0, head: 0.012, tilt: 0.17 }), cloth: { tone: [0.105, 0.0055, 0.0085], map: "velvet", span: 0.2, bump: 0.45, sheen: 1.35 }, frame: { tone: [0.075, 0.032, 0.016], map: "wood", span: 0.9, bump: 0.12, gloss: 0.045, rough: 0.13 } },
 };

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AFilmParty, codeOf, PARTY_MAX } from "./party.js";
+import { AFilmParty, codeOf, hallOf, PARTY_MAX } from "./party.js";
 
 const KEY = "the-hosts-own-key";
 const makeRoom = async () => {
@@ -36,6 +36,35 @@ describe("a shared showing", () => {
     const left = [a, b, c].find((ws) => ws.got.at(-1).t === "taken");
     await party.sit(left, [[4, 10]], { hall: "palace" });
     expect(left.got.at(-1)).toMatchObject({ person: { hall: "palace", seat: 10 } });
+  });
+  it("lets only the host run the hall, and tells newcomers how it stands", async () => {
+    const { ws: host } = await party.join(1); await party.sit(host, [[0, 1]], { key: KEY });
+    const { ws: guest } = await party.join(2); await party.sit(guest, [[0, 2]]);
+    await party.send(guest, { t: "hall", lights: 100 });
+    expect(guest.got.some(({ t }) => t === "hall")).toBe(false);
+    await party.send(host, { t: "hall", lights: 20, reel: 2, at: 12.5, cut: 3, wait: 10_000 });
+    const { hall } = guest.got.at(-1);
+    expect(hall).toMatchObject({ lights: 20, reel: 2, at: 12.5, cut: 3 });
+    expect(hall.start - hall.when).toBe(10_000);
+    const { ws: late } = await party.join(3);
+    expect(late.got[0].hall).toMatchObject({ lights: 20, cut: 3 });
+    // The film starts: nothing is left to count down to.
+    await party.send(host, { t: "show", playing: true, at: 0 });
+    expect(party.kept.get("hall").start).toBe(0);
+  });
+  it("keeps what the host did not touch, and ignores nonsense", () => {
+    const old = hallOf(null, { lights: 40, cut: 2 }, 1000);
+    expect(hallOf(old, { lights: 500, cut: "x", wait: -4, reel: 9 }, 2000)).toMatchObject({ lights: 40, cut: 2, start: 0, reel: 1 });
+    expect(hallOf(old, { lights: null }, 2000).lights).toBeNull();
+    expect(hallOf(hallOf(old, { wait: 5000 }, 1000), { wait: 0 }, 2000).start).toBe(0);
+  });
+  it("passes on what was thrown, and only things there are", async () => {
+    const { ws: a } = await party.join(1); await party.sit(a, [[0, 1]]);
+    const { ws: b } = await party.join(2); await party.sit(b, [[0, 2]]);
+    await party.send(a, { t: "toss", y: 1, p: 0, at: [1, 2, 3], k: 2 });
+    expect(b.got.at(-1)).toMatchObject({ t: "toss", at: [1, 2, 3], k: 2 });
+    await party.send(a, { t: "toss", y: 1, p: 0, k: 7 });
+    expect(b.got.at(-1).k).toBeUndefined();
   });
   it("tells newcomers who is here and the others who left", async () => {
     const { ws: a } = await party.join(1); await party.sit(a, [[0, 1]], { name: "  <b>Ona\u202e  K " });
