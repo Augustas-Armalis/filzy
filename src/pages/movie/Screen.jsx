@@ -2,7 +2,7 @@ import { tv } from "@/lib/tv";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
 import {
-  Armchair, ArrowUp, Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
+  Armchair, ArrowLeft, ArrowUp, Captions, CaptionsOff, Check, LoaderCircle, Maximize, Minimize, Pause, Play, RefreshCw, RotateCcw, RotateCw, ShieldCheck, SkipForward,
   Settings, SlidersHorizontal, Volume2, VolumeX, X,
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
@@ -122,6 +122,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const filled = useRef(false);
   const leaving = useRef(0);
   const jammed = useRef(false);
+  const tuned = useRef(false);
   const queue = useRef({ timer: 0, patch: {} });
   const retried = useRef(false);
   live.current.phase = phase;
@@ -158,7 +159,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   useEffect(() => {
     if (!step) return undefined;
     // The film's frame may take the keys by itself. In the hall it gives them back.
-    const away = () => window.setTimeout(() => { if (!lent.current) takeBack(); }, 0);
+    const away = () => window.setTimeout(() => { if (!lent.current && !tuned.current) takeBack(); }, 0);
     takeBack();
     window.addEventListener("blur", away);
     return () => { window.removeEventListener("blur", away); window.clearTimeout(lent.current); lent.current = 0; };
@@ -167,8 +168,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const wake = useCallback(() => {
     setChrome(true);
     window.clearTimeout(idle.current);
-    // While the mouse rests on the shape menu, nothing goes away under it.
-    const sleep = () => { if (choosing.current) idle.current = window.setTimeout(sleep, IDLE_MS); else setChrome(false); };
+    // While the mouse rests on a control, nothing goes away under it.
+    const sleep = () => { if (choosing.current || stage.current?.querySelector(":is(.af-chrome, .af-room__top) :is(button, input):hover")) idle.current = window.setTimeout(sleep, IDLE_MS); else setChrome(false); };
     idle.current = window.setTimeout(sleep, IDLE_MS);
   }, []);
   // The mouse arrow goes away when the mouse has been still for a moment.
@@ -342,12 +343,15 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const startFilm = useCallback((time) => { open(time); wake(); }, [open, wake]);
 
   const switchControls = useCallback((ours) => {
-    if (!ours && step) closeTheatre();
-    if (ours) store(KEEP_KEY, "no");
+    // In the hall Vidup's player opens flat in front of it, and you never lose your seat.
+    tuned.current = !ours && Boolean(step);
+    if (ours && !step) store(KEEP_KEY, "no");
     setNotice("");
     setGuarded(ours);
-    if (ours) { wake(); window.setTimeout(focusFrame, 0); }
-  }, [closeTheatre, focusFrame, step, wake]);
+    if (ours) { wake(); window.setTimeout(step ? takeBack : focusFrame, 0); }
+  }, [focusFrame, step, takeBack, wake]);
+  // Standing up, or going back a page, ends it as well.
+  useEffect(() => { if (step !== "watch" && tuned.current) { tuned.current = false; setGuarded(true); } }, [step]);
   // The new quality applies from the next time the film is opened.
   const finishSetup = useCallback(() => {
     store(QUALITY_KEY, "yes");
@@ -521,7 +525,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     <div className="af-theatre">
       <div
         ref={stage}
-        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome", still && guarded && (step || ["playing", "loading", "queued"].includes(phase)) && "is-idle")}
+        className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome", still && guarded && !visible && ["playing", "loading", "queued"].includes(phase) && "is-idle")}
         style={film || cutRatio ? { ...(film && { "--film": film.toFixed(3) }), ...(cutRatio && { "--ratio": cutRatio }) } : undefined}
         data-phase={phase}
         data-shape={shaped}
@@ -531,21 +535,26 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         onPointerLeave={(event) => { if (event.pointerType === "mouse" && phase === "playing") setChrome(false); }}
       >
         {phase !== "held" && phase !== "queued" && !waiting && (
-          <iframe
-            key={source.sequence}
+          <div className="af-stage__film" key={source.sequence}><iframe
             ref={frame}
             src={url}
             title={`${details.title || media.title} player`}
             allow={`${source.quiet ? "" : "autoplay; "}fullscreen; picture-in-picture; encrypted-media; screen-wake-lock`}
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
-          />
+          /></div>
         )}
         {cinema && Theatre && (
           <Theatre
-            remote={{ toggle, skip, seek, sound: toggleSound, audible }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
+            remote={{ toggle, skip, seek, sound: toggleSound, audible }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
             stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
+        )}
+        {step && !guarded && (
+          <div className="af-tune" role="group" aria-label="The original player">
+            <span>{touchOnly ? "Taps here can open an ad" : adDue ? "Your first click opens one ad tab, close it" : "Quality, sound and servers are behind the gear"}</span>
+            <button type="button" className="af-button is-primary" onClick={() => switchControls(true)}><ArrowLeft {...icon} />Back to the hall</button>
+          </div>
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
         {(guarded || waiting) && <div className="af-stage__guard" onPointerDown={(event) => { pressedAt.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={pressSurface} />}

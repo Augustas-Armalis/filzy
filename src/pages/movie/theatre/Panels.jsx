@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Dices, EyeOff, Mic, Move3d, Share2 } from "lucide-react";
+import { Check, Dices, EyeOff, Mic, Move3d, Projector, Share2 } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
-import { describe } from "@/pages/movie/Extras";
 import { icon } from "@/pages/movie/parts";
+import { useNames } from "@/pages/movie/theatre/FlyBar";
 import { CINEMA } from "@/pages/movie/theatre/cinema";
 import { paintPortrait } from "@/pages/movie/theatre/faces";
 import { handheld } from "@/pages/movie/theatre/motion";
@@ -41,7 +41,7 @@ function Dial({ label, value, disabled, onChange }) {
   );
 }
 
-export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, moveNote, onMove, onFly, onClear, touch, boom, boomNote, onBoom, onClose }) {
+export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, moveNote, onMove, onFly, onBooth, onClear, touch, boom, boomNote, onBoom, onClose }) {
   const change = (name) => (value) => onFeel({ ...feel, [name]: value });
   const sound = <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Big speakers and deep bass, moving with you. Chrome shows its sharing bar while it is on" : touch ? "Phones and tablets do not let a page touch the film's sound" : "This browser keeps the film's sound to itself. Chrome and Edge on a computer can do it")} on={boom} disabled={!CINEMA} onChange={onBoom} />;
   return (
@@ -54,6 +54,7 @@ export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, move
       <Dial label="House lights" value={lit} disabled={!feel.room || led} onChange={onLights} />
       {move != null && <Toggle label={`Look by moving the ${handheld()}`} note={moveNote || "Turn it like a window into the hall"} on={move} disabled={!feel.room} onChange={onMove} />}
       {onFly && <button type="button" className="af-panel__row" onClick={onFly}><span>Fly around<small>The film keeps playing</small></span><Move3d {...icon} size={20} /></button>}
+      {onBooth && <button type="button" className="af-panel__row" onClick={onBooth}><span>Projection booth<small>Pick the trailer and start the film from there</small></span><Projector {...icon} size={20} /></button>}
       {onClear && <button type="button" className="af-panel__row" onClick={onClear}><span>Hide all buttons<small>Tap anywhere to bring them back</small></span><EyeOff {...icon} size={20} /></button>}
       <Toggle label="Cinema hall" note="Off leaves only the film" on={feel.room} onChange={change("room")} />
       <Toggle label="Seats in front" on={feel.rows} disabled={!feel.room} onChange={change("rows")} />
@@ -66,13 +67,7 @@ export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, move
 
 // Which trailer is on, with a picture of each.
 export function ReelPanel({ trailers, at, onPick, onClose }) {
-  const [names, setNames] = useState([]);
-  const ids = trailers.map(({ id }) => id).join();
-  useEffect(() => {
-    const control = new AbortController();
-    Promise.all(trailers.map((trailer) => describe(trailer, control.signal))).then((all) => { if (!control.signal.aborted) setNames(all.map((item) => item?.title)); });
-    return () => control.abort();
-  }, [ids]);
+  const names = useNames(trailers);
   return (
     <Panel label="Trailers" onClose={onClose}>
       <h3>Trailers</h3>

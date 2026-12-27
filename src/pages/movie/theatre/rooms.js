@@ -85,11 +85,37 @@ export const ROOMS = [
 // How high the polished floor in front of the screen lies.
 export const stageOf = (room) => (room.id === "palace" ? 0.85 : 0.02);
 
+// The projection booth behind the back wall, high above the last row. "high" is where the
+// projector looks out, "open" the window you can fly through.
+const UNDER = { vilnia: 3.4, colossus: 6, noir: 2.3, palace: 3.6 };
+export function boothOf(room) {
+  const [high, near] = [room.room.height - UNDER[room.id], hallDepth(room)];
+  return { high, near, far: near + 5.4, half: 4.4, floor: high - 1.75, top: high + 1.5, open: { half: 3.2, low: high - 0.8, high: high + 0.9 }, machines: room.id === "colossus" ? [-0.72, 0.72] : [0] };
+}
+export const boothView = (room) => { const { high, near } = boothOf(room); return { x: -2.5, y: high + 0.45, z: near + 4.75, yaw: -0.3, pitch: -0.13 }; };
+
+function inBooth(room, { x, y, z }, from) {
+  const { near, far, half, floor, top, high, open, machines } = boothOf(room);
+  const wall = near + 0.5;
+  const through = (at) => Math.abs(at.x) < open.half - 0.2 && at.y > open.low + 0.15 && at.y < open.high - 0.15;
+  if (z <= near - 0.8 || (from.z < wall && !through(from))) return null;
+  if (z < wall && !through({ x, y })) {
+    if (from.z >= wall) z = wall;
+    else return { x: Math.max(-open.half + 0.21, Math.min(open.half - 0.21, x)), y: Math.max(open.low + 0.16, Math.min(open.high - 0.16, y)), z };
+  }
+  // Around the machines, not through them.
+  const wide = Math.max(...machines) + 0.95;
+  if (z > near - 0.1 && z < near + 3.4 && Math.abs(x) < wide) return { x: from.x + (from.x < 0 ? -1 : 1) * Math.min(0.09, wide - Math.abs(from.x) + 0.001), y: Math.max(open.low + 0.16, Math.min(open.high - 0.16, from.y)), z: from.z };
+  return { x: Math.max(-half + 0.6, Math.min(half - 0.7, x)), y: Math.max(floor + 0.8, Math.min(top - 0.4, y)), z: Math.min(far - 0.6, z) };
+}
+
 /*
-  Where you can fly: inside the walls, in front of the screen and above the
-  rows, which climb underneath you.
+  Where you can fly: inside the walls, in front of the screen and above the rows, which
+  climb underneath you. With "from", where you are now, also into the booth and back.
 */
-export function keepInside(room, { x, y, z }) {
+export function keepInside(room, { x, y, z }, from) {
+  const booth = from && inBooth(room, { x, y, z }, from);
+  if (booth) return booth;
   const { width, height } = room.room;
   const side = width / 2 - 1.2;
   const inside = { x: Math.max(-side, Math.min(side, x)), z: Math.max(1.4, Math.min(hallDepth(room) - 0.8, z)) };

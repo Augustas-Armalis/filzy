@@ -305,6 +305,7 @@ const FRAGMENT = /* glsl */ `
 `;
 
 const euler = new Euler();
+const sized = new Matrix4();
 const spun = new Quaternion();
 const arm = new Vector3();
 const pulled = new Vector3();
@@ -333,7 +334,7 @@ export class Friends {
       let friend = this.list.find((known) => known.id === person.id);
       if (!friend) {
         if (this.list.length >= MOST) continue;
-        friend = { id: person.id, shown: this.calm ? 1 : 0, speed: 0, yaw: 0, pitch: 0, turn: 0, lift: 0, talk: 0, loud: 0, hit: 0, wet: 0, throwing: 0, air: null, loose: 0, tilt: 0, tiltSpeed: 0, roll: 0, rollSpeed: 0, hang: [0, -1, 0], hangSpeed: [0, 0, 0], was: null, own: (person.look % 997) / 997, matrix: new Matrix4() };
+        friend = { id: person.id, shown: this.calm ? 1 : 0, speed: 0, yaw: 0, pitch: 0, turn: 0, lift: 0, talk: 0, loud: 0, hit: 0, wet: 0, throwing: 0, air: null, loose: 0, tilt: 0, tiltSpeed: 0, roll: 0, rollSpeed: 0, hang: [0, -1, 0], hangSpeed: [0, 0, 0], was: null, grown: 1, own: (person.look % 997) / 997, matrix: new Matrix4() };
         this.list.push(friend);
       }
       const moved = friend.row !== person.row || friend.seat !== person.seat || friend.hall !== room.id;
@@ -349,7 +350,8 @@ export class Friends {
   find(id) { return this.list.find((known) => known.id === id); }
   turn(id, yaw, pitch) { const friend = this.find(id); if (friend) { friend.turn = Math.max(-3.2, Math.min(3.2, yaw)); friend.lift = Math.max(-1.2, Math.min(1.2, pitch)); this.dirty = true; } }
   // Up and about: "at" is where their eyes are, or nothing once they sit again.
-  fly(id, at) { const friend = this.find(id); if (friend && (at || friend.air)) { friend.air = at ? { x: at.x, y: at.y, z: at.z } : null; this.dirty = true; } }
+  // "behind" the door they grow, see grow() in doorway.js.
+  fly(id, at, { behind = false, size = 1 } = {}) { const friend = this.find(id); if (friend) { friend.behind = behind; friend.size = size; } if (friend && (at || friend.air)) { friend.air = at ? { x: at.x, y: at.y, z: at.z } : null; this.dirty = true; } }
   // You yourself are exactly where the camera is.
   carry(at, yaw, pitch = 0) {
     const friend = this.list.find((known) => known.me);
@@ -374,6 +376,14 @@ export class Friends {
   each(visit) { for (const friend of this.list) if (friend.pos) visit(friend.id, friend.pos); }
   // The body hangs from the head, so tipping it over leaves the eyes where they are.
   settle(friend, bob) {
+    this.stand(friend, bob);
+    if (friend.me || !(friend.grown > 1.01)) return;
+    // Larger all round the eyes, which stay where they are.
+    const { x, y, z } = friend.at;
+    const big = friend.grown;
+    friend.matrix.premultiply(sized.makeScale(big, big, big).setPosition(x * (1 - big), y * (1 - big), z * (1 - big)));
+  }
+  stand(friend, bob) {
     const { x, y, z } = friend.pos;
     if (friend.loose || friend.tilt || friend.roll) {
       spun.setFromEuler(euler.set(friend.tilt, friend.spin, friend.roll, "YXZ"));
@@ -440,6 +450,7 @@ export class Friends {
       if (friend.hit > 0.02) { friend.hit *= Math.exp(-delta * 3.2); moving = true; } else friend.hit = 0;
       if (friend.wet > 0.02) { friend.wet *= Math.exp(-delta * 0.22); moving = true; } else friend.wet = 0;
       if (friend.throwing) { friend.throwing += delta / 0.62; moving = true; if (friend.throwing >= 1) friend.throwing = 0; }
+      near(friend, "grown", friend.air ? friend.size || 1 : 1, 3);
       const goal = friend.air ? { x: friend.air.x, y: friend.air.y - HEAD[1], z: friend.air.z } : friend.home;
       const ease = 1 - Math.exp(-delta * 9);
       for (const axis of ["x", "y", "z"]) {

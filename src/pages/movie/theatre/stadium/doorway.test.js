@@ -16,7 +16,7 @@ function fakeRun() {
 }
 const shows = [];
 class Show {
-  constructor() { this.spill = new Object3D(); this.video = { toggle: vi.fn() }; for (const name of ["fit", "start", "stop", "step", "dispose"]) this[name] = vi.fn(); shows.push(this); }
+  constructor() { this.spill = new Object3D(); this.video = { toggle: vi.fn() }; for (const name of ["fit", "start", "stop", "dispose", "skip", "mute"]) this[name] = vi.fn(); this.opened = 0; this.bang = -1; this.knock = vi.fn(() => { this.asked = true; }); this.step = vi.fn((delta) => { if (!this.asked) return; this.opened = Math.min(1, this.opened + delta / 2); if (this.opened === 1) this.bang += delta; }); shows.push(this); }
   async prepare() { if (Show.broken) throw new Error("no"); }
 }
 const settle = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); };
@@ -56,7 +56,7 @@ describe("a door and what is behind it", () => {
     expect(door.swing).toBe(0);
     expect(door.away).toBe(false);
     expect(local().z).toBeGreaterThan(1);
-    ready(); await settle(); play(14);
+    ready(); await settle(); play(34);
     expect(door.away).toBe(true);
     expect(onAway).toHaveBeenLastCalledWith(true);
     expect(door.glide).toBeNull();
@@ -68,10 +68,10 @@ describe("a door and what is behind it", () => {
 
   it("brings you back to your seat, stops at once and lets go after a while", async () => {
     door.go(door.doors[1], "seat");
-    await settle(); play(20);
+    await settle(); play(36);
     expect(door.turnBack()).toBe(true);
     expect(door.turnBack()).toBe(true);
-    play(16);
+    play(24);
     expect(door.away).toBe(false);
     expect(onHome).toHaveBeenCalledWith("seat");
     run.flight = null;
@@ -91,7 +91,7 @@ describe("a door and what is behind it", () => {
     // And it all works a second time.
     run.flight = { side: 0, up: 0, ahead: 0, speed: [0, 0, 0] };
     door.go(door.doors[1], "seat");
-    await settle(); play(20);
+    await settle(); play(36);
     expect(load).toHaveBeenCalledTimes(2);
     expect(door.away).toBe(true);
   });
@@ -99,8 +99,8 @@ describe("a door and what is behind it", () => {
   it("puts a flyer back where they pressed the door", async () => {
     const before = door.spot();
     door.go(door.doors[0], "air");
-    await settle(); play(20);
-    door.turnBack(); play(20);
+    await settle(); play(36);
+    door.turnBack(); play(26);
     const after = door.spot();
     for (const axis of ["x", "y", "z"]) expect(after[axis]).toBeCloseTo(before[axis], 0);
     expect(onAway).toHaveBeenLastCalledWith(false);
@@ -109,7 +109,7 @@ describe("a door and what is behind it", () => {
 
   it("does not unload while you are away", async () => {
     door.go(door.doors[2], "seat");
-    await settle(); play(20);
+    await settle(); play(36);
     vi.advanceTimersByTime(60_000); play(1);
     expect(shows[0].dispose).not.toHaveBeenCalled();
     expect(door.away).toBe(true);
@@ -177,7 +177,7 @@ describe("a door and what is behind it", () => {
 
   it("puts friends behind your door, whichever one they took", async () => {
     door.go(door.doors[2], "seat");
-    await settle(); play(20);
+    await settle(); play(36);
     const { x, y, z } = door.spot();
     const said = door.said([x, y, z], run.springs.yaw.value);
     const other = new Doorway(fakeRun(), { load });

@@ -1,6 +1,6 @@
-import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, FrontSide, Mesh, OneFactor, ShaderMaterial, Vector3, Vector4, ZeroFactor } from "three";
+import { AddEquation, BufferAttribute, BufferGeometry, CustomBlending, DoubleSide, FrontSide, Mesh, OneFactor, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { SCREEN } from "@/pages/movie/theatre/stadium/doors";
+import { DANCER, SCREEN } from "@/pages/movie/theatre/stadium/doors";
 
 /*
   The light of the show. Nothing here is a real lamp: a few pools of colour wander
@@ -23,6 +23,17 @@ export function createGlow(shared, { light, calm }) {
     uConfetti: { value: 0 },
     uFire: { value: 0 },
     uLaser: { value: 0 },
+    // How far the show has come, see the acts in show.js: the light on the star, then
+    // everything else, running out over the crowd as a wave, and one swell of white.
+    uStage: { value: 0 },
+    uParty: { value: 0 },
+    uWave: { value: 0 },
+    uFlash: { value: 0 },
+    uPhones: { value: 0 },
+    // Fireworks: seconds since the first one, and how many of them there are.
+    uSky: { value: new Vector2(0, 0) },
+    // The last thing that fell into the crowd: where, and how long ago.
+    uHit: { value: new Vector4(0, 0, 99, 0) },
   };
 }
 
@@ -31,21 +42,32 @@ export const COMMON = (glow) => /* glsl */ `
   uniform float uBeat;
   uniform float uPulse;
   uniform float uStill;
+  uniform float uStage;
+  uniform float uParty;
+  uniform float uWave;
+  uniform float uFlash;
   uniform vec3 uColors[3];
   uniform vec3 uScreenGlow;
   uniform vec4 uPool[${glow.uPool.value.length}];
   float hash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
   float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   vec3 paletteOf(float n) { float k = mod(floor(n), 3.0); return k < 0.5 ? uColors[0] : k < 1.5 ? uColors[1] : uColors[2]; }
+  const vec2 STAR = vec2(${DANCER.x.toFixed(1)}, ${DANCER.z.toFixed(1)});
+  // 0 in the dark, 1 where the show has arrived.
+  float party(vec3 at) { return uParty * smoothstep(0.0, 22.0, uWave - distance(at.xz, STAR)); }
   vec3 lit(vec3 at, vec3 n) {
-    vec3 to = vec3(clamp(at.x, -32.0, 32.0), clamp(at.y + 8.0, 2.0, 40.0), ${SCREEN.z.toFixed(1)}) - at;
+    float on = party(at);
+    vec3 to = vec3(clamp(at.x, -26.0, 26.0), clamp(at.y + 8.0, 2.0, 40.0), ${SCREEN.z.toFixed(1)}) - at;
     float far = dot(to, to);
     vec3 light = uScreenGlow * max(dot(n, to * inversesqrt(far)) + 0.2, 0.0) * 2600.0 / (far + 1100.0) * 0.55;
     for (int i = 0; i < ${glow.uPool.value.length}; i++) {
       vec2 off = at.xz - uPool[i].xy;
-      light += paletteOf(float(i)) * exp(-dot(off, off) / (uPool[i].z * uPool[i].z)) * uPool[i].w * (0.45 + 0.55 * max(n.y, 0.0));
+      light += paletteOf(float(i)) * exp(-dot(off, off) / (uPool[i].z * uPool[i].z)) * uPool[i].w * on * (0.45 + 0.55 * max(n.y, 0.0));
     }
-    return light + mix(vec3(0.016, 0.008, 0.04), vec3(0.075, 0.04, 0.13), n.y * 0.5 + 0.5);
+    // What the light on the star throws back at the first rows.
+    vec2 off = at.xz - STAR;
+    light += vec3(0.5, 0.52, 0.6) * uStage * (1.0 - 0.7 * on) * exp(-dot(off, off) / 420.0);
+    return light + mix(vec3(0.016, 0.008, 0.04), vec3(0.075, 0.04, 0.13), n.y * 0.5 + 0.5) * (0.3 + 0.7 * on) + vec3(0.9, 0.85, 1.0) * uFlash * on * 0.55;
   }
   vec3 finish(vec3 x) { x = max(x * 0.9, 0.0); return pow(clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0), vec3(1.0 / 2.2)); }
 `;
@@ -114,7 +136,8 @@ export const TOY = /* glsl */ `
     float rim = pow(1.0 - max(dot(n, eye), 0.0), 3.0);
     vec3 half_ = normalize(key + eye);
     float spark = pow(max(dot(n, half_), 0.0), 60.0) * 1.4 + pow(max(dot(n, half_), 0.0), 9.0) * 0.12;
-    return color * light + rim * mix(uColors[0], uColors[1], n.x * 0.5 + 0.5) * (0.5 + 0.35 * uPulse) + spark * gloss;
+    float on = max(party(at), uStage * smoothstep(9.0, 5.0, length(at.xz - STAR)));
+    return on * (color * light + rim * mix(uColors[0], uColors[1], n.x * 0.5 + 0.5) * (0.5 + 0.35 * uPulse) + spark * gloss) + color * 0.008;
   }
 `;
 export const vinyl = (glow, extra = "") => shade(glow, {

@@ -258,38 +258,39 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 /* A lower bar on film pages, so it only meets the picture once it slides under. */
 .af[data-mode="watch"] .af-topblur { height: 96px; }
 .af-stage { position: relative; z-index: 1; width: min(100%, calc((100svh - 176px) * 16 / 9)); min-width: min(100%, 640px); aspect-ratio: 16 / 9; margin: 0 auto; overflow: clip; border-radius: 20px; background: #000; }
-.af-stage > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.af-stage__film { position: absolute; inset: 0; }
+.af-stage > .af-stage__film > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 /* A taller frame pushes Vidup's own bars past the clipped edges. The picture is
    limited by width here, so it keeps its size and stays centred. */
 .af-stage { container-type: size; }
 @container (max-aspect-ratio: 180/100) {
-  .is-cropped > iframe { top: -84px; height: calc(100% + 168px); }
+  .is-cropped > .af-stage__film > iframe { top: -84px; height: calc(100% + 168px); }
 }
 /* The opening has the picked ratio and is as large as the stage allows. The film,
    whose own ratio is --film, is made just large enough to cover it. */
-.af-stage:is([data-shape="fill"], [data-ratio]) > iframe {
+.af-stage:is([data-shape="fill"], [data-ratio]) > .af-stage__film > iframe {
   --open-w: min(100cqw, calc(var(--ratio) * 100cqh)); --open-h: calc(var(--open-w) / var(--ratio));
   --across: max(calc(var(--open-w) * max(1, 1.7778 / var(--film, 2.39))), calc(var(--open-h) * max(1.7778, var(--film, 2.39))));
 }
-.af-stage[data-shape="fill"] > iframe { --open-w: 100cqw; --open-h: 100cqh; }
+.af-stage[data-shape="fill"] > .af-stage__film > iframe { --open-w: 100cqw; --open-h: 100cqh; }
 /* Screen shapes. The stage keeps its size and only the picture changes, so the
    controls stay under the pointer. The frame always fits its whole picture
    inside itself: a bigger frame trims the edges, a clip makes the wide band.
    The same rule for the 3D rooms is in theatre/shapes.js. */
 @container (max-aspect-ratio: 180/100) {
-  .is-cropped > iframe { clip-path: inset(84px 0); }
-  .af-stage:is([data-shape="fill"], [data-ratio]) > iframe { --grow: tan(atan2(var(--across), 100cqw)); scale: var(--grow); clip-path: inset(calc((100cqh + 168px - var(--open-h) / var(--grow)) / 2) calc((100cqw - var(--open-w) / var(--grow)) / 2)); }
+  .is-cropped > .af-stage__film > iframe { clip-path: inset(84px 0); }
+  .af-stage:is([data-shape="fill"], [data-ratio]) > .af-stage__film > iframe { --grow: tan(atan2(var(--across), 100cqw)); scale: var(--grow); clip-path: inset(calc((100cqh + 168px - var(--open-h) / var(--grow)) / 2) calc((100cqw - var(--open-w) / var(--grow)) / 2)); }
 }
 @container (min-aspect-ratio: 180001/100000) {
-  .is-cropped > iframe { clip-path: inset(0); }
+  .is-cropped > .af-stage__film > iframe { clip-path: inset(0); }
   /* A file with black bars in it would sit small in the middle. With the film's
      own ratio known, the picture runs to the edges and only the bars fall off. */
-  .af-stage:is([data-shape="fill"], [data-ratio], .is-cropped.has-ratio) > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
-  .af-stage.is-cropped.has-ratio[data-shape="original"] > iframe { --across: min(100cqw, calc(var(--film) * 100cqh)); }
-  .af-stage:is([data-shape="fill"], [data-ratio]) > iframe { clip-path: inset(calc((var(--tall) - var(--open-h)) / 2) calc((var(--across) - var(--open-w)) / 2)); }
+  .af-stage:is([data-shape="fill"], [data-ratio], .is-cropped.has-ratio) > .af-stage__film > iframe { --tall: calc(var(--across) * 9 / 16 + 168px); top: calc((100cqh - var(--tall)) / 2); left: calc((100cqw - var(--across)) / 2); width: var(--across); height: var(--tall); }
+  .af-stage.is-cropped.has-ratio[data-shape="original"] > .af-stage__film > iframe { --across: min(100cqw, calc(var(--film) * 100cqh)); }
+  .af-stage:is([data-shape="fill"], [data-ratio]) > .af-stage__film > iframe { clip-path: inset(calc((var(--tall) - var(--open-h)) / 2) calc((var(--across) - var(--open-w)) / 2)); }
 }
-.is-shaping:not(.is-cinema) > iframe { transition: 520ms var(--out); transition-property: scale, clip-path, top, left, width, height; }
-.is-cinema > iframe { scale: none !important; transition: none !important; }
+.is-shaping:not(.is-cinema) > .af-stage__film > iframe { transition: 520ms var(--out); transition-property: scale, clip-path, top, left, width, height; }
+.is-cinema > .af-stage__film > iframe { scale: none !important; transition: none !important; }
 
 .af-shape { transform: none !important; }
 .af-shape::before { position: absolute; right: 0; bottom: 100%; width: 392px; max-width: calc(100vw - 32px); height: 12px; pointer-events: none; content: ""; }

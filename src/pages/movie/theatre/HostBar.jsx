@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 */
 const WAITS = [[10_000, "10 s"], [60_000, "1 min"], [300_000, "5 min"]];
 
-function Head({ look }) {
+export function Head({ look }) {
   const node = useRef(null);
   useEffect(() => { if (node.current) paintPortrait(node.current, look); }, [look]);
   return <canvas ref={node} className="af-face" width={56} height={56} aria-hidden="true" />;

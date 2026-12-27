@@ -5,7 +5,7 @@ import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
 import { Friends } from "@/pages/movie/theatre/friends";
 import { Throws } from "@/pages/movie/theatre/throws";
-import { hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
+import { boothView, hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
 /*
@@ -72,12 +72,15 @@ export const blurOf = ({ width, height }, sharp = globalThis.devicePixelRatio ||
 };
 
 export class RoomEngine {
-  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly } = {}) {
+  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly, onBooth } = {}) {
     this.canvas = canvas;
     this.calm = calm;
     this.light = light;
     this.onPlace = onPlace;
     this.onFly = onFly;
+    this.onBooth = onBooth;
+    this.booth = false;
+    this.reeling = false;
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" });
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.sortObjects = true;
@@ -213,7 +216,7 @@ export class RoomEngine {
     const start = from || this.friends.where(by);
     if (!start) return;
     this.friends.fling(by, kind);
-    this.throws.toss({ from: start, yaw, pitch, by, kind, own });
+    this.throws.toss({ from: start, yaw, pitch, by, kind, own, out: Boolean(this.beyond?.isOut(start)) });
     this.wake();
   }
   // Who sits in this hall with you. Their seats are theirs, no drawn guest stays in them.
@@ -332,6 +335,22 @@ export class RoomEngine {
     this.beyond?.nudge(yaw, pitch);
     this.wake();
   }
+  // Closer or wider while you fly, with two fingers or the wheel.
+  zoom(factor) {
+    if (!this.flight) return;
+    const { lens } = this.springs;
+    lens.goal = Math.max(18, Math.min(104, lens.goal * factor)); lens.time = 0.16;
+    this.wake();
+  }
+  // Straight into the projection booth, or back out in front of its window.
+  jumpTo({ x, y, z, yaw, pitch }) {
+    const { springs: s } = this;
+    for (const [name, value] of Object.entries({ x, y, z, yaw, pitch, lookYaw: 0, lookPitch: 0 })) { s[name].value = value; s[name].goal = value; s[name].speed = 0; }
+    if (this.flight) this.flight.speed = [0, 0, 0];
+    this.wake();
+  }
+  toBooth() { this.jumpTo(boothView(this.room)); }
+  fromBooth() { const { y } = boothView(this.room); this.jumpTo({ x: 0, y, z: hallDepth(this.room) - 1.5, yaw: 0, pitch: -0.2 }); }
   // Stay where you are, or take the seat you are headed for.
   touchDown() { this.flight = null; this.wake(); }
   fly(delta) {
@@ -345,8 +364,9 @@ export class RoomEngine {
     flight.speed = flight.speed.map((speed, index) => speed + (wanted[index] - speed) * follow);
     const from = { x: s.x.value, y: s.y.value, z: s.z.value };
     const to = { x: from.x + flight.speed[0] * delta, y: from.y + flight.speed[1] * delta, z: from.z + flight.speed[2] * delta };
-    const keep = keepInside(this.room, to);
-    const next = this.beyond ? this.beyond.inside(from, to, keep, delta) : keep;
+    const keep = keepInside(this.room, to, this.beyond?.away ? null : from);
+    const upstairs = Math.max(from.z, keep.z) > hallDepth(this.room) - 0.79;
+    const next = this.beyond && (this.beyond.away || !upstairs) ? this.beyond.inside(from, to, keep, delta) : keep;
     for (const name of ["x", "y", "z"]) { s[name].value = next[name]; s[name].goal = next[name]; s[name].speed = 0; }
     this.onFly?.();
     return Math.hypot(...flight.speed) > 0.01 || Boolean(flight.side || flight.up || flight.ahead);
@@ -515,8 +535,10 @@ export class RoomEngine {
     if (this.down(delta)) moving = true;
     if (this.beyond?.step(delta)) moving = true;
     if (this.warm(delta)) moving = true;
+    // The reels turn while something runs and you are there to see it.
+    if (this.booth && this.reeling && !this.calm) { this.rooms.get(this.room.key)?.group.userData.booth?.turn(delta); moving = true; }
     if (this.friends.step(delta)) moving = true;
-    if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing))) moving = true;
+    if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing), this.beyond)) moving = true;
     // People who eat and look around need a moving picture. Not while you watch the film.
     const lively = this.lively > 0 && !this.calm && this.friends.shown && this.springs.presence.value > 0.01 && now - this.lastDrawn > this.lively;
     if (this.coming && this.springs.melt.value === 1) this.settle();
@@ -525,7 +547,7 @@ export class RoomEngine {
     // plenty for that, the rest of the time the room costs nothing.
     const breathing = this.flicker && !this.calm && !this.light && this.springs.glow.value > 0.01 && this.springs.presence.value > 0.01;
     this.shared.uTime.value += delta;
-    if (moving || (breathing && now - this.lastDrawn > 95) || lively) { this.draw(); this.lastDrawn = now; }
+    if (moving || (breathing && now - this.lastDrawn > 95) || lively) { this.draw(); this.lastDrawn = now; this.onSeen?.(this.camera); }
     if (moving) this.measure(gap);
     if (moving || breathing || (this.lively > 0 && !this.calm && this.friends.shown)) this.schedule(); else this.last = 0;
   }
@@ -588,6 +610,10 @@ export class RoomEngine {
     lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
     settleCamera(camera);
     if (this.beyond?.drawAlone()) return;
+    // Seen from the hall the booth is only a glow behind its window.
+    const upstairs = this.room && !this.beyond?.away ? camera.position.z - hallDepth(this.room) : -99;
+    shared.uBooth.value = 0.1 + 0.9 * Math.max(0, Math.min(1, (upstairs + 3.5) / 3.5));
+    if (this.booth !== upstairs > 0.2) { this.booth = upstairs > 0.2; this.onBooth?.(this.booth); }
     shared.uHouse.value = s.house.value;
     shared.uGlow.value = s.glow.value;
     shared.uPresence.value = Math.max(0, s.presence.value);

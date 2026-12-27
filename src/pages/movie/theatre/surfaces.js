@@ -46,6 +46,8 @@ export function createShared() {
     // How far they reach to the sides, first and last row of them, where the first one hangs.
     uDownEdge: { value: new Vector4(10, 0, 30, 0) },
     uHouse: { value: 1 },
+    // How bright the projection booth looks from where you are.
+    uBooth: { value: 0.2 },
     uAmbient: { value: 0.02 },
     uPresence: { value: 1 },
     // 1 while the browser mirrors the moving picture itself, see Theatre.jsx.
