@@ -120,16 +120,18 @@ export class Throws {
   }
 
   // From where, which way (as the camera turns: left and up are positive), whose hand, and what.
-  toss({ from, yaw, pitch, by, kind = 0, own = false }) {
-    const go = (side, up, speed) => { const [turn, rise] = [yaw + side, Math.min(1.45, pitch + up)]; return { vx: -Math.sin(turn) * Math.cos(rise) * speed, vy: Math.sin(rise) * speed, vz: -Math.cos(turn) * Math.cos(rise) * speed }; };
+  // "out" is for a throw in the open, see stadium/doorway.js: it goes much further and grows on its way.
+  toss({ from, yaw, pitch, by, kind = 0, own = false, out = false }) {
+    const far = out ? 4.4 : 1;
+    const go = (side, up, speed) => { const [turn, rise] = [yaw + side, Math.min(1.45, pitch + up)]; speed *= far; return { vx: -Math.sin(turn) * Math.cos(rise) * speed, vy: Math.sin(rise) * speed, vz: -Math.cos(turn) * Math.cos(rise) * speed }; };
     // Out of the right hand, a little ahead of the eyes and below them.
     const hand = { x: from.x + Math.cos(yaw) * 0.2 - Math.sin(yaw) * 0.25, y: from.y - 0.13, z: from.z - Math.sin(yaw) * 0.2 - Math.cos(yaw) * 0.25 };
     if (kind === 0) {
-      HANDFUL.forEach(({ side, up, speed, size, late }, index) => this.add("corn", { ...hand, ...go(side, up + 0.12, speed), by, kind, own, size, wait: late, flying: true, turn: [index, index * 2, index * 3], roll: [9 + side * 60, 7, 11 - up * 50], round: 0.02 }));
+      HANDFUL.forEach(({ side, up, speed, size, late }, index) => this.add("corn", { ...hand, ...go(side, up + 0.12, speed), by, kind, own, out, size, wait: late, flying: true, turn: [index, index * 2, index * 3], roll: [9 + side * 60, 7, 11 - up * 50], round: 0.02 }));
       return;
     }
     this.add(kind === 1 ? "cup" : "slipper", {
-      ...hand, by, kind, own, wait: own ? WIND : 0.18, aim: { yaw, pitch, speed: 11.5 }, go,
+      ...hand, by, kind, own, out, wait: own ? WIND : 0.18, aim: { yaw, pitch, speed: 11.5 }, go,
       turn: [0, yaw, 0], roll: kind === 1 ? [-9, 2, 3] : [-14, 1, 5], round: kind === 1 ? 0.05 : 0.03, bounce: kind === 1 ? 0.35 : 0.42, full: kind === 1,
     });
   }
@@ -146,19 +148,22 @@ export class Throws {
     return floorAt(room, at) + (over ? 0.5 : 0);
   }
 
-  burst({ x, y, z, vx, vy, vz }, count) {
+  burst({ x, y, z, vx, vy, vz, out, size: big }, count) {
+    const wide = out ? 3.2 : 1;
     for (let i = 0; i < count; i += 1) {
-      const [turn, lift, far] = [Math.random() * Math.PI * 2, Math.random(), 0.8 + Math.random() * 2.6];
+      const [turn, lift, far] = [Math.random() * Math.PI * 2, Math.random(), (0.8 + Math.random() * 2.6) * wide];
       const ice = i % 5 === 0;
-      this.add(ice ? "ice" : "drop", { x, y, z, vx: vx * 0.16 + Math.cos(turn) * far, vy: Math.max(0, vy) * 0.2 + 0.8 + lift * 2.6, vz: vz * 0.16 + Math.sin(turn) * far, size: 0.55 + Math.random() * (ice ? 0.5 : 1), roll: [8, 5, 7], round: 0.012, bounce: ice ? 0.4 : 0, brief: !ice });
+      this.add(ice ? "ice" : "drop", { x, y, z, vx: vx * 0.16 + Math.cos(turn) * far, vy: Math.max(0, vy) * 0.2 + (0.8 + lift * 2.6) * wide, vz: vz * 0.16 + Math.sin(turn) * far, out, size: (0.55 + Math.random() * (ice ? 0.5 : 1)) * (out ? big : 1), roll: [8, 5, 7], round: 0.012, bounce: ice ? 0.4 : 0, brief: !ice });
     }
   }
 
-  step(delta, room, camera, heads, onHit, onLand) {
+  step(delta, room, camera, heads, onHit, onLand, beyond = null) {
     if (!this.list.length) return false;
     const targets = this.list.some((thing) => !thing.still && thing.kind != null) ? heads() : [];
     const [half, deep] = [room.room.width / 2 - 0.2, hallDepth(room) - 0.2];
     const time = Math.min(delta, 0.05);
+    // What flies out there ends with it.
+    if (!beyond?.show) this.list = this.list.filter((thing) => !thing.out);
     for (const thing of [...this.list]) {
       if (thing.wait > 0) {
         thing.wait -= time;
@@ -181,12 +186,17 @@ export class Throws {
       thing.vx *= drag; thing.vz *= drag;
       thing.x += thing.vx * time; thing.y += thing.vy * time; thing.z += thing.vz * time;
       thing.turn = thing.turn.map((value, axis) => value + thing.roll[axis] * time);
+      if (thing.out && thing.kind != null) thing.size = Math.min([24, 17, 15][thing.kind], thing.size + time * [20, 13, 11][thing.kind]);
       // It spills all the way.
-      if (thing.full && thing.age > 0.05 && Math.random() < time * 55) this.add("drop", { x: thing.x, y: thing.y, z: thing.z, vx: thing.vx * 0.72 + (Math.random() - 0.5), vy: thing.vy * 0.7 + Math.random(), vz: thing.vz * 0.72 + (Math.random() - 0.5), size: 0.5 + Math.random() * 0.8, round: 0.012, bounce: 0, brief: true });
+      if (thing.full && thing.age > 0.05 && Math.random() < time * 55) this.add("drop", { x: thing.x, y: thing.y, z: thing.z, vx: thing.vx * 0.72 + (Math.random() - 0.5), vy: thing.vy * 0.7 + Math.random(), vz: thing.vz * 0.72 + (Math.random() - 0.5), out: thing.out, size: (0.5 + Math.random() * 0.8) * (thing.out ? thing.size : 1), round: 0.012, bounce: 0, brief: true });
       const spill = () => { if (!thing.full) return; thing.full = false; this.burst(thing, 34); };
-      const wall = Math.abs(thing.x) > half || thing.z < 0.15 || thing.z > deep;
-      if (Math.abs(thing.x) > half) { thing.x = Math.sign(thing.x) * half; thing.vx *= -0.3; }
-      if (thing.z < 0.15) { thing.z = 0.15; thing.vz *= -0.3; } else if (thing.z > deep) { thing.z = deep; thing.vz *= -0.3; }
+      if (thing.out) {
+        const hit = beyond.meet(thing);
+        if (hit) { spill(); if (!thing.landed) { thing.landed = true; } }
+      }
+      const wall = !thing.out && (Math.abs(thing.x) > half || thing.z < 0.15 || thing.z > deep);
+      if (wall && Math.abs(thing.x) > half) { thing.x = Math.sign(thing.x) * half; thing.vx *= -0.3; }
+      if (wall && thing.z < 0.15) { thing.z = 0.15; thing.vz *= -0.3; } else if (wall && thing.z > deep) { thing.z = deep; thing.vz *= -0.3; }
       if (wall && thing.kind) { if (!thing.landed) { thing.landed = true; onLand?.(thing); } spill(); }
       if (thing.kind != null) for (const head of targets) {
         if (thing.hit.has(head.id) || (head.id === thing.by && thing.age < 0.6)) continue;
@@ -200,10 +210,10 @@ export class Throws {
         thing.vx *= 0.5; thing.vz *= 0.5;
         spill();
       }
-      const ground = this.ground(room, thing.x, thing.z) + thing.round;
+      const ground = (thing.out ? beyond.floor(thing) : this.ground(room, thing.x, thing.z)) + thing.round * (thing.out ? thing.size : 1);
       if (thing.y < ground) {
         thing.y = ground;
-        if (thing.kind && !thing.landed) { thing.landed = true; onLand?.(thing); }
+        if (thing.kind && !thing.landed) { thing.landed = true; if (thing.out) beyond.landed(thing); else onLand?.(thing); }
         spill();
         if (thing.bounce && thing.vy < -1.6) { thing.vy *= -thing.bounce; thing.vx *= 0.55; thing.vz *= 0.55; thing.roll = thing.roll.map((value) => value * 0.6); } else {
           thing.still = true; thing.age = 0;

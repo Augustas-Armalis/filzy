@@ -29,7 +29,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__guard.is-free, .af-room__guard[data-free="yes"] { cursor: grab !important; }
 .af-room__guard.is-flying { cursor: none !important; }
 .af-room__guard.is-seat { cursor: pointer !important; }
-.af-room__guard.is-free:active, .af-room__guard[data-free="yes"]:active { cursor: grabbing !important; }
+.af-room__guard[data-drag="yes"] { cursor: grabbing !important; }
 .af-stage:not(.has-chrome) .af-room__guard:not(.is-free) { cursor: none; }
 .af-room__veil { position: absolute; z-index: 6; inset: 0; background: #000; pointer-events: none; }
 

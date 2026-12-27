@@ -20,6 +20,8 @@ import { SeatMap } from "@/pages/movie/theatre/SeatMap";
 import { cutOf, CUTS, frameFit, TRIM } from "@/pages/movie/theatre/shapes";
 import { createMirror, LIVE, RAYS } from "@/pages/movie/theatre/mirror";
 import { createTone } from "@/pages/movie/theatre/tone";
+import { MouseHold } from "@/pages/movie/theatre/mouse";
+import { isBehind } from "@/pages/movie/theatre/stadium/doors";
 import { Doorway } from "@/pages/movie/theatre/stadium/doorway";
 import { Stick } from "@/pages/movie/theatre/Stick";
 import { stillOf, Trailer } from "@/pages/movie/theatre/Trailer";
@@ -119,6 +121,12 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
   const [asking, setAsking] = useState(false);
   const refused = useRef(apple);
   const [flying, setFlying] = useState(false);
+  // Whether the page holds the mouse while you fly, see mouse.js.
+  const mouse = useRef(null);
+  const [grip, setGrip] = useState("");
+  const asked = useRef(false);
+  const paused = useRef(null);
+  const hush = useRef(() => {});
   // Out through an exit door, and that door shut behind you.
   const [outside, setOutside] = useState(false);
   const [apart, setApart] = useState(false);
@@ -143,6 +151,8 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
   const [askFirst, setAskFirst] = useState(false);
   const [moveNote, setMoveNote] = useState("");
   const drag = useRef(null);
+  // Said by hand: a browser that takes the mouse in the middle of a drag keeps showing the closed hand.
+  const letGo = useCallback(() => { drag.current = null; if (guard.current) guard.current.dataset.drag = ""; }, []);
   const busy = useRef(false);
   const flight = useRef(null);
   const halo = useRef(null);
@@ -336,7 +346,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
         onPlace: (matrix, box) => { camera.current = { matrix, size: box }; layoutNow.current(); },
         onLost: () => onFail(),
         // The seat you look at lights up, a click sits you down in it.
-        onFly: () => { if (touch()) return; const run = engine.current; const box = run?.size; if (run?.beyond?.away || run?.beyond?.glide) aimAt.current(null); else if (box) aimAt.current(engine.current.pick(box.width / 2, box.height / 2)); },
+        onFly: () => { if (touch()) return; const run = engine.current; const box = run?.size; if (run?.beyond?.away || run?.beyond?.glide || mouse.current?.state !== "held") aimAt.current(null); else if (box) aimAt.current(engine.current.pick(box.width / 2, box.height / 2)); },
       });
     } catch {
       canvas.remove();
@@ -348,8 +358,14 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
       calm, light: deviceTier() === "light" || touch(), host: holder.current, cover: guard.current, fade,
       onAway: (on) => { setOutside(on); setAimed(null); },
       onAlone: setApart,
+      onHush: (on) => hush.current(on),
       onHome: (came) => { if (came === "seat") land(); },
-      onSound: setSong,
+      onSound: (now) => {
+        // A tap on the player needs the pointer, and afterwards it is yours again.
+        if (asked.current !== now.asking && flight.current && !touch()) { if (now.asking) mouse.current?.rest(); else mouse.current?.take(); }
+        asked.current = now.asking;
+        setSong(now);
+      },
     });
     if (import.meta.env.DEV) window.afRoom = run;
     const measure = () => {
@@ -653,7 +669,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
     if (!flight.current) return;
     flight.current = null;
     engine.current?.touchDown();
-    if (document.pointerLockElement === guard.current) document.exitPointerLock();
+    mouse.current?.drop();
     setFlying(false);
     setAimed(null);
   };
@@ -683,9 +699,11 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
     listen();
     // The press that got you up still hands the keys to the film, right after this.
     window.setTimeout(() => { if (flight.current) listen(); }, 60);
-    // Without the lock the mouse still turns you, only not past the window's edge.
-    if (!touch()) try { guard.current.requestPointerLock?.()?.catch?.(() => {}); } catch { /* Flying works without it. */ }
-  }, []);
+    // A drag that was still going on would turn you a second time, and never end.
+    for (const id of fingers.current.keys()) if (guard.current.hasPointerCapture?.(id)) guard.current.releasePointerCapture(id);
+    fingers.current.clear(); letGo();
+    if (!touch()) mouse.current?.take();
+  }, [letGo]);
   // Through an exit door, from your seat or out of the air.
   const visit = useCallback((door) => {
     const came = flight.current ? "air" : "seat";
@@ -697,26 +715,37 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
   const lift = useCallback((up) => { push.current.up = up; steering.current(); }, []);
   useEffect(() => {
     if (!flying) return undefined;
-    let locked = false;
     const steer = () => {
       const [side, up, ahead] = [0, 1, 2].map((axis) => between(-1, 1, [...flight.current || []].reduce((sum, code) => sum + WINGS[code][axis], [push.current.side, push.current.up, push.current.ahead][axis])));
       engine.current?.steer(side, up, ahead);
     };
     steering.current = steer;
-    const press = (pressed) => { if (flight.current && WINGS[pressed.code]) { flight.current.add(pressed.code); steer(); } };
-    const release = (released) => { if (flight.current?.delete(released.code)) steer(); };
     const calmDown = () => { flight.current?.clear(); steer(); };
-    const turn = (moved) => { if (!touch()) engine.current?.turn(-between(-160, 160, moved.movementX) * STEER, -between(-160, 160, moved.movementY) * STEER); };
-    // Esc first gives the mouse back, which also ends the flight.
-    const lock = () => { if (document.pointerLockElement === guard.current) locked = true; else if (locked) { locked = false; if (!engine.current?.beyond?.show?.video.asking) land(); } };
+    const press = (pressed) => {
+      // With Cmd held the page is never told that a key was let go, so nothing may stay pressed.
+      if (pressed.metaKey || pressed.ctrlKey) { calmDown(); return; }
+      if (!flight.current || !WINGS[pressed.code]) return;
+      flight.current.add(pressed.code); steer();
+      if (mouse.current?.wanted && !touch()) mouse.current.take();
+    };
+    const release = (released) => { if (flight.current?.delete(released.code)) steer(); };
     window.addEventListener("keydown", press, true);
     window.addEventListener("keyup", release, true);
     window.addEventListener("blur", calmDown);
-    document.addEventListener("mousemove", turn);
-    document.addEventListener("pointerlockchange", lock);
-    return () => { window.removeEventListener("keydown", press, true); window.removeEventListener("keyup", release, true); window.removeEventListener("blur", calmDown); document.removeEventListener("mousemove", turn); document.removeEventListener("pointerlockchange", lock); };
-  }, [flying, land]);
-  useEffect(() => () => { if (document.pointerLockElement) document.exitPointerLock(); }, []);
+    return () => { window.removeEventListener("keydown", press, true); window.removeEventListener("keyup", release, true); window.removeEventListener("blur", calmDown); };
+  }, [flying]);
+  const landNow = useRef(land);
+  landNow.current = land;
+  useEffect(() => {
+    const hold = new MouseHold(guard.current, {
+      onChange: (state) => { setGrip(state); if (state === "held") { fingers.current.clear(); letGo(); } },
+      onTurn: (x, y) => { if (flight.current) engine.current?.turn(-between(-160, 160, x) * STEER, -between(-160, 160, y) * STEER); },
+      // On the way back from behind a door there is nothing to say about the mouse.
+      onEscape: () => { if (engine.current?.beyond?.away) setGrip("quiet"); landNow.current(); },
+    });
+    mouse.current = hold;
+    return () => { hold.dispose(); mouse.current = null; };
+  }, [letGo]);
 
   const back = useCallback(() => {
     if (latest.current.gather) { setGather(false); return; }
@@ -741,10 +770,11 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
       if (code === "Escape") { stop(); if (!pressed.repeat) back(); return; }
       if (open) { if (!pressed.target.closest?.("input, button")) pressed.stopImmediatePropagation(); return; }
       if (latest.current.gather) { stop(); if (!pressed.repeat && (code === "Enter" || code === "Space")) setGather(false); return; }
-      if (engine.current?.beyond?.away) { stop(); if (code === "KeyM" && !pressed.repeat) engine.current.beyond.mute(); if (THROWS.some(([key]) => key === code) || code === "KeyM") return; }
+      const abroad = engine.current?.beyond?.away;
+      if (abroad && code === "KeyM") { stop(); if (!pressed.repeat) engine.current.beyond.mute(); return; }
       const kind = THROWS.findIndex(([key]) => key === code);
       if (kind >= 0) { stop(); if (!pressed.repeat || !kind) throwIt.current?.(kind); return; }
-      if (flight.current) { stop(); if (code === "Enter" && !pressed.repeat) land(latest.current.aimed); if (rolling && !pressed.repeat) { if (code === "KeyM") changeSound(); if (code === "KeyK") haltReel(); } return; }
+      if (flight.current) { stop(); if (code === "Enter" && !pressed.repeat) land(latest.current.aimed); if (rolling && !abroad && !pressed.repeat) { if (code === "KeyM") changeSound(); if (code === "KeyK") haltReel(); } return; }
       if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(code) && !latest.current.flat) { stop(); takeOff(); flight.current?.add(code); engine.current?.steer(...WINGS[code]); return; }
       const onButton = pressed.target instanceof HTMLElement && pressed.target.closest("button, input");
       if (at === "watch") {
@@ -881,12 +911,15 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
   }, [calm, phoneable, ready]);
   const down = (pressed) => {
     if (pressed.pointerType === "mouse" && pressed.button !== 0) return;
-    if (flight.current && pressed.pointerType === "mouse") { pressed.preventDefault(); const door = engine.current?.pickDoor(size.width / 2, size.height / 2); if (door) visit(door); else if (latest.current.aimed) land(latest.current.aimed); return; }
+    if (flight.current && pressed.pointerType === "mouse" && mouse.current?.state === "held") { pressed.preventDefault(); const door = engine.current?.pickDoor(size.width / 2, size.height / 2); if (door) visit(door); else if (latest.current.aimed) land(latest.current.aimed); return; }
     pressed.preventDefault();
-    pressed.currentTarget.setPointerCapture?.(pressed.pointerId);
+    // The mouse got away. This click only takes it back.
+    if (flight.current && pressed.pointerType === "mouse" && mouse.current?.wanted) { root.current?.focus({ preventScroll: true }); mouse.current.take(); }
+    else pressed.currentTarget.setPointerCapture?.(pressed.pointerId);
     fingers.current.set(pressed.pointerId, { x: pressed.clientX, y: pressed.clientY });
     // A second finger starts a pinch and must not count as a press.
     drag.current = { id: pressed.pointerId, x: pressed.clientX, y: pressed.clientY, far: fingers.current.size > 1 ? 99 : 0, speedX: 0, speedY: 0, at: performance.now(), pinch: 0 };
+    if (pressed.pointerType === "mouse") guard.current.dataset.drag = "yes";
   };
   const move = (pressed) => {
     const run = engine.current;
@@ -920,9 +953,9 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
     fingers.current.delete(pressed.pointerId);
     const held = drag.current;
     if (!held || pressed.pointerId !== held.id) return;
-    drag.current = null;
+    letGo();
     const run = engine.current;
-    if (flight.current) { if (held.far < 8 && pressed.type === "pointerup") { const spot = spotOf(pressed); const door = run?.pickDoor(...spot); const hit = !door && !run?.beyond?.away && run?.pick(...spot); if (door) visit(door); else if (hit) land(hit); } return; }
+    if (flight.current) { if (held.far < 8 && pressed.type === "pointerup" && (pressed.pointerType !== "mouse" || (mouse.current?.state === "never" && !mouse.current.asking))) { const spot = spotOf(pressed); const door = run?.pickDoor(...spot); const hit = !door && !run?.beyond?.away && run?.pick(...spot); if (door) visit(door); else if (hit) land(hit); } return; }
     if (held.far < 6) {
       if (pressed.type !== "pointerup" || !run) return;
       const [x, y] = spotOf(pressed);
@@ -1037,7 +1070,14 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
         run.friends.turn(id, there.yaw, pitch);
         run.wake();
       },
-      onToss: (id, yaw, pitch, at, kind) => { engine.current?.toss(id, at ? { x: at[0], y: at[1], z: at[2] } : null, yaw, pitch, kind); if (at) foley.current?.play("throw", { x: at[0], y: at[1], z: at[2] }); },
+      onToss: (id, yaw, pitch, at, kind) => {
+        const run = engine.current;
+        // What is thrown on the other side of the door is only seen there.
+        if (!run || (at && isBehind(at) !== Boolean(run.beyond.away))) return;
+        const there = run.beyond.friend(at, yaw);
+        run.toss(id, there.at, there.yaw, pitch, kind);
+        if (there.at) foley.current?.play("throw", there.at);
+      },
       onShow: setShow,
       onHall: hearOrders,
       onSignal: (from, note) => voice.current?.signal(from, note),
@@ -1191,16 +1231,35 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
   // The host's film is everybody's film: where it is, and whether it runs.
   useEffect(() => {
     const live = line.current;
-    if (!hosting || !live || !people.length || ["poster", "loading", "queued", "stalled"].includes(phase)) return;
+    if (!hosting || !live || !people.length || paused.current?.others || ["poster", "loading", "queued", "stalled"].includes(phase)) return;
     const on = phase === "playing";
     const last = sent.current;
     if (last && last.playing === on && Math.abs(last.at + (on ? (Date.now() - last.when) / 1000 : 0) - clock.time) < 3) return;
     sent.current = { playing: on, at: clock.time, when: Date.now(), dimmed: last?.dimmed };
     live.show(on, Math.round(clock.time * 10) / 10);
   }, [clock.time, hosting, people.length, phase]);
+  /*
+    Behind an exit door, once it is shut, the film waits for you: its frame takes no
+    word from the page but its own end, so it is held here and opened again where
+    you left it. Friends watch on, and then you come back to where they are.
+  */
+  hush.current = (on) => {
+    const { phase: at, clock: here_, show: word, hosting: own, people: all } = latest.current;
+    if (on) {
+      if (!["playing", "stalled", "loading", "queued"].includes(at)) return;
+      paused.current = { at: here_.time, since: Date.now(), others: all.length > 1 };
+      onHold();
+      return;
+    }
+    const was = paused.current;
+    paused.current = null;
+    if (!was || at !== "held") return;
+    if (!own && word) { if (word.playing) { opened.current = Date.now(); onStart(showSpot(word) + lead.current); } return; }
+    onStart(was.others ? was.at + (Date.now() - was.since) / 1000 + lead.current : was.at);
+  };
   // A friend's film follows it, once for every word from the host.
   useEffect(() => {
-    if (!show || hosting || applied.current === show.stamp || !ready) return;
+    if (!show || hosting || paused.current || applied.current === show.stamp || !ready) return;
     if (phase === "poster") {
       // The host pressed play, so it plays for you too: into your seat, and on.
       if (!show.playing || busy.current) return;
@@ -1282,7 +1341,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
     const run = engine.current;
     const live = line.current;
     const now = performance.now();
-    if (!run || latest.current.flat || run.beyond?.away || now - tossed.current[kind] < THROWS[kind][4]) return;
+    if (!run || latest.current.flat || now - tossed.current[kind] < THROWS[kind][4]) return;
     tossed.current[kind] = now;
     foley.current ||= createFoley();
     const { position, rotation } = run.camera;
@@ -1291,7 +1350,10 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
     foley.current.listen(from, yaw, rotation.x);
     run.toss(live?.you || "me", from, yaw, rotation.x, kind, true);
     window.setTimeout(() => foley.current?.play("throw", from), kind ? 300 : 0);
-    if (live?.you) live.toss(Number(yaw.toFixed(2)), Number(rotation.x.toFixed(2)), [from.x, from.y, from.z].map((value) => Number(value.toFixed(2))), kind);
+    if (!live?.you) return;
+    // From behind a door it is told from there, see stadium/doors.js.
+    const told = run.beyond.said([from.x, from.y, from.z], yaw);
+    live.toss(Number(told.yaw.toFixed(2)), Number(rotation.x.toFixed(2)), told.at.map((value) => Number(value.toFixed(2))), kind);
   }, []);
   throwIt.current = toss;
 
@@ -1350,7 +1412,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
         {mirrored && !shining && <div ref={halo} className="af-room__halo" />}
         {mirrored && <div ref={gloss} className="af-room__gloss" />}
         <div ref={holder} />
-        <div ref={guard} className={cn("af-room__guard", asking && "is-asking", flying && "is-flying", !seated && "is-free", aimed && "is-seat")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        <div ref={guard} className={cn("af-room__guard", asking && "is-asking", flying && (grip === "held" || !grip) && "is-flying", (flying ? grip && grip !== "held" : !seated) && "is-free", aimed && "is-seat")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       </div>
       <div ref={root} className={cn("af-room__ui", showTop && "is-awake")} data-step={step} role="region" aria-label={`${room.name}, ${title}`} tabIndex={-1}>
         <div className="af-room__top">
@@ -1435,7 +1497,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
         {step === "tour" && ready && !flying && askFirst && !moving && feel.move == null && !moveNote && <button type="button" className="af-room__offer" onClick={() => changeMove(true)}><Vibrate {...icon} size={18} />Look by moving your {handheld()}</button>}
         {step === "tour" && ready && !flying && moving && <p className="af-room__offer is-said" key="said"><Vibrate {...icon} size={18} />Move your {handheld()} to look around</p>}
         {flying && touch() && <><Stick onMove={glide} onLift={lift} />{!outside && <p className="af-room__tip is-brief">Tap a seat to sit</p>}<button type="button" className="af-room__land" aria-label={outside ? "Back to the hall" : "Back to your seat"} onClick={() => land()}>{outside ? <ArrowLeft {...icon} size={22} /> : <Armchair {...icon} size={22} />}</button></>}
-        {flying && !touch() && <>{!outside && <i className="af-room__dot" aria-hidden="true" />}<p className="af-room__keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Fly</span><span><kbd>Space</kbd>Up</span><span><kbd>Shift</kbd>Down</span>{outside && <span><kbd>M</kbd>{song.on ? "Mute" : "Sound"}</span>}{trailerOn && !outside && <><span><kbd>K</kbd>{stopped ? "Play" : "Pause"}</span><span><kbd>M</kbd>{sound ? "Mute" : "Sound"}</span></>}{!outside && <span>Click a seat to sit</span>}<span><kbd>Esc</kbd>Back</span></p></>}
+        {flying && !touch() && <>{!outside && grip === "held" && <i className="af-room__dot" aria-hidden="true" />}{(grip === "loose" || grip === "never") && !song.asking && <p className={cn("af-room__tip", grip === "loose" ? "is-asking" : "is-brief")} role="status">{grip === "loose" ? "Click to keep flying" : "Drag to look around"}</p>}<p className="af-room__keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>Fly</span><span><kbd>Space</kbd>Up</span><span><kbd>Shift</kbd>Down</span>{outside && <span><kbd>M</kbd>{song.on ? "Mute" : "Sound"}</span>}{trailerOn && !outside && <><span><kbd>K</kbd>{stopped ? "Play" : "Pause"}</span><span><kbd>M</kbd>{sound ? "Mute" : "Sound"}</span></>}{!outside && <span>Click a seat to sit</span>}<span><kbd>Esc</kbd>Back</span></p></>}
         {gather && <button type="button" className="af-room__return" onClick={() => setGather(false)}>Back to my seat</button>}
         {seated && !gather && phase === "poster" && !knock && (waiting || event.paused) && <p className="af-room__soon">{event.paused ? "The host paused the film" : party ? `${host?.name || "The host"} starts the film` : "The film starts by itself"}</p>}
       </div>

@@ -180,7 +180,7 @@ export class RoomEngine {
     this.opening.position.set(0, middle, 0);
     this.still.position.copy(this.opening.position);
     this.screen = { width, height, bottom, middle };
-    this.beyond?.enter(room, this.rooms.get(room.id).group.userData.doors);
+    this.beyond?.enter(room, this.rooms.get(room.key).group.userData.doors);
     this.wake();
   }
 
@@ -189,7 +189,7 @@ export class RoomEngine {
     const start = from || this.friends.where(by);
     if (!start) return;
     this.friends.fling(by, kind);
-    this.throws.toss({ from: start, yaw, pitch, by, kind, own });
+    this.throws.toss({ from: start, yaw, pitch, by, kind, own, out: Boolean(this.beyond?.isOut(start)) });
     this.wake();
   }
   // Who sits in this hall with you. Their seats are theirs, no drawn guest stays in them.
@@ -486,7 +486,7 @@ export class RoomEngine {
     if (this.beyond?.step(delta)) moving = true;
     if (this.warm(delta)) moving = true;
     if (this.friends.step(delta)) moving = true;
-    if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing))) moving = true;
+    if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing), this.beyond)) moving = true;
     // People who eat and look around need a moving picture. Not while you watch the film.
     const lively = this.lively > 0 && !this.calm && this.friends.shown && this.springs.presence.value > 0.01 && now - this.lastDrawn > this.lively;
     if (this.coming && this.springs.melt.value === 1) this.settle();

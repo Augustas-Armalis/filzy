@@ -14,7 +14,7 @@ const TALL = 720;
 const PAST = 130;
 const LOUD = 85;
 // Its own buttons show for a moment when it starts. Until they are gone the still stays.
-const BUTTONS = 4400;
+const BUTTONS = 4200;
 const APPLE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 export class Song {
@@ -53,6 +53,7 @@ export class Song {
       return;
     }
   }
+  // It runs without a sound until its cue, so it is there at once when it is wanted.
   play() {
     if (this.playing || this.gone) return;
     this.playing = true;
@@ -76,7 +77,28 @@ export class Song {
     window.clearTimeout(this.doubt);
     this.doubt = 0;
     this.player.style.opacity = 0;
+    this.told = true;
+    this.say("mute");
     this.say("pauseVideo");
+    this.cued = false;
+    this.volume = -1;
+  }
+  // Now, from the first note.
+  cue() {
+    if (this.cued || this.gone) return;
+    this.cued = true;
+    if (this.live) this.begin();
+  }
+  // The picture without the buttons that come up after every start and jump.
+  get clean() { return this.ready && this.cued && performance.now() - (this.fresh || 0) > BUTTONS; }
+  begin() {
+    // Until the player says so itself, what it told about its time is old.
+    this.time = null;
+    this.fresh = performance.now();
+    this.volume = -1;
+    this.say("seekTo", 0, true);
+    if (this.sound) { this.louder = Date.now(); this.told = true; this.say("setVolume", 0); this.say("unMute"); }
+    else if (this.refused) this.ask(true);
   }
   post(message) { this.player?.contentWindow?.postMessage(JSON.stringify({ id: "afilm-stage", channel: "widget", ...message }), HOST); }
   say(func, ...args) { this.post({ event: "command", func, args }); }
@@ -89,7 +111,7 @@ export class Song {
     // Not allowed here, or gone: the still and the lights go on.
     if (data.event === "onError") { window.clearTimeout(this.reveal); this.player.style.opacity = 0; this.live = false; return; }
     const info = data.info || {};
-    if (info.currentTime != null) { this.time = info.currentTime; this.since = performance.now(); }
+    if (info.currentTime != null && !(this.cued && info.currentTime > 3 && performance.now() - this.fresh < 1500)) { this.time = info.currentTime; this.since = performance.now(); }
     if (info.playerState != null) {
       this.moving = info.playerState === 1;
       // Some browsers pause a video that turns its own sound on.
@@ -110,14 +132,13 @@ export class Song {
     }
     if (this.moving && !this.live && this.time > 0.2) {
       this.live = true;
-      if (this.sound) { this.louder = Date.now(); this.told = true; this.say("setVolume", 0); this.say("unMute"); }
-      else if (this.refused) this.ask(true);
+      if (this.cued) this.begin();
     }
   }
 
   // How loud it is where you stand, 0 to 1.
   hear(level) {
-    if (!this.live || !this.sound) return;
+    if (!this.live || !this.sound || !this.cued) return;
     const volume = Math.round(level * LOUD);
     if (volume === this.volume || (Math.abs(volume - this.volume) < 3 && volume !== 0) || performance.now() - (this.set || 0) < 90) return;
     this.volume = volume;
@@ -128,6 +149,7 @@ export class Song {
     if (this.asking) { this.ask(false); return; }
     if (!this.sound && this.refused) { this.ask(true); return; }
     this.sound = !this.sound;
+    if (!this.cued) { this.tell(); return; }
     this.volume = -1;
     this.told = true;
     if (this.sound) this.louder = Date.now();
@@ -147,7 +169,7 @@ export class Song {
   }
 
   // Seconds into the song, smooth between the player's messages.
-  now() { return this.live && this.moving && this.time != null ? this.time + Math.min(1.5, (performance.now() - this.since) / 1000) : null; }
+  now() { return this.cued && this.live && this.moving && this.time != null ? this.time + Math.min(1.5, (performance.now() - this.since) / 1000) : null; }
 
   // "box" is the doorway it may be seen through, null when that is out of sight.
   place(view, size, box) {

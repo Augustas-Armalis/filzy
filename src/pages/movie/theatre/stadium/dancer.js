@@ -1,12 +1,12 @@
 import { BufferAttribute, CapsuleGeometry, ConeGeometry, CylinderGeometry, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, SphereGeometry, TorusGeometry, Vector2, Vector3 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { DANCER, FIELD } from "@/pages/movie/theatre/stadium/doors";
+import { DANCER, DUCKS, EDGE, FIELD } from "@/pages/movie/theatre/stadium/doors";
 import { DECK } from "@/pages/movie/theatre/stadium/arena";
 import { join, paint, shade, TOY, vinyl } from "@/pages/movie/theatre/stadium/glow";
 
 /*
-  The star of the evening: a vinyl toy, made up for this, twelve metres tall, with
-  a quiff, tiny sunglasses and a coat that flaps. Its moves are a handful of
+  The star of the evening: a vinyl toy, made up for this, as tall as a house of
+  twelve floors, with a quiff, tiny sunglasses and a coat that flaps. Its moves are a handful of
   poses worked out from the beat, each blending into the next.
 */
 const SKIN = [0.93, 0.62, 0.45];
@@ -56,10 +56,21 @@ export function poseAt(beat) {
   return pose;
 }
 
+// How it stands in the dark: head down, one arm out, waiting.
+const waiting = () => ({ ...base(), nod: 0.5, head: -0.25, bow: 0.06, hips: 0.12, lean: 0.03, aLx: -0.15, aLz: 0.3, eL: -1.75, aRz: 2.45, eR: -0.05, oL: 0.3, oR: 0.24, kL: 0.12, kR: 0.02 });
+// From waiting (0) to dancing (1).
+export function posed(beat, go) {
+  if (go >= 1) return poseAt(beat);
+  const [from, to, mix] = [waiting(), poseAt(beat), smooth(go)];
+  return Object.fromEntries(NAMES.map((name) => [name, from[name] + (to[name] - from[name]) * mix]));
+}
+
 export class Dancer {
   constructor(glow, { light, calm }) {
     this.group = new Group();
     this.calm = calm;
+    // What was just hit, and how long it still feels it.
+    this.hurt = { dancer: 0, duck0: 0, duck1: 0 };
     const coat = vinyl(glow);
     // Broad stripes, painted on.
     const shirt = vinyl(glow, "if (vTint.a > 0.2) color = mix(vec3(0.92, 0.9, 0.86), vec3(0.02, 0.05, 0.16), step(0.0, sin(vOwn.y * 74.0)));");
@@ -149,7 +160,7 @@ export class Dancer {
     const merged = join(parts);
     const geometry = new InstancedBufferGeometry();
     for (const name of ["position", "normal", "part"]) geometry.setAttribute(name, merged.attributes[name]);
-    const spots = [-29, -21, -13, 13, 21, 29].flatMap((x, index) => [x, DECK, -121.5 - (index % 2) * 1.2, index]);
+    const spots = [-29, -21, -13, 13, 21, 29].flatMap((x, index) => [x, DECK, EDGE - 3.5 - (index % 2) * 1.2, index]);
     geometry.setAttribute("place", new InstancedBufferAttribute(new Float32Array(spots), 4));
     geometry.instanceCount = 6;
     const mesh = new Mesh(geometry, shade(glow, {
@@ -157,7 +168,7 @@ export class Dancer {
         mat3 turnX(float a) { float c = cos(a); float s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
         mat3 turnZ(float a) { float c = cos(a); float s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
         void main() {
-          float move = 1.0 - 0.8 * uStill; float beat = uBeat; vPart = part; vOwn = position;
+          float move = (1.0 - 0.8 * uStill) * party(place.xyz); float beat = uBeat; vPart = part; vOwn = position;
           float flip = mod(place.w, 2.0) < 0.5 ? 1.0 : -1.0;
           float hop = abs(sin(beat * 3.1416)) * move; float sway = sin(beat * 1.5708 * 2.0) * move;
           vec3 at = position; vec3 n = normal;
@@ -197,7 +208,7 @@ export class Dancer {
       ...[-1, 1].flatMap((side) => [paint(ball(0.62, side * 0.82, 0.92, -0.2, [0.32, 0.62, 1.05]), [0.95, 0.64, 0.03], 0.6), paint(block(0.46, 0.32, 0.1, 0.045, side * 0.27, 2.18, 1.06), [0.01, 0.01, 0.014], 0.3)]),
       paint(block(1.1, 0.07, 0.08, 0.02, 0, 2.31, 1.05), [0.01, 0.01, 0.014], 0.3),
     ];
-    return [-1, 1].map((side) => { const duck = new Mesh(join(parts()), material); duck.position.set(side * 33, DECK, -133); duck.rotation.y = -side * 0.35; duck.scale.setScalar(3.5); return duck; });
+    return DUCKS.map(({ x, z }) => { const side = Math.sign(x); const duck = new Mesh(join(parts()), material); duck.position.set(x, DECK, z); duck.rotation.y = -side * 0.35; duck.scale.setScalar(3.5); return duck; });
   }
 
   // Beach balls, thrown from hand to hand.
@@ -212,16 +223,23 @@ export class Dancer {
     return mesh;
   }
 
-  step(beat, time) {
-    const pose = poseAt(this.calm ? beat * 0.5 : beat);
+  hit(what) { this.hurt[what] = 1; }
+
+  // "go" is how far the star has woken up, "on" the same for everybody else on stage.
+  step(beat, time, delta = 0, go = 1, on = 1) {
+    const { hurt } = this;
+    for (const name of Object.keys(hurt)) hurt[name] = Math.max(0, hurt[name] - delta / 1.3);
+    const pose = posed(this.calm ? beat * 0.5 : beat, go);
     const mild = this.calm ? 0.45 : 1;
     const { root, hips, chest, head, mouth, tails, arms, legs } = this;
     root.position.set(DANCER.x + pose.x * SIZE, DANCER.y + 0.1 + pose.y * SIZE, DANCER.z);
-    root.rotation.set(0, this.calm ? 0 : pose.turn, 0);
+    const ouch = hurt.dancer * hurt.dancer;
+    root.rotation.set(-0.3 * ouch, this.calm ? 0 : pose.turn, Math.sin(time * 21) * 0.2 * ouch);
+    root.scale.set(SIZE * (1 + 0.1 * ouch), SIZE * (1 - 0.16 * ouch * Math.abs(Math.cos(time * 15))), SIZE * (1 + 0.1 * ouch));
     hips.rotation.set(0, pose.hips * mild, 0);
     chest.rotation.set(pose.bow * mild, -pose.hips * 1.35 * mild, pose.lean * mild);
-    head.rotation.set(pose.nod * mild, pose.head * mild, pose.tilt * mild);
-    mouth.scale.set(1 - pose.sing * 0.2, 0.35 + pose.sing * 1.15, 1);
+    head.rotation.set(pose.nod * mild - 0.5 * ouch, pose.head * mild, pose.tilt * mild);
+    mouth.scale.set(1 - pose.sing * 0.2, 0.35 + Math.max(pose.sing * go, ouch * 1.2) * 1.15, 1);
     [["aL", "eL", -1], ["aR", "eR", 1]].forEach(([name, elbow, side], index) => {
       arms[index][0].rotation.set(pose[`${name}x`] * mild, 0, side * (0.08 + pose[`${name}z`] * mild));
       arms[index][1].rotation.set(pose[elbow] * mild, 0, 0);
@@ -232,7 +250,7 @@ export class Dancer {
     });
     const flap = this.calm ? 0.05 : 0.5 + 0.5 * Math.sin(beat * Math.PI * 2);
     tails.forEach((tail, index) => { tail.rotation.set((index === 2 ? 0.16 : 0.08) + 0.28 * flap, 0, (index === 0 ? -1 : index === 1 ? 1 : 0) * (0.1 + 0.18 * flap) - pose.lean * 0.7); });
-    this.ducks.forEach((duck, index) => { const nod = this.calm ? 0 : Math.abs(Math.sin(beat * Math.PI * 0.5 + index * 1.57)); duck.position.y = DECK + nod * 0.8; duck.rotation.z = (this.calm ? 0.02 : 0.1) * Math.sin(beat * Math.PI * 0.5 + index); });
+    this.ducks.forEach((duck, index) => { const nod = this.calm ? 0 : on * Math.abs(Math.sin(beat * Math.PI * 0.5 + index * 1.57)); const jump = hurt[`duck${index}`]; duck.position.y = DECK + nod * 0.8 + 9 * jump * (1 - jump) * 1.6; duck.rotation.set(0, (index ? -0.35 : 0.35) + Math.PI * 2 * jump * jump, on * (this.calm ? 0.02 : 0.1) * Math.sin(beat * Math.PI * 0.5 + index)); });
     for (let i = 0; i < this.balls.count; i += 1) {
       // Up from one spot, down on the next.
       const own = time / (2.6 + i * 0.23) + i * 0.37;

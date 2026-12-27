@@ -6,6 +6,7 @@ import { glowPoints, instances, Parts, place, plain, Prints, shaded } from "@/pa
 import { Seating } from "@/pages/movie/theatre/seats";
 import { beam, bloom, dust, emitter, halo, heights, mirror, print, spillOver, surface, wash } from "@/pages/movie/theatre/surfaces";
 import { doorsOf, toHall } from "@/pages/movie/theatre/stadium/doors";
+import { coats, frame, leaf as hang } from "@/pages/movie/theatre/stadium/leaf";
 import { exitSign, floorShade, letters } from "@/pages/movie/theatre/textures";
 
 /*
@@ -145,30 +146,26 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
     },
     // Every door hangs on its own hinge, see doors.js for where they are and what they are for.
     exits() {
-      const frames = new Parts();
+      const stock = { frames: new Parts(), steel: new Parts() };
       const signs = new Prints();
       const glows = [];
-      const coat = surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.03, rough: 0.3 });
+      const coat = coats(shared);
       group.userData.doors = doorsOf(room).map((door) => {
         const { width, height, yaw } = door;
         const at = (x, y, z) => { const spot = toHall(door, { x, y, z }); return [spot.x, spot.y, spot.z]; };
-        const leaf = new Parts()
-          .box(width, height, 0.08, width / 2, height / 2, 0, { round: 0.02 })
-          .box(width * 0.7, 0.05, 0.05, width / 2, 1.02, 0.09, { round: 0.02, shade: 1.7 })
-          .mesh(coat);
+        const leaf = hang(door, coat);
         leaf.position.set(...at(-width / 2, 0, 0));
         leaf.rotation.y = yaw;
         // From the wall to the leaf, so an open door leads somewhere.
         const deep = Math.abs(yaw) > 3 ? 0.14 : half - Math.abs(door.x) + 0.05;
-        for (const side of [-1, 1]) frames.box(0.09, height + 0.09, deep, ...at(side * (width / 2 + 0.045), (height + 0.09) / 2, 0.05 - deep / 2), { turn: yaw });
-        frames.box(width + 0.18, 0.09, deep, ...at(0, height + 0.045, 0.05 - deep / 2), { turn: yaw });
+        frame(door, deep, (kind, w, h, d, x, y, z) => stock[kind].box(w, h, d, ...at(x, y, z), { turn: yaw }));
         const [low, high] = [height + 0.22, height + 0.43];
         signs.quad(at(-0.28, low, 0.08), at(0.28, low, 0.08), at(0.28, high, 0.08), at(-0.28, high, 0.08));
         glows.push(at(0, height + 0.33, 0.17));
         group.add(leaf);
         return leaf;
       });
-      group.add(frames.mesh(coat));
+      group.add(stock.frames.mesh(coat.lacquer), stock.steel.mesh(coat.steel));
       group.add(signs.mesh(print(shared, { texture: exitSign(), level: 0.9, always: 0.12 })));
       group.add(glowPoints(halo(shared, { color: [0.004, 0.05, 0.022], size: 1.5, always: 0.2 }), glows));
     },

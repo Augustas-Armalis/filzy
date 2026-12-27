@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hallDepth, ROOMS, seatPosition, seatsPerRow } from "@/pages/movie/theatre/rooms";
-import { BOWL, DANCER, doorAt, doorsOf, heard, isBehind, keepOutside, nearest, PASSAGE, passDoor, SCREEN, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
+import { BOWL, DANCER, doorAt, doorsOf, floorBelow, GRAND, heard, isBehind, keepOutside, nearest, PASSAGE, passDoor, ringAt, SCREEN, struck, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
 
 const halls = ROOMS.map((room) => [room.name, room]);
 
@@ -77,25 +77,40 @@ describe("flying through", () => {
     expect(fly({ x: 4, y: 1.5, z: 3 }, { x: 0, z: -4 }, true).z).toBeGreaterThan(0);
   });
   it("leads back the same way", () => {
-    expect(fly({ x: 0.3, y: 1.5, z: -PASSAGE - 6 }, { x: 0, z: 7 }, true).z).toBeGreaterThan(0.5);
+    expect(fly({ x: 0.3, y: 1.5, z: -PASSAGE - 6 }, { x: 0, z: 9 }, true, 8).z).toBeGreaterThan(0.5);
     expect(fly({ x: 0, y: 1.5, z: -3 }, { x: 0, z: 7 }, false).z).toBeLessThan(0);
+  });
+  it("finds the way into the narrow part from anywhere in front of the mouth", () => {
+    for (const x of [-9, -3, 0, 6, 10]) expect(fly({ x, y: 6, z: -PASSAGE - 18 }, { x: 0, z: 12 }, true, 9).z).toBeGreaterThan(0.5);
   });
   it("keeps you inside the stadium", () => {
     for (let i = 0; i < 400; i += 1) {
-      const at = keepOutside({ x: Math.sin(i) * 300, y: Math.cos(i * 1.7) * 90, z: -PASSAGE - 1 - (i % 40) * 8 });
-      expect(Math.hypot(at.x, at.z - BOWL.z)).toBeLessThan(106);
-      expect(at.y).toBeLessThanOrEqual(42);
-      expect(at.y).toBeGreaterThan(-8);
+      const far = keepOutside({ x: Math.sin(i) * 900, y: Math.cos(i * 1.7) * 300, z: -PASSAGE - 1 - (i % 40) * 28 });
+      const at = { x: far.x / GRAND, y: far.y / GRAND, z: far.z / GRAND };
+      expect(ringAt(at.x, at.z)).toBeLessThan(106);
+      expect(at.y).toBeLessThanOrEqual(42.001);
+      expect(at.y).toBeGreaterThan(-9);
       expect(at.z).toBeGreaterThan(SCREEN.z);
-      if (at.y < 9) expect(Math.hypot(at.x - DANCER.x, at.z - DANCER.z)).toBeGreaterThan(5.9);
+      if (at.y < 7.9) expect(Math.hypot(at.x - DANCER.x, at.z - DANCER.z)).toBeGreaterThan(5.9);
     }
     expect(Math.abs(keepOutside({ x: 9, y: 9, z: -4 }).x)).toBeLessThan(1);
+    // The last part of the passage is wide.
+    expect(keepOutside({ x: 9, y: 9, z: -PASSAGE + 2 }).x).toBeGreaterThan(3);
+  });
+  it("knows what a thrown thing meets out there", () => {
+    expect(struck({ x: DANCER.x, y: DANCER.y + 5, z: DANCER.z })).toBe("dancer");
+    expect(struck({ x: DANCER.x, y: DANCER.y + 14, z: DANCER.z })).toBeNull();
+    expect(struck({ x: 33, y: 0, z: DANCER.z - 21 })).toBe("duck1");
+    expect(struck({ x: 0, y: -5, z: -70 })).toBeNull();
+    expect(floorBelow({ x: 0, z: -4 })).toBe(0);
+    expect(floorBelow({ x: 10, z: DANCER.z - 18 })).toBe(DANCER.y);
+    expect(floorBelow({ x: 0, z: -80 })).toBeLessThan(-9);
   });
 });
 
 describe("what friends hear of it", () => {
   it("fits through the server and comes out the same", () => {
-    for (const at of [{ x: 0, y: 1.5, z: -1 }, { x: 90, y: 42, z: -150 }, { x: -100, y: -6, z: -86 }]) {
+    for (const at of [{ x: 0, y: 1.5, z: -1 }, { x: 321, y: 147, z: -490 }, { x: -300, y: -32, z: -300 }]) {
       const said = tell(at);
       expect(Math.abs(said[0])).toBeLessThanOrEqual(60);
       expect(said[1] >= 0 && said[1] <= 60).toBe(true);
