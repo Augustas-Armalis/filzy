@@ -152,11 +152,20 @@ export function oldCss(css) {
     }
     const shape = own["aspect-ratio"];
     if (shape && !/(?:img|canvas|video|iframe)(?:[.:[][^\s]*)?$/.test(rule.selector)) {
-      const [across, up = 1] = /^[\d./\s]+$/.test(shape.replace("!important", "")) ? shape.split("/").map(Number) : [16, 9];
+      const plain = /^[\d./\s]+$/.test(shape.replace("!important", ""));
+      const [across, up = 1] = plain ? shape.split("/").map(Number) : [16, 9];
+      const one = /^var\(--[\w-]+\)$/.test(shape) && `calc(100% / ${shape})`;
       const selector = each("no-ratio", "::before");
-      if (selector) rule.after(postcss.rule({ selector, nodes: /auto/.test(shape) ? [postcss.decl({ prop: "display", value: "none" })] : [postcss.decl({ prop: "content", value: '""' }), postcss.decl({ prop: "display", value: "block" }), postcss.decl({ prop: "padding-top", value: `${Number(((up / across) * 100).toFixed(3))}%` })] }));
+      const auto = /auto/.test(shape);
+      if (selector) rule.after(postcss.rule({ selector, nodes: auto ? [postcss.decl({ prop: "display", value: "none" })] : [postcss.decl({ prop: "content", value: '""' }), postcss.decl({ prop: "display", value: "block" }), postcss.decl({ prop: "padding-top", value: one || `${Number(((up / across) * 100).toFixed(3))}%` })] }));
+      // The box now has its height from that filler, so the picture lies over it.
+      if (selector && !auto) rule.after(postcss.rule({ selector: `${each("no-ratio", " > img")}, ${each("no-ratio", " > .af-art")}`, nodes: [["position", "absolute"], ["top", "0"], ["left", "0"]].map(([prop, value]) => postcss.decl({ prop, value })) }));
     }
   });
+
+  // Their queries are settled above. Newer browsers in this group would still shrink a box for the name alone.
+  root.walkDecls(/^container(?:-type|-name)?$/, (decl) => { decl.remove(); });
+  root.walkDecls(/^overflow(?:-x|-y)?$/, (decl) => { decl.value = decl.value.replace(/\bclip\b/g, "hidden"); });
 
   return transform({ filename: "old.css", code: Buffer.from(root.toString()), minify: true, targets: TARGETS, errorRecovery: true }).code.toString();
 }

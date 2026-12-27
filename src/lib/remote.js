@@ -63,7 +63,8 @@ export function startRemote() {
   const root = document.documentElement;
   root.classList.add("is-tv");
   const own = new WeakSet();
-  const on = () => (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== "IFRAME" ? document.activeElement : null);
+  // A whole panel can hold the focus too. Only things to press count.
+  const on = () => { const node = document.activeElement; return node && node.matches(REACH) && node.getAttribute("tabindex") !== "-1" ? node : null; };
   // Say it as the key the page knows. True if the page took it.
   const say = (code, target = document.body) => {
     const event = new KeyboardEvent("keydown", { key: code === "Space" ? " " : code.replace(/^Key(.)$/, (_, letter) => letter.toLowerCase()), code, bubbles: true, cancelable: true });
@@ -75,7 +76,7 @@ export function startRemote() {
     if (!node.closest(".af-stage.is-immersive, .af-stage.is-cinema, .af-stage:fullscreen")) node.scrollIntoView({ block: "center", inline: "center" });
   };
   const film = () => { const stage = document.querySelector(".af-stage"); return stage && (stage.matches(".is-immersive, .is-cinema") || document.fullscreenElement || document.webkitFullscreenElement) ? stage : null; };
-  const top = () => { const all = [...document.querySelectorAll("[role='dialog'], .af-panel, [aria-modal='true']")].filter(shown); return all[all.length - 1] || null; };
+  const top = () => { const all = [...document.querySelectorAll("[role='dialog'], .af-panel, [aria-modal='true']")].filter((node) => shown(node) && !node.querySelector(".af-room__top")); return all[all.length - 1] || null; };
   const playing = () => Boolean(document.querySelector(".af-chrome button[aria-label^='Pause']"));
 
   const first = (inside) => {
@@ -124,7 +125,8 @@ export function startRemote() {
     }
     if (name === "Back" || name === "Escape" || (name === "Backspace" && !typing)) {
       take();
-      if (film() && on() && !top()) { on().blur(); if (film().dataset.step !== "tour") return; }
+      // First out of the buttons, then out of the hall or the full screen.
+      if (film() && !top() && on() && film().contains(on())) { on().blur(); return; }
       if (say("Escape", on() || document.body)) return;
       if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
       if (top()) return;

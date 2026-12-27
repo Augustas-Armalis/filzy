@@ -1,7 +1,13 @@
 export const SITE_URL = "https://filzy.site";
 export const SITE_NAME = "Filzy";
 export const DEFAULT_SOCIAL_IMAGE = `${SITE_URL}/branding/og-image.png`;
-export const AFILM_AUTHOR = "Varkių Entertainment";
+// Who makes Filzy and AFilm. The films themselves belong to their owners.
+export const MAKER = "Varkių Entertainment";
+export const COPYRIGHT = `© 2026 ${MAKER}`;
+export const MAKER_SCHEMA = { "@type": "Organization", "@id": `${SITE_URL}/#maker`, name: MAKER, url: `${SITE_URL}/` };
+export const OWNED_BY = { author: { "@id": MAKER_SCHEMA["@id"] }, creator: { "@id": MAKER_SCHEMA["@id"] }, copyrightHolder: { "@id": MAKER_SCHEMA["@id"] }, copyrightYear: 2026, copyrightNotice: COPYRIGHT };
+export const MAKER_META = { author: MAKER, creator: MAKER, publisher: MAKER, copyright: COPYRIGHT };
+export const AFILM_AUTHOR = MAKER;
 export const AFILM_IMAGE = "/branding/afilm-share.jpg";
 export const AFILM_ABOUT = "Watch films and series. New releases, trailers and scores.";
 // Each side of the site has its own tab icon. The first list matches index.html.

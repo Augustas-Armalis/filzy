@@ -650,3 +650,5 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .is-tv .af :focus:not(iframe) { outline: 4px solid #fff; outline-offset: 4px; }
 .is-tv .af .af-card__open:focus, .is-tv .af .af-resume__open:focus { transform: scale(1.04); transition: transform 200ms var(--out); }
 .is-tv .af-chrome__gear, .is-tv .af-rail__arrow, .is-tv [aria-label="Fly around"], .is-tv .af-room__sound { display: none !important; }
+.is-tv .af .af-chips button:focus { outline-offset: -5px; }
+.is-tv .af .af-chips [aria-pressed="true"]:focus { outline-color: #000; }

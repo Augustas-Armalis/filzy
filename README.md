@@ -147,3 +147,15 @@ vite.config.js             app build, local proxy, and static SEO page generatio
 ## Environment
 
 Copy `.env.example` and configure only the services required for the feature you are running. Never commit Cloudflare API tokens, R2 secrets, or other account credentials.
+
+## TVs and older browsers
+
+Browsers from 2017 on, many TVs among them, get their own scripts and styles.
+`@vitejs/plugin-legacy` makes the scripts and [scripts/old-browsers.mjs](scripts/old-browsers.mjs)
+the styles, plus small stand-ins for what those browsers lack. A TV is told by
+its name in [src/lib/tv.js](src/lib/tv.js), and [src/lib/remote.js](src/lib/remote.js)
+lets its remote move a ring, press, go back, play and skip.
+
+## Credits
+
+Filzy and AFilm are made by Varkių Entertainment. © 2026 Varkių Entertainment. Films, trailers and pictures belong to their owners.

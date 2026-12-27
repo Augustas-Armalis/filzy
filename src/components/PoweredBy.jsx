@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/cn";
+import { MAKER } from "@/content/seoCatalog";
 
 /*
   "Powered by Varkių Entertainment" credit, the way into AFilm. Geist, -4%
@@ -16,7 +17,7 @@ export function PoweredBy({ corner = true }) {
       style={{ fontFamily: "'Geist', system-ui, sans-serif", letterSpacing: "-0.04em" }}
       className={cn("fixed bottom-[38px] left-1/2 z-0 -translate-x-1/2 whitespace-nowrap text-[14px] text-white opacity-80 transition-opacity duration-200 hover:opacity-100 before:absolute before:-inset-x-2 before:-top-[14px] before:bottom-0", corner && "short:bottom-4 short:left-4 short:translate-x-0 lg:bottom-4 lg:left-4 lg:translate-x-0")}
     >
-      Powered by <span className="underline">Varkių Entertainment</span>
+      © 2026 Powered by <span className="underline">{MAKER}</span>
     </Link>
   );
 }

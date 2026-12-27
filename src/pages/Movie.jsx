@@ -4,7 +4,7 @@ import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY
 import { jumpTo, startSmoothScroll } from "@/lib/smoothScroll";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
 import { useWatchlist } from "@/lib/movieLibrary";
-import { AFILM_ABOUT, AFILM_AUTHOR, AFILM_IMAGE } from "@/content/seoCatalog";
+import { AFILM_ABOUT, AFILM_AUTHOR, AFILM_IMAGE, COPYRIGHT } from "@/content/seoCatalog";
 import { absoluteUrl, toolJsonLd, useSeo } from "@/lib/seo";
 import { Browse, ContinueRail, Hero, MyList, ReleaseTimeline } from "@/pages/movie/Home";
 import { morph, onScreen } from "@/pages/movie/motion";
@@ -13,9 +13,7 @@ import { SearchOverlay } from "@/pages/movie/SearchOverlay";
 import { preloadDetails, Watch } from "@/pages/movie/Watch";
 import "@/pages/movie.css";
 
-const MAKER = { "@type": "Organization", name: AFILM_AUTHOR };
 const SCHEMA = toolJsonLd({ name: "AFilm", description: AFILM_ABOUT, path: "/movie" });
-Object.assign(SCHEMA["@graph"][0], { author: MAKER, creator: MAKER });
 
 function readRoute() {
   const params = new URLSearchParams(window.location.search);
@@ -232,9 +230,9 @@ export default function Movie() {
             </div>
           </>
         )}
-        <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p><p>Made by {AFILM_AUTHOR}</p></footer>
       </div>
       {known && <Watch key={mediaKey(known)} media={known} autoStart={play === true} related={related} covered={searchOpen} cardProps={cardProps} onSelect={select} onClose={close} onHistory={setHistory} />}
+      <footer className="af-footer"><span role="img" aria-label="AFilm"><Wordmark /></span><p>Scores from IMDb, Rotten Tomatoes and Metacritic. Video is provided by Vidup.</p><p>{COPYRIGHT}</p></footer>
       {!active && <Dock views={views} view={view} onView={changeView} onSearch={openSearch} />}
       <SearchOverlay open={searchOpen} library={library} onClose={closeSearch} onSelect={selectCard} onPreview={preview} />
     </div>

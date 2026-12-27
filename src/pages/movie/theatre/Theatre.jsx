@@ -1,3 +1,4 @@
+import { tv } from "@/lib/tv";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, AudioLines, CalendarClock, Lightbulb, LightbulbOff, Mic, MicOff, Move3d, Pause, Play, Popcorn, SlidersHorizontal, Users, Vibrate, Volume2, VolumeX, X } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
@@ -1213,7 +1214,7 @@ export function Theatre({ stage, frame, media, details, phase, clock, shape, sha
             </div>
           </div>
         )}
-        {step === "tour" && ready && !flying && !gather && !running && !touch() && <p className="af-room__hint">Pick a seat, or fly with W A S D</p>}
+        {step === "tour" && ready && !flying && !gather && !running && !touch() && <p className="af-room__hint">{tv ? "← → changes the hall, OK picks the seat" : "Pick a seat, or fly with W A S D"}</p>}
         {step === "tour" && ready && !flying && askFirst && !moving && feel.move == null && !moveNote && <button type="button" className="af-room__offer" onClick={() => changeMove(true)}><Vibrate {...icon} size={18} />Look by moving your {handheld()}</button>}
         {step === "tour" && ready && !flying && moving && <p className="af-room__offer is-said" key="said"><Vibrate {...icon} size={18} />Move your {handheld()} to look around</p>}
         {flying && touch() && <><Stick onMove={glide} onLift={lift} /><p className="af-room__tip">{moving ? `Turn with your ${handheld()}, tap a seat to sit` : "Tap a seat to sit"}</p><button type="button" className="af-room__land" onClick={() => land()}>Done</button>{party && <button type="button" className="af-room__throw" aria-label="Throw popcorn" onClick={toss}><Popcorn {...icon} size={22} /></button>}</>}
