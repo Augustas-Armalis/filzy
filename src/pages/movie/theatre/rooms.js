@@ -88,21 +88,25 @@ export const stageOf = (room) => (room.id === "palace" ? 0.85 : 0.02);
 // The projection booth behind the back wall, high above the last row. "high" is where the
 // projector looks out, "open" the window you can fly through.
 const UNDER = { vilnia: 3.4, colossus: 6, noir: 2.3, palace: 3.6 };
+// What a hall is run with: the big IMAX machines, today's digital projectors, or 35 mm film.
+const RUNS = { vilnia: "digital", colossus: "imax", noir: "digital", palace: "film" };
 export function boothOf(room) {
   const [high, near] = [room.room.height - UNDER[room.id], hallDepth(room)];
-  const imax = room.id === "colossus";
+  const kind = RUNS[room.id];
+  const imax = kind === "imax";
   const floor = high - 1.75;
   const [half, far, top] = imax ? [8.2, near + 11.5, high + 3.3] : [6, near + 8.4, high + 1.75];
   const open = imax ? { half: 5.3, low: high - 1.68, high: high + 1.7 } : { half: 4.5, low: high - 1.6, high: high + 0.95 };
-  // Where the machines, the stacks of film and the desk stand: middle and half size.
-  const machines = imax ? [-3.7, 3.7] : [-3.35];
-  const towers = imax ? [[-6.35, near + 6.6], [6.35, near + 6.6]] : [[-4.3, near + 5.4]];
-  return { high, near, far, half, floor, top, open, imax, machines, towers, desk: { z: near + 1.8, across: 2.55, deep: 0.8, top: floor + 0.74 } };
+  // Where the machines, the stacks of film, the cabinets along the walls and the desk stand.
+  const machines = imax ? [-3.7, 3.7] : [-3.35, 3.35];
+  const towers = imax ? [[-6.35, near + 6.6], [6.35, near + 6.6]] : [];
+  const sides = { imax: [], digital: [[-half + 0.48, near + 4.6, 0.78, 1.3], [half - 0.48, near + 4.6, 0.78, 1.3]], film: [[-half + 0.5, near + 4.7, 0.8, 1.35]] }[kind];
+  return { high, near, far, half, floor, top, open, kind, imax, machines, towers, sides, desk: { z: near + 1.8, across: 2.55, deep: 0.8, top: floor + 0.74 } };
 }
 export const boothView = (room, close = false, tall = false) => { const { high, near } = boothOf(room); return { x: 0, y: high + 0.38, z: near + (tall ? 5.3 : close ? 3.3 : 6.2), yaw: 0, pitch: tall ? -0.44 : close ? -0.5 : -0.26 }; };
 
 function inBooth(room, { x, y, z }, from) {
-  const { near, far, half, floor, top, open, imax, machines, towers, desk } = boothOf(room);
+  const { near, far, half, floor, top, open, imax, machines, towers, sides, desk } = boothOf(room);
   const wall = near + 0.5;
   const through = (at) => Math.abs(at.x) < open.half - 0.2 && at.y > open.low + 0.15 && at.y < open.high - 0.15;
   if (z <= near - 0.8 || (from.z < wall && !through(from))) return null;
@@ -112,7 +116,7 @@ function inBooth(room, { x, y, z }, from) {
   }
   // Around the machines and the film, not through them.
   const size = imax ? [1.05, 1.9] : [0.75, 1.35];
-  const blocks = [...machines.map((at) => [at, near + 0.45 + size[1], ...size]), ...towers.map(([at, deep]) => [at, deep, 1.3, 1.3])];
+  const blocks = [...machines.map((at) => [at, near + 0.45 + size[1], ...size]), ...towers.map(([at, deep]) => [at, deep, 1.3, 1.3]), ...sides];
   for (const [bx, bz, wide, deep] of blocks) {
     if (Math.abs(x - bx) >= wide || Math.abs(z - bz) >= deep) continue;
     if (Math.abs(from.x - bx) >= wide - 0.001) x = bx + Math.sign(from.x - bx) * wide;

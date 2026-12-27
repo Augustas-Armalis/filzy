@@ -727,7 +727,7 @@ export function dust(shared) {
 }
 
 // The light from the projector, visible only where there is dust to catch it.
-export function beam(shared) {
+export function beam(shared, strength = 1) {
   return new ShaderMaterial({
     ...additive,
     side: DoubleSide,
@@ -740,7 +740,7 @@ export function beam(shared) {
         fade *= smoothstep(2.0, 15.0, distance(cameraPosition, vAt)); // Nothing hard-edged when you fly through it.
         float off = vEdge / max(vAlong, 0.001);
         fade *= (1.0 - off * off) * 1.4; // Light in dust has no corners.
-        gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035 * (1.0 - uRays), 0.0);
+        gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * ${(0.035 * strength).toFixed(4)} * (1.0 - uRays), 0.0);
       }`,
     uniforms: pick(shared, ["uZone", "uGlow", "uRays", "uPresence", "uTime", "uScreen"]),
   });

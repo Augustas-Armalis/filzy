@@ -196,7 +196,7 @@ function bones(room, shared, { carpet, trim = [1, 0.8, 0.56], letter = 0.5, clos
       group.add(boxes.mesh(surface(shared, { tone: [0.028, 0.027, 0.026], gloss: 0.03, rough: 0.25 })));
     },
     projector(fine) {
-      const { high, machines } = boothOf(room);
+      const { high, machines, imax } = boothOf(room);
       const { width, bottom, height } = wallOf(room);
       const corners = [[-width / 2, bottom], [width / 2, bottom], [width / 2, bottom + height], [-width / 2, bottom + height]];
       const positions = []; const along = []; const edge = [];
@@ -211,7 +211,7 @@ function bones(room, shared, { carpet, trim = [1, 0.8, 0.56], letter = 0.5, clos
       geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
       geometry.setAttribute("along", new BufferAttribute(new Float32Array(along), 1));
       geometry.setAttribute("edge", new BufferAttribute(new Float32Array(edge), 1));
-      const cone = new Mesh(geometry, beam(shared));
+      const cone = new Mesh(geometry, beam(shared, imax ? 1 : 0.5));
       cone.renderOrder = 6;
       const specks = [];
       for (let i = 0; i < 260; i += 1) {
