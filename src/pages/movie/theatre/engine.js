@@ -6,6 +6,7 @@ import { multiply } from "@/pages/movie/theatre/projection";
 import { Friends } from "@/pages/movie/theatre/friends";
 import { Throws } from "@/pages/movie/theatre/throws";
 import { boothView, hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
+import { createSheet } from "@/pages/movie/theatre/sheet";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
 /*
@@ -116,7 +117,10 @@ export class RoomEngine {
     // The same screen with a still on it, only for the small preview of a seat.
     this.still = new Mesh(new PlaneGeometry(1, 1), pictured(this.shared));
     this.still.visible = false;
-    this.scene.add(this.opening, this.still, ...this.masks);
+    this.sheet = createSheet();
+    this.sheet.onDraw = () => this.wake();
+    this.cursor = null;
+    this.scene.add(this.opening, this.still, ...this.masks, this.sheet.mesh);
     // The friends you watch with, see friends.js.
     this.friends = new Friends(this.shared, { calm, fine: !light });
     this.throws = new Throws(this.shared);
@@ -165,6 +169,7 @@ export class RoomEngine {
       if (this.rooms.size <= (this.light ? 2 : 6)) break;
       if (key === this.room?.key || key === room.key) continue;
       this.scene.remove(old.group);
+      old.group.userData.booth?.dispose();
       old.group.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
       this.rooms.delete(key);
     }
@@ -349,7 +354,7 @@ export class RoomEngine {
     if (this.flight) this.flight.speed = [0, 0, 0];
     this.wake();
   }
-  toBooth() { this.jumpTo(boothView(this.room)); }
+  toBooth(close) { this.reach = close ? 5.2 : undefined; this.jumpTo(boothView(this.room, close, close && this.camera.aspect < 1)); }
   fromBooth() { const { y } = boothView(this.room); this.jumpTo({ x: 0, y, z: hallDepth(this.room) - 1.5, yaw: 0, pitch: -0.2 }); }
   // Stay where you are, or take the seat you are headed for.
   touchDown() { this.flight = null; this.wake(); }
@@ -357,7 +362,7 @@ export class RoomEngine {
     const { flight, springs: s } = this;
     if (!flight) return false;
     if (this.beyond?.carry(delta)) { this.onFly?.(); return true; }
-    const pace = (this.beyond?.pace || 7.5) / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
+    const pace = (this.beyond?.pace || (this.booth ? 3.4 : 7.5)) / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
     const [sin, cos] = [Math.sin(s.yaw.value), Math.cos(s.yaw.value)];
     const wanted = [(flight.side * cos - flight.ahead * sin) * pace, flight.up * pace * 0.8, (-flight.side * sin - flight.ahead * cos) * pace];
     const follow = 1 - Math.exp(-delta * 7);
@@ -424,6 +429,62 @@ export class RoomEngine {
   }
 
   /* Pointing at things. x and y are in the pixels of the canvas. */
+
+  /*
+    The show's controls in the room: the desk in the booth, and the ones on the screen
+    while you fly. "cursor" is a spot in the canvas, null for the dot in the middle,
+    false for fingers, which point at nothing until they tap.
+  */
+  under(x = this.size?.width / 2, y = this.size?.height / 2) {
+    if (!this.size || !this.flight || this.beyond?.away || !this.screen) return null;
+    if (this.booth) {
+      this.aimRay(x, y);
+      const key = this.desk?.pick(this.ray, this.reach);
+      if (key) return { ...key, where: "desk" };
+      return this.onScreen(x, y) ? { id: "screen", where: "window" } : null;
+    }
+    const { origin, direction } = this.aimRay(x, y);
+    if (direction.z > -0.001) return null;
+    const spot = this.onWall(x, y);
+    if (this.seating.reach(this.ray) < -origin.z / direction.z) return null;
+    const box = this.sheet.pick(spot);
+    if (box) return { ...box, where: "sheet" };
+    return this.onScreen(x, y) ? { id: "screen", where: "screen" } : null;
+  }
+  tell(state) { this.told = state; this.sheet.show(state); if (this.booth) this.desk?.show(state); this.wake(); }
+  // Bring the controls on the screen up for a moment, for a key you pressed or a tap.
+  call(time = 2200) { this.called = performance.now() + time; this.wake(); }
+  press({ id, where }) { (where === "desk" ? this.desk : this.sheet)?.press(id); this.wake(); }
+  hold({ id, where }, value) { (where === "desk" ? this.desk : this.sheet)?.hold(id, value); this.wake(); }
+  along({ id, where }, x = this.size.width / 2, y = this.size.height / 2) {
+    this.aimRay(x, y);
+    return where === "desk" ? this.desk?.along(id, this.ray) : this.sheet.along(this.onWall(x, y));
+  }
+  look() {
+    const now = performance.now();
+    const { sheet, camera } = this;
+    const { openWidth, openHeight, openMiddle } = this.springs;
+    const flying = Boolean(this.flight) && !this.beyond?.away && this.screen;
+    if (flying && !this.booth) { sheet.place(camera, { width: openWidth.value, bottom: openMiddle.value - openHeight.value / 2 }, camera.aspect < 1); sheet.mesh.updateMatrixWorld(); }
+    const hit = flying && this.cursor !== false ? this.under(...(this.cursor || [])) : null;
+    const { x, y } = this.cursor ? { x: this.cursor[0] * 0.002, y: this.cursor[1] * 0.002 } : { x: camera.rotation.y, y: camera.rotation.x };
+    const moved = Math.abs(x - (this.gazed?.[0] ?? 9)) + Math.abs(y - (this.gazed?.[1] ?? 9)) > 0.0015;
+    if (moved) { this.gazed = [x, y]; this.gazedAt = now; }
+    const live = this.told?.running;
+    const [on, near] = [hit && hit.where !== "desk" && hit.where !== "window", hit?.where === "sheet"];
+    const want = Boolean(flying && !this.booth && !this.bare && (this.holding || this.told?.wait || now < (this.called || 0) || (this.cursor === false ? !live : on && (!live || near || now - this.gazedAt < 2400))));
+    sheet.want(want);
+    // A still picture is not drawn again by itself, so somebody has to look at the clock.
+    window.clearTimeout(this.lapse);
+    if (want && live) this.lapse = window.setTimeout(() => this.wake(), Math.max(120, Math.max(this.called || 0, this.gazedAt + 2400) - now + 40));
+    sheet.aim(near ? hit.id : "", hit?.at);
+    this.desk?.aim(hit?.where === "desk" && !hit.far ? hit.id : "");
+    const target = hit ? `${hit.where}:${hit.id}:${hit.far ? "far" : ""}` : "";
+    if (target !== this.target) { this.target = target; this.onTarget?.(hit); }
+    this.onLook?.();
+  }
+
+  get desk() { return this.rooms.get(this.room?.key)?.group.userData.booth?.desk; }
 
   aimRay(x, y) {
     this.ray.setFromCamera(this.point.set((x / this.size.width) * 2 - 1, 1 - (y / this.size.height) * 2), this.camera);
@@ -537,6 +598,8 @@ export class RoomEngine {
     if (this.warm(delta)) moving = true;
     // The reels turn while something runs and you are there to see it.
     if (this.booth && this.reeling && !this.calm) { this.rooms.get(this.room.key)?.group.userData.booth?.turn(delta); moving = true; }
+    if (this.booth && this.desk?.step(delta)) moving = true;
+    if (this.sheet.step(delta, this.calm)) moving = true;
     if (this.friends.step(delta)) moving = true;
     if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing), this.beyond)) moving = true;
     // People who eat and look around need a moving picture. Not while you watch the film.
@@ -610,10 +673,12 @@ export class RoomEngine {
     lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
     settleCamera(camera);
     if (this.beyond?.drawAlone()) return;
+    camera.updateMatrixWorld();
+    this.look();
     // Seen from the hall the booth is only a glow behind its window.
     const upstairs = this.room && !this.beyond?.away ? camera.position.z - hallDepth(this.room) : -99;
     shared.uBooth.value = 0.1 + 0.9 * Math.max(0, Math.min(1, (upstairs + 3.5) / 3.5));
-    if (this.booth !== upstairs > 0.2) { this.booth = upstairs > 0.2; this.onBooth?.(this.booth); }
+    if (this.booth !== upstairs > 0.2) { this.booth = upstairs > 0.2; if (this.booth && this.desk) { this.desk.onDraw = () => this.wake(); this.desk.show(this.told || {}); } this.onBooth?.(this.booth); }
     shared.uHouse.value = s.house.value;
     shared.uGlow.value = s.glow.value;
     shared.uPresence.value = Math.max(0, s.presence.value);
@@ -689,6 +754,9 @@ export class RoomEngine {
   dispose() {
     this.stop();
     this.beyond?.dispose();
+    window.clearTimeout(this.lapse);
+    this.sheet.dispose();
+    for (const { group } of this.rooms.values()) group.userData.booth?.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });

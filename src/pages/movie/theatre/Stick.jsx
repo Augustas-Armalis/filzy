@@ -7,7 +7,7 @@ const REACH = 44;
 
 // Flying with fingers: the left thumb moves, the right one climbs and sinks, and
 // a drag anywhere else looks around.
-export function Stick({ onMove, onLift }) {
+export function Stick({ onMove, onLift, flat = false }) {
   const base = useRef(null);
   const from = useRef(null);
   const [knob, setKnob] = useState([0, 0]);
@@ -37,10 +37,10 @@ export function Stick({ onMove, onLift }) {
       <div ref={base} className="af-stick" onPointerDown={press} onPointerMove={push} onPointerUp={release} onPointerCancel={release} aria-hidden="true">
         <i style={{ transform: `translate(${knob[0]}px, ${knob[1]}px)` }} />
       </div>
-      <div className="af-lift">
+      {!flat && <div className="af-lift">
         <button type="button" aria-label="Up" {...lift(1)}><ChevronUp {...icon} size={24} /></button>
         <button type="button" aria-label="Down" {...lift(-1)}><ChevronDown {...icon} size={24} /></button>
-      </div>
+      </div>}
     </>
   );
 }

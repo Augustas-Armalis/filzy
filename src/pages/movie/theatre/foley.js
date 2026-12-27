@@ -31,6 +31,14 @@ export function createFoley() {
   };
   const SOUNDS = {
     throw: (out) => { const air = filter("bandpass", 500, 1.2); air.frequency.setValueAtTime(420, context.currentTime); air.frequency.exponentialRampToValueAtTime(1500, context.currentTime + 0.16); noise(0.22, (t) => Math.sin(Math.PI * t) ** 2).connect(air).connect(gain(0.35)).connect(out); },
+    // A big key going down, and its spring a moment later.
+    click: (out) => {
+      noise(0.022, (t) => (1 - t) ** 5).connect(filter("bandpass", 2100, 1.1)).connect(gain(0.55)).connect(out);
+      const body = context.createOscillator(); const level = gain(0.32); const now = context.currentTime;
+      body.frequency.setValueAtTime(170, now); body.frequency.exponentialRampToValueAtTime(82, now + 0.05); level.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+      body.connect(level).connect(out); body.start(); body.stop(now + 0.08);
+      const spring = noise(0.13, (t) => (t < 0.72 ? 0 : (1 - t) ** 2 * 9)); spring.connect(filter("bandpass", 3300, 1.4)).connect(gain(0.22)).connect(out);
+    },
     pop: (out) => noise(0.05, (t) => (1 - t) ** 2).connect(filter("bandpass", 1500, 0.9)).connect(gain(0.7)).connect(out),
     splash: (out) => {
       noise(0.5, (t) => (1 - t) ** 3).connect(filter("lowpass", 2600)).connect(gain(0.9)).connect(out);

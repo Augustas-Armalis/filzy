@@ -90,12 +90,19 @@ export const stageOf = (room) => (room.id === "palace" ? 0.85 : 0.02);
 const UNDER = { vilnia: 3.4, colossus: 6, noir: 2.3, palace: 3.6 };
 export function boothOf(room) {
   const [high, near] = [room.room.height - UNDER[room.id], hallDepth(room)];
-  return { high, near, far: near + 5.4, half: 4.4, floor: high - 1.75, top: high + 1.5, open: { half: 3.2, low: high - 0.8, high: high + 0.9 }, machines: room.id === "colossus" ? [-0.72, 0.72] : [0] };
+  const imax = room.id === "colossus";
+  const floor = high - 1.75;
+  const [half, far, top] = imax ? [8.2, near + 11.5, high + 3.3] : [6, near + 8.4, high + 1.75];
+  const open = imax ? { half: 5.3, low: high - 1.68, high: high + 1.7 } : { half: 4.5, low: high - 1.6, high: high + 0.95 };
+  // Where the machines, the stacks of film and the desk stand: middle and half size.
+  const machines = imax ? [-3.7, 3.7] : [-3.35];
+  const towers = imax ? [[-6.35, near + 6.6], [6.35, near + 6.6]] : [[-4.3, near + 5.4]];
+  return { high, near, far, half, floor, top, open, imax, machines, towers, desk: { z: near + 1.8, across: 2.55, deep: 0.8, top: floor + 0.74 } };
 }
-export const boothView = (room) => { const { high, near } = boothOf(room); return { x: -2.5, y: high + 0.45, z: near + 4.75, yaw: -0.3, pitch: -0.13 }; };
+export const boothView = (room, close = false, tall = false) => { const { high, near } = boothOf(room); return { x: 0, y: high + 0.38, z: near + (tall ? 5.3 : close ? 3.3 : 6.2), yaw: 0, pitch: tall ? -0.44 : close ? -0.5 : -0.26 }; };
 
 function inBooth(room, { x, y, z }, from) {
-  const { near, far, half, floor, top, high, open, machines } = boothOf(room);
+  const { near, far, half, floor, top, open, imax, machines, towers, desk } = boothOf(room);
   const wall = near + 0.5;
   const through = (at) => Math.abs(at.x) < open.half - 0.2 && at.y > open.low + 0.15 && at.y < open.high - 0.15;
   if (z <= near - 0.8 || (from.z < wall && !through(from))) return null;
@@ -103,10 +110,22 @@ function inBooth(room, { x, y, z }, from) {
     if (from.z >= wall) z = wall;
     else return { x: Math.max(-open.half + 0.21, Math.min(open.half - 0.21, x)), y: Math.max(open.low + 0.16, Math.min(open.high - 0.16, y)), z };
   }
-  // Around the machines, not through them.
-  const wide = Math.max(...machines) + 0.95;
-  if (z > near - 0.1 && z < near + 3.4 && Math.abs(x) < wide) return { x: from.x + (from.x < 0 ? -1 : 1) * Math.min(0.09, wide - Math.abs(from.x) + 0.001), y: Math.max(open.low + 0.16, Math.min(open.high - 0.16, from.y)), z: from.z };
-  return { x: Math.max(-half + 0.6, Math.min(half - 0.7, x)), y: Math.max(floor + 0.8, Math.min(top - 0.4, y)), z: Math.min(far - 0.6, z) };
+  // Around the machines and the film, not through them.
+  const size = imax ? [1.05, 1.9] : [0.75, 1.35];
+  const blocks = [...machines.map((at) => [at, near + 0.45 + size[1], ...size]), ...towers.map(([at, deep]) => [at, deep, 1.3, 1.3])];
+  for (const [bx, bz, wide, deep] of blocks) {
+    if (Math.abs(x - bx) >= wide || Math.abs(z - bz) >= deep) continue;
+    if (Math.abs(from.x - bx) >= wide - 0.001) x = bx + Math.sign(from.x - bx) * wide;
+    else if (Math.abs(from.z - bz) >= deep - 0.001) z = bz + Math.sign(from.z - bz) * deep;
+    else x = from.x + (from.x < bx ? -0.09 : 0.09);
+  }
+  // You walk up to the desk and stop there. Only from higher up the way leads over it, and
+  // whoever comes in through the window gets across.
+  const edge = desk.z + 0.95 + Math.max(0, Math.abs(x) - 1.25) * 0.62;
+  if (Math.abs(x) < desk.across + 0.4 && from.z >= edge - 0.12 && z < edge && y < open.high - 0.3) z = edge;
+  // Over the desk, never into it.
+  const over = Math.abs(x) < desk.across && Math.abs(z - desk.z) < desk.deep ? desk.top + 0.3 : floor + 0.8;
+  return { x: Math.max(-half + 0.6, Math.min(half - 0.7, x)), y: Math.max(over, Math.min(top - 0.4, y)), z: Math.min(far - 0.7, z) };
 }
 
 /*

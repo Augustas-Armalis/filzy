@@ -199,8 +199,8 @@ const VERTEX = /* glsl */ `
 
     float here = who.w;
     vec3 crown = (modelMatrix * instanceMatrix * vec4(H, 1.0)).xyz;
-    // Your own head would sit right in front of your eyes.
-    if (head.w > 0.5) here *= smoothstep(0.55, 1.15, distance(cameraPosition, crown));
+    // Your own head would sit right in front of your eyes, and so would whoever flies into them.
+    here *= head.w > 0.5 ? smoothstep(0.55, 1.15, distance(cameraPosition, crown)) : smoothstep(0.4, 0.85, distance(cameraPosition, crown));
     float ahead = max(step(spot.x + 0.5, uMine.x) * min(uMine.z, 1.0), uMine.z - 1.0);
     here *= 1.0 - ahead;
     at = mix(vec3(0.0, 0.5, 0.0), H, loose) + (at - mix(vec3(0.0, 0.5, 0.0), H, loose)) * here;

@@ -196,14 +196,14 @@ function bones(room, shared, { carpet, trim = [1, 0.8, 0.56], letter = 0.5, clos
       group.add(boxes.mesh(surface(shared, { tone: [0.028, 0.027, 0.026], gloss: 0.03, rough: 0.25 })));
     },
     projector(fine) {
-      const { high } = boothOf(room);
-      const at = [0, high, depth - 0.1];
+      const { high, machines } = boothOf(room);
       const { width, bottom, height } = wallOf(room);
       const corners = [[-width / 2, bottom], [width / 2, bottom], [width / 2, bottom + height], [-width / 2, bottom + height]];
       const positions = []; const along = []; const edge = [];
-      corners.forEach((corner, index) => {
+      // One cone of light out of every machine.
+      for (const x of machines) corners.forEach((corner, index) => {
         const next = corners[(index + 1) % 4];
-        positions.push(...at, corner[0], corner[1], 0.02, next[0], next[1], 0.02);
+        positions.push(x, high, depth - 0.1, corner[0], corner[1], 0.02, next[0], next[1], 0.02);
         along.push(0, 1, 1);
         edge.push(0, -1, 1);
       });
@@ -217,12 +217,12 @@ function bones(room, shared, { carpet, trim = [1, 0.8, 0.56], letter = 0.5, clos
       for (let i = 0; i < 260; i += 1) {
         const [a, c, t] = [0.618034, 0.754878, 0.569840].map((step, index) => (0.37 * (index + 1) + i * step) % 1);
         const far = 0.12 + 0.8 * t;
-        specks.push([(a - 0.5) * width * far, high + (bottom + c * height - high) * far, (depth - 0.1) * (1 - far)]);
+        specks.push([(a - 0.5) * width * far + machines[i % machines.length] * (1 - far), high + (bottom + c * height - high) * far, (depth - 0.1) * (1 - far)]);
       }
       const motes = glowPoints(dust(shared), specks);
       motes.renderOrder = 6;
       group.add(motes);
-      group.add(cone, glowPoints(halo(shared, { color: [0.8, 0.76, 0.7], size: 1, always: 0.3 }), [[0, high, depth - 0.25]]));
+      group.add(cone, glowPoints(halo(shared, { color: [0.8, 0.76, 0.7], size: 1, always: 0.3 }), machines.map((x) => [x, high, depth - 0.25])));
       group.userData.booth = buildBooth(room, shared, fine);
       group.add(group.userData.booth.group);
     },

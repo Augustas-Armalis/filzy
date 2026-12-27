@@ -546,7 +546,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         )}
         {cinema && Theatre && (
           <Theatre
-            remote={{ toggle, skip, seek, sound: toggleSound, audible }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
+            remote={{ toggle, skip, seek, sound: toggleSound, audible, words: () => open(live.current.time, { captions: !source.captions }), gear: () => switchControls(false) }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
             stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}

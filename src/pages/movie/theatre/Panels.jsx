@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Dices, EyeOff, Mic, Move3d, Projector, Share2 } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
 import { icon } from "@/pages/movie/parts";
-import { useNames } from "@/pages/movie/theatre/FlyBar";
+import { useNames } from "@/pages/movie/theatre/names";
 import { CINEMA } from "@/pages/movie/theatre/cinema";
 import { paintPortrait } from "@/pages/movie/theatre/faces";
 import { handheld } from "@/pages/movie/theatre/motion";
