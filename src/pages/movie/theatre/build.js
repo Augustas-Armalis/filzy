@@ -5,6 +5,7 @@ import { floorAt, hallDepth, rowZ, wallOf } from "@/pages/movie/theatre/rooms";
 import { glowPoints, instances, Parts, place, plain, Prints, shaded } from "@/pages/movie/theatre/parts";
 import { Seating } from "@/pages/movie/theatre/seats";
 import { beam, bloom, dust, emitter, halo, heights, mirror, print, spillOver, surface, wash } from "@/pages/movie/theatre/surfaces";
+import { doorsOf, toHall } from "@/pages/movie/theatre/stadium/doors";
 import { exitSign, floorShade, letters } from "@/pages/movie/theatre/textures";
 
 /*
@@ -114,23 +115,32 @@ function bones(room, shared, { carpet, polish, trim = [1, 0.8, 0.56], letter = 0
       group.add(glass);
       if (light) group.add(new Parts().box(wide - 1, 0.018, 0.02, 0, Math.max(0.03, high - 0.03), deep + 0.012).mesh(emitter(shared, { color: trim, level: 0.9, always: 0.012 })));
     },
+    // Every door hangs on its own hinge, see doors.js for where they are and what they are for.
     exits() {
-      const doors = new Parts();
+      const frames = new Parts();
       const signs = new Prints();
       const glows = [];
-      const back = floorAt(room, rows);
-      for (const side of [-1, 1]) {
-        const x = side * (half - 2.6);
-        doors.box(1.7, 2.3, 0.08, x, back + 1.15, depth - 0.05, { round: 0.02 });
-        signs.quad([x + 0.28, back + 2.55, depth - 0.12], [x - 0.28, back + 2.55, depth - 0.12], [x - 0.28, back + 2.76, depth - 0.12], [x + 0.28, back + 2.76, depth - 0.12]);
-        glows.push([x, back + 2.65, depth - 0.2]);
-        const wall = side * (half - 0.5);
-        const [near, far] = side < 0 ? [2.6, 2.05] : [2.05, 2.6];
-        signs.quad([wall, 2.62, near], [wall, 2.62, far], [wall, 2.83, far], [wall, 2.83, near]);
-        glows.push([wall - side * 0.1, 2.72, 2.32]);
-        doors.box(0.08, 2.4, 1.6, side * (half - 0.42), 1.2, 2.32, { round: 0.02 });
-      }
-      group.add(doors.mesh(surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.03, rough: 0.3 })));
+      const coat = surface(shared, { tone: [0.02, 0.02, 0.02], gloss: 0.03, rough: 0.3 });
+      group.userData.doors = doorsOf(room).map((door) => {
+        const { width, height, yaw } = door;
+        const at = (x, y, z) => { const spot = toHall(door, { x, y, z }); return [spot.x, spot.y, spot.z]; };
+        const leaf = new Parts()
+          .box(width, height, 0.08, width / 2, height / 2, 0, { round: 0.02 })
+          .box(width * 0.7, 0.05, 0.05, width / 2, 1.02, 0.09, { round: 0.02, shade: 1.7 })
+          .mesh(coat);
+        leaf.position.set(...at(-width / 2, 0, 0));
+        leaf.rotation.y = yaw;
+        // From the wall to the leaf, so an open door leads somewhere.
+        const deep = Math.abs(yaw) > 3 ? 0.14 : half - Math.abs(door.x) + 0.05;
+        for (const side of [-1, 1]) frames.box(0.09, height + 0.09, deep, ...at(side * (width / 2 + 0.045), (height + 0.09) / 2, 0.05 - deep / 2), { turn: yaw });
+        frames.box(width + 0.18, 0.09, deep, ...at(0, height + 0.045, 0.05 - deep / 2), { turn: yaw });
+        const [low, high] = [height + 0.22, height + 0.43];
+        signs.quad(at(-0.28, low, 0.08), at(0.28, low, 0.08), at(0.28, high, 0.08), at(-0.28, high, 0.08));
+        glows.push(at(0, height + 0.33, 0.17));
+        group.add(leaf);
+        return leaf;
+      });
+      group.add(frames.mesh(coat));
       group.add(signs.mesh(print(shared, { texture: exitSign(), level: 0.9, always: 0.12 })));
       group.add(glowPoints(halo(shared, { color: [0.004, 0.05, 0.022], size: 1.5, always: 0.2 }), glows));
     },

@@ -106,6 +106,8 @@ export class RoomEngine {
     this.corn = new Corn(this.shared);
     this.scene.add(this.friends.mesh, this.corn.mesh);
     this.party = [];
+    // What is behind the exit doors, see stadium/doorway.js.
+    this.beyond = null;
     // The longest wait between two pictures while friends are in the hall, 0 for none.
     this.lively = 0;
     this.peek = new PerspectiveCamera(50, 16 / 9, 0.06, 400);
@@ -163,6 +165,7 @@ export class RoomEngine {
     this.opening.position.set(0, middle, 0);
     this.still.position.copy(this.opening.position);
     this.screen = { width, height, bottom, middle };
+    this.beyond?.enter(room, this.rooms.get(room.id).group.userData.doors);
     this.wake();
   }
 
@@ -224,18 +227,23 @@ export class RoomEngine {
     const { springs: s } = this;
     s.yaw.goal = s.yaw.value += yaw;
     s.pitch.goal = s.pitch.value = Math.max(-1.45, Math.min(1.45, s.pitch.value + pitch));
+    this.beyond?.nudge(yaw, pitch);
     this.wake();
   }
   touchDown() { this.flight = null; this.wake(); }
   fly(delta) {
     const { flight, springs: s } = this;
     if (!flight) return false;
-    const pace = 7.5 / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
+    if (this.beyond?.carry(delta)) { this.onFly?.(); return true; }
+    const pace = (this.beyond?.pace || 7.5) / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
     const [sin, cos] = [Math.sin(s.yaw.value), Math.cos(s.yaw.value)];
     const wanted = [(flight.side * cos - flight.ahead * sin) * pace, flight.up * pace * 0.8, (-flight.side * sin - flight.ahead * cos) * pace];
     const follow = 1 - Math.exp(-delta * 7);
     flight.speed = flight.speed.map((speed, index) => speed + (wanted[index] - speed) * follow);
-    const next = keepInside(this.room, { x: s.x.value + flight.speed[0] * delta, y: s.y.value + flight.speed[1] * delta, z: s.z.value + flight.speed[2] * delta });
+    const from = { x: s.x.value, y: s.y.value, z: s.z.value };
+    const to = { x: from.x + flight.speed[0] * delta, y: from.y + flight.speed[1] * delta, z: from.z + flight.speed[2] * delta };
+    const keep = keepInside(this.room, to);
+    const next = this.beyond ? this.beyond.inside(from, to, keep, delta) : keep;
     for (const name of ["x", "y", "z"]) { s[name].value = next[name]; s[name].goal = next[name]; s[name].speed = 0; }
     this.onFly?.();
     return Math.hypot(...flight.speed) > 0.01 || Boolean(flight.side || flight.up || flight.ahead);
@@ -299,6 +307,12 @@ export class RoomEngine {
     return this.ray.ray;
   }
   pick(x, y) { if (!this.size) return null; this.aimRay(x, y); return this.seating.pick(this.ray); }
+  // The exit door at this spot, unless a seat stands in front of it.
+  pickDoor(x, y) {
+    if (!this.size || !this.beyond) return null;
+    const ray = this.aimRay(x, y);
+    return this.beyond.at(ray, this.seating.reach(this.ray));
+  }
   onScreen(x, y, margin = 0) {
     if (!this.size || !this.screen) return false;
     const { origin, direction } = this.aimRay(x, y);
@@ -389,6 +403,7 @@ export class RoomEngine {
     this.dirty = false;
     for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
     if (this.fly(delta)) moving = true;
+    if (this.beyond?.step(delta)) moving = true;
     if (this.warm(delta)) moving = true;
     if (this.friends.step(delta)) moving = true;
     if (this.corn.step(delta, this.room, () => this.friends.heads(), (head, kernel) => { this.friends.bonk(head.id); this.onBonk?.(head, kernel.by); })) moving = true;
@@ -462,6 +477,7 @@ export class RoomEngine {
     camera.rotation.set(Math.max(-1.45, Math.min(1.45, s.pitch.value + s.lookPitch.value)), s.yaw.value + s.lookYaw.value + sway * Math.sin(t * 0.09) * 0.045, 0);
     lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
     settleCamera(camera);
+    if (this.beyond?.drawAlone()) return;
     shared.uHouse.value = s.house.value;
     shared.uGlow.value = s.glow.value;
     shared.uPresence.value = Math.max(0, s.presence.value);
@@ -481,7 +497,7 @@ export class RoomEngine {
     this.paint();
     this.mask(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.drawPreview();
-    this.renderer.render(this.scene, camera);
+    if (!this.beyond?.drawBoth()) this.renderer.render(this.scene, camera);
     this.onPlace?.(multiply(camera.projectionMatrix.elements, camera.matrixWorldInverse.elements), this.size);
     this.onEars?.(camera.position, camera.rotation.y, camera.rotation.x);
   }
@@ -526,6 +542,7 @@ export class RoomEngine {
 
   dispose() {
     this.stop();
+    this.beyond?.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
