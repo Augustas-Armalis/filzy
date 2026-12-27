@@ -1,22 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { lagOf } from "@/pages/movie/theatre/cinema";
+import { clap, ECHO } from "@/pages/movie/theatre/cinema";
 import { outlineOf } from "@/pages/movie/theatre/projection";
 
-const noise = (length, seed) => { let state = seed; let low = 0; return Float32Array.from({ length }, () => { state = (state * 16807) % 2147483647; low += ((state / 2147483647) * 2 - 1 - low) * 0.5; return low; }); };
-
 describe("cinema sound", () => {
-  it("finds how late its own sound comes back under a loud film", () => {
-    const length = 28_672;
-    const sent = noise(length, 7).map((value) => value * 0.02);
-    const film = noise(length, 99);
-    const late = 1971;
-    const heard = Float32Array.from({ length }, (_, i) => (i >= late ? sent[i - late] * 0.98 : 0) + Math.sin(i * 0.006) * 0.2 + film[i] * 0.002);
-    const found = lagOf(heard, sent);
-    expect(found.lag).toBe(late);
-    expect(found.sure).toBeGreaterThan(6.5);
-  });
-  it("is not sure when nothing comes back", () => {
-    expect(lagOf(noise(28_672, 3), noise(28_672, 5)).sure).toBeLessThan(6.5);
+  it("makes the echo of a hall no louder than the film, at any note", () => {
+    let state = 11;
+    const random = () => { state = (state * 16807) % 2147483647; return state / 2147483647; };
+    const rate = 12_000;
+    for (const hall of Object.values(ECHO)) {
+      const [echo] = clap(rate, hall, random);
+      for (let note = 260; note < 5000; note *= 1.031) {
+        let [re, im] = [0, 0];
+        for (let i = 0; i < echo.length; i += 1) { re += echo[i] * Math.cos((6.28318 * note * i) / rate); im += echo[i] * Math.sin((6.28318 * note * i) / rate); }
+        expect(Math.hypot(re, im)).toBeLessThan(0.6);
+      }
+    }
   });
 });
 

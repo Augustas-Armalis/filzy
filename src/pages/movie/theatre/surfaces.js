@@ -22,8 +22,6 @@ import { material } from "@/pages/movie/theatre/textures";
   phones cool, and lets everything dim to real black like a real dimmer.
 */
 export const LAMPS = 6;
-// The blurred film is made this much brighter, see .af-room__rays.
-const LIFT = "1.5";
 const maps = new Map();
 const mapOf = (kind) => { if (!maps.has(kind)) maps.set(kind, material(kind)); return maps.get(kind); };
 const blank = () => { const texture = new DataTexture(new Uint8Array([90, 82, 74, 255]), 1, 1, RGBAFormat); texture.needsUpdate = true; return texture; };
@@ -60,6 +58,10 @@ export function createShared() {
     uFilm: { value: new Vector4(0, 0, 1, 1) },
     // How far the browser blurs it, in the same pixels.
     uFilmBlur: { value: 1 },
+    // How much brighter both blurs make it, measured in the browser, see .af-room__rays.
+    uFilmLift: { value: 1 },
+    uFilmAside: { value: 0 },
+    uFilmRoom: { value: new Vector2(1, 1) },
     // The polished floor in front of the screen: half its width, its height, how far it goes.
     uPolished: { value: new Vector3(1, 0, 0) },
     // How strongly light bounces from wall to wall.
@@ -215,14 +217,30 @@ const FRAGMENT = /* glsl */ `
   uniform float uRays;
   uniform vec4 uFilm;
   uniform float uFilmBlur;
+  uniform float uFilmLift;
+  uniform float uFilmAside;
+  uniform vec2 uFilmRoom;
   uniform float uBounce;
   uniform vec3 uPolished;
   // How much of the blurred film arrives at this spot of the window, 0 to 1.
   float bell(float x) { float s = sign(x); x = abs(x); float t = 1.0 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108))); t *= t; return s * (1.0 - 1.0 / (t * t)); }
+  // A browser mirrors the picture at the window's edges before it blurs, so three
+  // images of the film count along each axis.
+  float along(float p, float low, float high, float size, float blur) {
+    float k = 1.0 / (blur * 1.4142);
+    float sum = bell((high - p) * k) - bell((low - p) * k);
+    sum += bell((-low - p) * k) - bell((-high - p) * k);
+    sum += bell((2.0 * size - low - p) * k) - bell((2.0 * size - high - p) * k);
+    return 0.5 * sum;
+  }
+  float spread(vec2 p, float blur) {
+    vec2 low = uFilm.xy - uFilm.zw; vec2 high = uFilm.xy + uFilm.zw;
+    return along(p.x, low.x, high.x, uFilmRoom.x, blur) * along(p.y, low.y, high.y, uFilmRoom.y, blur) * uFilmLift;
+  }
   float reaches(vec2 p) {
-    vec2 low = (p - uFilm.xy - uFilm.zw) / (uFilmBlur * 1.4142);
-    vec2 high = (p - uFilm.xy + uFilm.zw) / (uFilmBlur * 1.4142);
-    return 0.25 * (bell(high.x) - bell(low.x)) * (bell(high.y) - bell(low.y)) * ${LIFT};
+    float near = spread(p, uFilmBlur);
+    if (uFilmAside > 0.0) near = mix(near, spread(p, uFilmBlur * 1.4142) * 2.2, uFilmAside);
+    return min(near * 0.9, 2.1);
   }
   #ifdef MAPPED
     uniform sampler2D uMap;
@@ -462,7 +480,7 @@ const FRAGMENT = /* glsl */ `
     float rays = 0.0;
     if (uRays > 0.0) {
       there = reaches(gl_FragCoord.xy);
-      rays = uRays * smoothstep(0.03, 0.3, there);
+      rays = uRays * smoothstep(0.01, 0.06, there);
       // In front of the film there is no blur, only the film.
       vec3 past = vAt - cameraPosition;
       if (past.z < -0.001) {
@@ -476,7 +494,8 @@ const FRAGMENT = /* glsl */ `
         float covers = (1.0 - smoothstep(uPolished.x, uPolished.x + 0.6, abs(on.x))) * step(-0.4, on.y) * (1.0 - smoothstep(uPolished.z, uPolished.z + 2.5, on.y));
         rays *= 1.0 - covers * step(uPolished.y + 0.03, vAt.y);
       }
-      light *= 1.0 - rays;
+      // Stills know nothing of what is on right now. A black film leaves the hall black.
+      light *= 1.0 - uRays;
       shine *= mix(1.0, house.r > 0.0 ? 1.0 : 0.0, rays);
     }
     vec3 lit = light + house;
@@ -486,12 +505,12 @@ const FRAGMENT = /* glsl */ `
     #endif
     // Air: far things sink a little into the light that hangs in the hall.
     float air = 1.0 - exp(-length(cameraPosition - vAt) * 0.011);
-    color = mix(color, uLampColor * uHouse * 0.012 + all * uGlow * 0.00012, air);
+    color = mix(color, uLampColor * uHouse * 0.012 + all * uGlow * 0.00012 * (1.0 - uRays), air);
     float through = 0.0;
     if (rays > 0.0) {
       float white = dot(tone, vec3(0.4, 0.45, 0.15)) * bare * (1.0 + rim * uSheen * 3.0) * occlusion + gleam * mix(1.0, occlusion, 0.75);
       white += (white > 0.0 ? 0.0007 * uGlow * air : 0.0);
-      through = min(finish(vec3(white)).g / max(there, 0.05), 0.8) * rays;
+      through = min(finish(vec3(white)).g / max(there, 0.03), 0.9) * rays;
     }
     gl_FragColor = vec4(finish(color) * (1.0 - through), 1.0 - through);
   }
@@ -598,12 +617,23 @@ export function wash(shared, { color, always = 0 }) {
   });
 }
 
+// Light a sign throws on the wall behind it, painted as a soft picture.
+export function aura(shared, { texture, color, always = 0 }) {
+  return new ShaderMaterial({
+    ...additive,
+    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `${FINISH} uniform sampler2D uPrint; uniform vec3 uTone; uniform float uHouse; uniform float uAlways; varying vec2 vUv;
+      void main() { float soft = texture2D(uPrint, vUv).r; vec3 light = uTone * soft * soft * max(uHouse, uAlways) * uPresence; gl_FragColor = vec4(max(light + (hash(gl_FragCoord.xy) - 0.5) * 2.0 / 255.0 * step(0.002, light.r), 0.0), 0.0); }`,
+    uniforms: { ...pick(shared, ["uHouse", "uPresence", "uTime"]), uPrint: { value: texture }, uTone: { value: new Vector3(...color) }, uAlways: { value: always } },
+  });
+}
+
 // The bloom around a bright screen: light caught by the air just in front of the wall.
 export function bloom(shared) {
   return new ShaderMaterial({
     ...additive,
     vertexShader: "varying vec2 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xy; gl_Position = projectionMatrix * viewMatrix * at; }",
-    fragmentShader: `${FINISH} ${PICTURE} uniform float uGlow; uniform float uLive; varying vec2 vAt;
+    fragmentShader: `${FINISH} ${PICTURE} uniform float uGlow; uniform float uLive; uniform float uRays; varying vec2 vAt;
       void main() {
         vec2 p = vec2(vAt.x, vAt.y - uScreen.z);
         vec2 beyond = max(abs(p) - uScreen.xy * 0.5, 0.0);
@@ -611,10 +641,10 @@ export function bloom(shared) {
         if (far <= 0.0) discard;
         float fall = 0.16 * exp(-far * 18.0) + 0.09 * exp(-far * 4.5);
         vec3 tint = picture(clamp(p / uScreen.xy + 0.5, 0.04, 0.96), 5.2);
-        vec3 light = tint * fall * min(uGlow, 2.0) * 0.5 * (1.0 - 0.7 * uLive);
+        vec3 light = tint * fall * min(uGlow, 2.0) * 0.5 * (1.0 - 0.7 * uLive) * (1.0 - uRays);
         gl_FragColor = vec4(max(light * uPresence + (hash(gl_FragCoord.xy) - 0.5) * 1.6 / 255.0 * step(0.0015, max(light.r, max(light.g, light.b))), 0.0), 0.0);
       }`,
-    uniforms: pick(shared, ["uGlow", "uLive", "uPresence", "uTime", "uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
+    uniforms: pick(shared, ["uGlow", "uLive", "uRays", "uPresence", "uTime", "uPicture", "uPictureNext", "uPictureMix", "uPictureGain", "uScreen"]),
   });
 }
 
@@ -660,7 +690,7 @@ export function spillOver(shared) {
         vec2 beyond = max(abs(vec2(hit.x, hit.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
         float far = length(beyond) / uScreen.y;
         if (far <= 0.0) discard;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.3 * exp(-far * 18.0) + 0.13 * exp(-far * 6.0)) * uLive * uPresence);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.09 * exp(-far * 18.0) + 0.05 * exp(-far * 6.0)) * uLive * uPresence);
       }`,
     uniforms: pick(shared, ["uLive", "uPresence", "uScreen"]),
   });
@@ -690,7 +720,7 @@ export function beam(shared) {
     ...additive,
     side: DoubleSide,
     vertexShader: "attribute float along; attribute float edge; uniform vec3 uScreen; varying float vAlong; varying float vEdge; varying vec3 vAt; void main() { vAlong = along; vEdge = edge; vAt = position; if (along > 0.5) vAt.xy = vec2(sign(position.x) * uScreen.x * 0.5, uScreen.z + sign(position.y - uScreen.z) * uScreen.y * 0.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0); }",
-    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; uniform float uTime; varying float vAlong; varying float vEdge; varying vec3 vAt;
+    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uRays; uniform float uPresence; uniform float uTime; varying float vAlong; varying float vEdge; varying vec3 vAt;
       void main() {
         vec3 tint = (uZone[0] + uZone[1] + uZone[2] + uZone[3] + uZone[4] + uZone[5]) / 6.0;
         float smoke = 0.7 + 0.3 * sin(vAt.x * 1.3 + uTime * 0.21 + sin(vAt.z * 0.6 - uTime * 0.13) * 2.0);
@@ -698,8 +728,8 @@ export function beam(shared) {
         fade *= smoothstep(2.0, 15.0, distance(cameraPosition, vAt)); // Nothing hard-edged when you fly through it.
         float off = vEdge / max(vAlong, 0.001);
         fade *= (1.0 - off * off) * 1.4; // Light in dust has no corners.
-        gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035, 0.0);
+        gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035 * (1.0 - uRays), 0.0);
       }`,
-    uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime", "uScreen"]),
+    uniforms: pick(shared, ["uZone", "uGlow", "uRays", "uPresence", "uTime", "uScreen"]),
   });
 }

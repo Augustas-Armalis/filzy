@@ -136,6 +136,46 @@ export function letters(count) {
   return texture;
 }
 
+/*
+  The big sign in the IMAX hall, in plain heavy letters of our own. Every letter is
+  an outline from 0 to 1 high, "hole" is what is cut out of it.
+*/
+export const SIGN = (() => {
+  const letters = [
+    { wide: 0.27, line: [[0, 0], [0, 1], [0.27, 1], [0.27, 0]] },
+    { wide: 1.1, line: [[0, 0], [0, 1], [0.29, 1], [0.55, 0.46], [0.81, 1], [1.1, 1], [1.1, 0], [0.84, 0], [0.84, 0.56], [0.63, 0.14], [0.47, 0.14], [0.26, 0.56], [0.26, 0]] },
+    { wide: 1.14, line: [[0, 0], [0.42, 1], [0.72, 1], [1.14, 0], [0.86, 0], [0.785, 0.19], [0.355, 0.19], [0.28, 0]], hole: [[0.44, 0.4], [0.7, 0.4], [0.57, 0.74]] },
+    { wide: 1.1, line: [[0, 0], [0.38, 0.51], [0.03, 1], [0.34, 1], [0.55, 0.7], [0.76, 1], [1.07, 1], [0.72, 0.51], [1.1, 0], [0.79, 0], [0.55, 0.33], [0.31, 0]] },
+  ];
+  const gaps = [0.15, 0.06, 0.03];
+  let at = 0;
+  const placed = letters.map(({ wide, line, hole = [] }, index) => {
+    const move = ([x, y]) => [x + at, y];
+    const made = { line: line.map(move), hole: hole.map(move) };
+    at += wide + (gaps[index] || 0);
+    return made;
+  });
+  return { letters: placed, wide: at };
+})();
+
+// The same letters out of focus: the light they throw on the wall. "edge" is the room around them.
+export function signGlow(edge = 1) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024; canvas.height = Math.round((1024 * (1 + edge * 2)) / (SIGN.wide + edge * 2));
+  const pen = canvas.getContext("2d");
+  const size = canvas.width / (SIGN.wide + edge * 2);
+  pen.fillStyle = "#000"; pen.fillRect(0, 0, canvas.width, canvas.height);
+  // Safari has no blur for a canvas, but it has shadows. The letters themselves stay outside.
+  pen.shadowColor = "rgba(255, 255, 255, 0.5)"; pen.shadowOffsetX = 4000;
+  for (const blur of [0.35, 0.9, 1.7]) {
+    pen.shadowBlur = blur * size;
+    pen.beginPath();
+    for (const { line } of SIGN.letters) line.forEach(([x, y], index) => pen[index ? "lineTo" : "moveTo"]((x + edge) * size - 4000, canvas.height - (y + edge) * size));
+    pen.fill();
+  }
+  return new CanvasTexture(canvas);
+}
+
 export function exitSign() {
   const canvas = document.createElement("canvas");
   canvas.width = 256; canvas.height = 96;

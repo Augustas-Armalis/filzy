@@ -57,8 +57,19 @@ export function deviceTier() {
   return memory <= 3 || cores <= 3 ? "light" : "full";
 }
 
-// How far the film's light is blurred over the window, in CSS pixels, and how much it is lifted after that.
-export const blurOf = ({ width, height }) => Math.round(Math.max(120, Math.min(460, Math.hypot(width, height) * 0.25)));
+// The film's light is a very wide blur of the film. A browser stops a blur at about
+// 520 real pixels, half as far on a sharp display, so it takes a few in a row to
+// reach the far side of the window. "all" is how wide they are together, in CSS
+// pixels. A second row of them joins in when you turn away and only a slice of the
+// film is left in the window.
+export const LIFT = 2.1;
+export const blurOf = ({ width, height }, sharp = globalThis.devicePixelRatio || 1) => {
+  const cap = 515 / Math.max(1, sharp);
+  const goal = Math.max(130, Math.min(740, Math.hypot(width, height) * 0.27));
+  const count = Math.max(1, Math.min(4, Math.ceil((goal / cap) ** 2 - 0.15)));
+  const step = Math.round(Math.min(cap, goal / Math.sqrt(count)));
+  return { step, count, all: step * Math.sqrt(count) };
+};
 
 export class RoomEngine {
   constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly } = {}) {
@@ -78,7 +89,7 @@ export class RoomEngine {
     this.corner = new Vector3();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt", "rays", "kickYaw", "kickPitch"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "melt", "rays", "kickYaw", "kickPitch"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
     this.springs.kickYaw.time = this.springs.kickPitch.time = 0.22;
     this.drifting = false;
@@ -587,7 +598,7 @@ export class RoomEngine {
   // Where the film lies in the window, for the light it throws.
   frameFilm(s) {
     const { camera, shared, canvas, size } = this;
-    const [across, up, at] = [s.openWidth.value / 2, s.openHeight.value / 2, s.openMiddle.value];
+    const [across, up, at] = [s.openWidth.value / 2, Math.min(s.openHeight.value, this.filmed?.height || Infinity) / 2, s.openMiddle.value];
     const { x: w, y: h } = { x: canvas.width, y: canvas.height };
     let [left, right, low, high, seen] = [Infinity, -Infinity, Infinity, -Infinity, 0];
     // A few points along the edges, so a screen half behind you still counts.
@@ -598,9 +609,19 @@ export class RoomEngine {
       const [x, y] = [Math.max(0, Math.min(w, (this.corner.x * 0.5 + 0.5) * w)), Math.max(0, Math.min(h, (this.corner.y * 0.5 + 0.5) * h))];
       left = Math.min(left, x); right = Math.max(right, x); low = Math.min(low, y); high = Math.max(high, y); seen += 1;
     }
-    if (!seen || right - left < 2 || high - low < 2) { shared.uFilm.value.set(-1e6, -1e6, 1, 1); return; }
+    // With the screen out of sight the film shines from behind the whole picture instead, see layout() in Theatre.jsx.
+    this.behind = !seen || right - left < w * 0.025 || high - low < h * 0.025;
+    this.aside = 0;
+    if (this.behind) { shared.uFilmAside.value = 0; shared.uFilm.value.set(w / 2, h / 2, w / 2, h / 2); shared.uFilmRoom.value.set(w, h); shared.uFilmBlur.value = w / 3; shared.uFilmLift.value = 1.1; return; }
+    // A sliver of film gives little light, so what there is is turned up.
+    const share = ((right - left) * (high - low)) / (w * h);
+    this.boost = Math.max(1, Math.min(10, 0.2 / share));
+    this.aside = Math.max(0, Math.min(1, (0.42 - share) / 0.2));
+    shared.uFilmAside.value = this.aside;
+    shared.uFilmLift.value = LIFT * this.boost;
+    shared.uFilmRoom.value.set(w, h);
     shared.uFilm.value.set((left + right) / 2, (low + high) / 2, (right - left) / 2, (high - low) / 2);
-    shared.uFilmBlur.value = blurOf(size) * (w / size.width);
+    shared.uFilmBlur.value = blurOf(size).all * (w / size.width);
   }
 
   mask(across, up, at) {
