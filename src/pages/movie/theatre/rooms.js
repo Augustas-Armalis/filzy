@@ -2,21 +2,28 @@
   The four halls, in metres. The screen hangs at z = 0 and faces +z, the seats
   climb away from it, x runs to the right as you look at the screen.
 
-  "screen" is the largest opening in the wall. The screen itself takes its shape
-  inside it, and can change it while you sit there, as masking does in a cinema.
+  Every screen is as wide as its hall allows, whatever its shape, and the hall
+  grows as tall as that shape needs. A film cut to 1.43:1 is the giant it should
+  be and not a small window in a wide wall. The sizes come from the largest ever
+  built: IMAX is 38.8 m wide like the one in Leonberg, the largest permanent
+  cinema screen there is (38.8 by 21 m, which is what 1.85:1 gives here). Its
+  wall stays 1.43:1 for every film, the others are cut to measure.
   The first hall is Auto: its screen takes the film's own shape.
-  Names are invented, sizes are not: Colossus follows the largest film screens
-  ever built (about 35 by 24 m, wall to wall and floor to ceiling), Vilnia the biggest hall in Lithuania (long curved rows of
-  black velvet, a black ceiling full of pinpoint lights), Noir the blacked-out
-  premium halls with light running along the walls, and Palace the grand
-  premiere theatres in red velvet and walnut.
 
-  "glow" is how strongly a film lights the hall once your eyes are used to the dark.
+  "air" is the wall left above the screen. "glow" is how strongly a film lights
+  the hall once your eyes are used to the dark.
   Everything here is plain maths, shared by the 3D hall, the seat map and the
   film frame, so all three always agree on where things are.
 */
 const EYE = 1.18;
 const HEAD_ROOM = 0.34;
+
+// The hall for a screen of this shape. "key" tells two builds of one hall apart.
+function cutTo(room, aspect) {
+  const { width, bottom } = room.screen;
+  const height = width / (room.fixed ? room.fixed : aspect);
+  return { ...room, aspect, key: `${room.id}:${height.toFixed(1)}`, screen: { width, height, bottom }, room: { ...room.room, height: bottom + height + room.air } };
+}
 
 export const ROOMS = [
   {
@@ -25,50 +32,56 @@ export const ROOMS = [
     line: "Black velvet, a ceiling of stars",
     own: true,
     aspect: 1.9,
-    screen: { width: 28, height: 14.5, bottom: 0.9 },
-    room: { width: 30, height: 16.4, back: 3.4 },
-    seats: { rows: 13, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.35, first: 8.8, rowPitch: 1.3, rise: 0.42, curve: 0.013 },
-    best: { row: 7, seat: 16 },
+    screen: { width: 34, bottom: 0.9 },
+    room: { width: 36, back: 3.6 },
+    air: 1.3,
+    seats: { rows: 14, perSide: 10, middle: 20, pitch: 0.7, aisle: 1.4, first: 10.8, rowPitch: 1.32, rise: 0.44, curve: 0.0095 },
+    best: { row: 8, seat: 20 },
     price: 14,
-    glow: 10,
+    glow: 9,
   },
   {
+    // Links and shared showings know it by its first name.
     id: "colossus",
-    name: "Colossus",
-    line: "Giant screen, eight floors tall",
+    name: "IMAX",
+    line: "As wide as the largest screen ever built",
     aspect: 1.43,
-    screen: { width: 34.6, height: 24.2, bottom: 0.9 },
-    room: { width: 37, height: 26, back: 3.6 },
-    seats: { rows: 15, perSide: 8, middle: 16, pitch: 0.7, aisle: 1.4, first: 11, rowPitch: 1.34, rise: 0.62, curve: 0.01 },
-    best: { row: 9, seat: 16 },
+    fixed: 1.43,
+    screen: { width: 38.8, bottom: 0.9 },
+    room: { width: 41.6, back: 3.8 },
+    air: 1.2,
+    seats: { rows: 16, perSide: 12, middle: 20, pitch: 0.7, aisle: 1.45, first: 12.4, rowPitch: 1.36, rise: 0.66, curve: 0.008 },
+    best: { row: 10, seat: 22 },
     price: 17,
-    glow: 7.5,
+    glow: 7,
   },
   {
     id: "noir",
     name: "Noir",
     line: "Recliners, ribbons of light",
     aspect: 2.39,
-    screen: { width: 24.6, height: 10.3, bottom: 1.3 },
-    room: { width: 27, height: 12.6, back: 3.2 },
-    seats: { rows: 9, perSide: 4, middle: 10, pitch: 1.02, aisle: 1.4, first: 8.4, rowPitch: 2.05, rise: 0.5, curve: 0.012 },
-    best: { row: 4, seat: 9 },
+    screen: { width: 32, bottom: 1.2 },
+    room: { width: 34, back: 3.4 },
+    air: 1.4,
+    seats: { rows: 9, perSide: 5, middle: 12, pitch: 1.02, aisle: 1.5, first: 10.4, rowPitch: 2.1, rise: 0.56, curve: 0.0095 },
+    best: { row: 4, seat: 11 },
     price: 19,
-    glow: 12,
+    glow: 11,
   },
   {
     id: "palace",
     name: "Palace",
     line: "Red velvet, walnut and bronze",
     aspect: 1.85,
-    screen: { width: 23.6, height: 12.76, bottom: 1.9 },
-    room: { width: 29, height: 17.4, back: 3.6 },
-    seats: { rows: 15, perSide: 7, middle: 18, pitch: 0.64, aisle: 1.35, first: 9.6, rowPitch: 1.16, rise: 0.36, curve: 0.012 },
-    best: { row: 8, seat: 16 },
+    screen: { width: 29, bottom: 1.9 },
+    room: { width: 34.6, back: 3.8 },
+    air: 2.9,
+    seats: { rows: 15, perSide: 9, middle: 20, pitch: 0.66, aisle: 1.4, first: 11, rowPitch: 1.2, rise: 0.4, curve: 0.01 },
+    best: { row: 8, seat: 19 },
     price: 12,
     glow: 8,
   },
-];
+].map((room) => cutTo(room, room.aspect));
 
 // How high the polished floor in front of the screen lies.
 export const stageOf = (room) => (room.id === "palace" ? 0.85 : 0.02);
@@ -91,8 +104,8 @@ const FORMATS = [1.33, 1.66, 1.78, 1.85, 2, 2.2, 2.39];
 export const nearestFormat = (shape) => FORMATS.reduce((best, format) => (Math.abs(format - shape) < Math.abs(best - shape) ? format : best));
 // "cut" is a shape picked by hand, which counts in every hall.
 export function fitRoom(room, shape, cut = 0) {
-  if (cut) return { ...room, aspect: cut };
-  return room.own && shape ? { ...room, aspect: nearestFormat(shape), fitted: true } : room;
+  if (cut) return cutTo(room, cut);
+  return room.own && shape ? { ...cutTo(room, nearestFormat(shape)), fitted: true } : room;
 }
 export const ratioText = (room) => `${room.aspect.toFixed(2)}:1`;
 
@@ -109,8 +122,11 @@ export function screenOf(room) {
   // Every shape stands on the same line, right above the floor that mirrors it.
   return { width, height, bottom, middle: bottom + height / 2 };
 }
-// The opening in the wall, the same for every shape.
+// The opening in the wall.
 export const wallOf = ({ screen: { width, height, bottom } }) => ({ width, height, bottom, middle: bottom + height / 2 });
+
+// How far the polished floor reaches from the screen: up to the first row, never under it.
+export const polishedTo = (room) => (room.id === "palace" ? 4.8 : Math.min(rowZ(room, 0, seatX(room, 1)) - 1.5, 7.4));
 
 // Seats are counted from 1 on the left, as you face the screen.
 export function clampSeat(room, seat) {

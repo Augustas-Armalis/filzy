@@ -279,10 +279,15 @@ export async function effects(context, source) {
 }
 
 export async function openCinema(room, { spot, onLight, onEnd, dials }) {
-  const stream = await navigator.mediaDevices.getDisplayMedia({
+  const wish = {
     video: { width: { max: 480 }, height: { max: 300 }, frameRate: 10 },
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false },
     preferCurrentTab: true, selfBrowserSurface: "include", surfaceSwitching: "exclude", systemAudio: "exclude",
+  };
+  // Some browsers know only half of these wishes. Then a plain question is better than none.
+  const stream = await navigator.mediaDevices.getDisplayMedia(wish).catch((error) => {
+    if (["NotAllowedError", "NotReadableError", "AbortError", "InvalidStateError"].includes(error?.name)) throw error;
+    return navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   });
   const stop = () => stream.getTracks().forEach((track) => track.stop());
   const [heard] = stream.getAudioTracks();

@@ -2,6 +2,8 @@
 
 Filzy is a browser-first collection of file tools at https://filzy.site/.
 
+Made by Varkių Entertainment. © 2026 Varkių Entertainment.
+
 ## Core tools
 
 - Beam: https://filzy.site/: live file and folder transfer between connected devices. Filzy does not store a cloud copy of Beam files. The sender must remain online while the receiver downloads.

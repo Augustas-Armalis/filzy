@@ -9,13 +9,16 @@
          { t: "me", name, look, mic }
          { t: "look", y, p, at }         where their head points, and where they
                                          are while they fly around the hall
-         { t: "toss", y, p, at }         a handful of popcorn, thrown that way
+         { t: "toss", y, p, at, k }      something thrown that way: popcorn, or k:
+                                         1 a drink, 2 a slipper
          { t: "rtc", to, d }             setting up voice, passed on to one person
          { t: "show", playing, at }      the host only: play, pause, another spot
-    out  { t: "all", you, people, show, now }   once, after connecting
+         { t: "hall", ... }              the host only: the lights, the trailer, the
+                                         screen's shape and the countdown, see hallOf
+    out  { t: "all", you, people, show, hall, now }   once, after connecting
          { t: "one", person, n }         somebody sat down, moved or changed
          { t: "look", id, y, p, at }, { t: "toss", id, y, p, at }
-         { t: "rtc", from, d }, { t: "show", show, now }
+         { t: "rtc", from, d }, { t: "show", show, now }, { t: "hall", hall, now }
          { t: "bye", id }
          { t: "taken", n }               none of those seats is free
          { t: "full" }
@@ -28,7 +31,9 @@ const OPEN = 1;
 const HALLS = /^[a-z]{2,12}$/;
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
 // Messages in ten seconds, and how long one may be.
-const LIMITS = { look: [130, 240], toss: [30, 240], rtc: [500, 12_000], other: [40, 4096] };
+const LIMITS = { look: [130, 240], toss: [36, 240], rtc: [500, 12_000], hall: [60, 240], other: [40, 4096] };
+// The longest countdown a host can start.
+const LONGEST = 3_600_000;
 
 export async function codeOf(key) {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`afilm-party:${key}`)));
@@ -42,6 +47,21 @@ const within = (value, low, high) => Math.round(Math.max(low, Math.min(high, val
 const placeOf = (value) => (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite) ? [within(value[0], -60, 60), within(value[1], 0, 60), within(value[2], 0, 120)] : null);
 // Control characters, and marks that flip or hide text, have no place in a name.
 const cleanName = (value) => String(value || "").replace(/[\p{C}<>]/gu, "").replace(/\s+/g, " ").trim().slice(0, 18);
+/*
+  What the host has set for everyone. Only what is named changes, the rest stays.
+    lights  0 to 100, or null for the hall's own lights
+    reel    the trailer: 1 runs, 2 is paused, at second "at"
+    cut     which screen shape, as a number
+    wait    start the film in so many milliseconds, 0 calls it off
+*/
+export function hallOf(old, message, now = Date.now()) {
+  const next = { lights: null, reel: 1, at: 0, since: 0, cut: 0, start: 0, ...old, when: now };
+  if (message.lights === null || small(message.lights, 100) != null) next.lights = message.lights;
+  if (message.reel === 1 || message.reel === 2) { next.reel = message.reel; next.at = Number.isFinite(message.at) ? within(message.at, 0, 3600) : 0; next.since = now; }
+  if (small(message.cut, 9) != null) next.cut = message.cut;
+  if (small(message.wait, LONGEST) != null) next.start = message.wait ? now + message.wait : 0;
+  return next;
+}
 const say = (ws, message) => { try { ws.send(JSON.stringify(message)); } catch { /* It is closing. */ } };
 const shown = ({ id, name, look, host, hall, row, seat, mic }) => ({ id, name, look, host: Boolean(host), hall, row, seat, mic: Boolean(mic) });
 
@@ -61,7 +81,7 @@ export class AFilmParty {
     const url = new URL(request.url);
     const self = url.searchParams.get("self") || "";
     if (request.headers.get("Upgrade") !== "websocket" || !/^[a-f0-9]{24}$/.test(self)) return new Response("Expected a WebSocket.", { status: 426 });
-    const show = (await this.ctx.storage.get("show")) || null;
+    const [show, hall] = await Promise.all(["show", "hall"].map(async (key) => (await this.ctx.storage.get(key)) || null));
     const [client, server] = Object.values(new WebSocketPair());
     const guests = this.guests();
     // The same page again, after a lost connection: it keeps its place.
@@ -76,7 +96,7 @@ export class AFilmParty {
     const who = old ? old.who : { self, id: crypto.randomUUID().slice(0, 8), room: url.pathname.split("/").pop(), row: null };
     if (old) { old.ws.serializeAttachment({ gone: true }); try { old.ws.close(4000, "replaced"); } catch { /* Already gone. */ } }
     server.serializeAttachment(who);
-    say(server, { t: "all", you: who.id, people: guests.filter(({ who: other }) => other.row != null && other.self !== self).map(({ who: other }) => shown(other)), show, now: Date.now() });
+    say(server, { t: "all", you: who.id, people: guests.filter(({ who: other }) => other.row != null && other.self !== self).map(({ who: other }) => shown(other)), show, hall, now: Date.now() });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -106,6 +126,7 @@ export class AFilmParty {
       const note = { t: message.t, id: who.id, y: angle(message.y, 3.2), p: angle(message.p, 1.6) };
       const at = placeOf(message.at);
       if (at) note.at = at;
+      if (message.t === "toss" && small(message.k, 2)) note.k = message.k;
       for (const guest of guests) if (guest.who.hall === who.hall) say(guest.ws, note);
       return;
     }
@@ -118,7 +139,17 @@ export class AFilmParty {
       if (!who.host || !Number.isFinite(message.at)) return;
       const show = { playing: message.playing === true, at: Math.max(0, Math.min(86_400, Math.round(message.at * 10) / 10)), when: Date.now() };
       await this.ctx.storage.put("show", show);
+      // The film runs, so a countdown has done its work.
+      const hall = await this.ctx.storage.get("hall");
+      if (hall?.start) await this.ctx.storage.put("hall", { ...hall, start: 0 });
       for (const guest of this.guests()) say(guest.ws, { t: "show", show, now: Date.now() });
+      return;
+    }
+    if (message.t === "hall") {
+      if (!who.host) return;
+      const hall = hallOf(await this.ctx.storage.get("hall"), message);
+      await this.ctx.storage.put("hall", hall);
+      for (const guest of this.guests()) say(guest.ws, { t: "hall", hall, now: Date.now() });
       return;
     }
     if (message.t !== "sit" && message.t !== "me") return;

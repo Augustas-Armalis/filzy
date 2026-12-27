@@ -11,7 +11,7 @@ const HOST = "https://www.youtube-nocookie.com";
 const STILLS = ["hq1", "hq2", "hq3"];
 export const stillOf = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${name}.jpg`;
 
-export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHushed, onHeard }) {
+export function Trailer({ trailers, sound, paused, asking, film = 0, follow, time, onLive, onStill, onHushed, onHeard }) {
   const node = useRef(null);
   const [turn, setTurn] = useState(0);
   const [live, setLive] = useState(false);
@@ -24,6 +24,7 @@ export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHu
     state.current = me;
     const say = (message) => node.current?.contentWindow?.postMessage(JSON.stringify({ id: "afilm", channel: "widget", ...message }), HOST);
     me.say = say;
+    if (time) time.current = 0;
     const show = (on) => { if (me.live === on) return; me.live = on; setLive(on); onLive(on); };
     const skip = () => { show(false); setTurn((old) => old + 1); };
     const listen = (event) => {
@@ -40,6 +41,7 @@ export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHu
       // YouTube draws its title and buttons over the first seconds, so wait until they are gone.
       if (me.since && !me.live && Date.now() - me.since > 5200 && info.currentTime > 1) show(true);
       if (info.duration) me.length = info.duration;
+      if (info.currentTime != null && time) time.current = info.currentTime;
       if (info.currentTime != null && me.length && me.live) {
         const part = Math.min(2, Math.floor((info.currentTime / me.length) * 3));
         if (part !== me.part) { me.part = part; onStill(stillOf(trailer.id, STILLS[part])); }
@@ -50,7 +52,7 @@ export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHu
     // A trailer that never starts leaves the artwork on the screen.
     const late = window.setTimeout(() => { if (!me.live) skip(); }, 17_000);
     return () => { window.removeEventListener("message", listen); window.clearInterval(knock); window.clearTimeout(late); if (me.live) onLive(false); };
-  }, [trailer, onLive, onStill, onHushed, onHeard]);
+  }, [trailer, onLive, onStill, onHushed, onHeard, time]);
 
   useEffect(() => {
     if (!live || asking) return;
@@ -58,7 +60,7 @@ export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHu
     if (sound && state.current.muted === false) return;
     if (sound) { state.current.louder = Date.now(); state.current.told = true; }
     state.current.say?.({ event: "command", func: sound ? "unMute" : "mute", args: [] });
-    if (sound) state.current.say?.({ event: "command", func: "setVolume", args: [70] });
+    if (sound) state.current.say?.({ event: "command", func: "setVolume", args: [100] });
   }, [asking, live, sound]);
 
   useEffect(() => {
@@ -67,8 +69,22 @@ export function Trailer({ trailers, sound, paused, asking, onLive, onStill, onHu
     state.current.say?.({ event: "command", func: paused ? "pauseVideo" : "playVideo", args: [] });
   }, [live, paused]);
 
+  // The host's trailer is everybody's trailer: the same second, running or not.
+  const followed = follow?.since || 0;
+  useEffect(() => {
+    if (!live || !follow) return;
+    const spot = follow.at + (follow.reel === 1 ? (Date.now() - follow.since) / 1000 : 0);
+    const goal = state.current.length ? spot % state.current.length : spot;
+    if (Math.abs(goal - (time?.current || 0)) > 1.5) state.current.say?.({ event: "command", func: "seekTo", args: [goal, true] });
+  }, [followed, live]);
+
   if (!trailer) return null;
+  // The film's own picture has to cover the screen, and trailers of wide films carry
+  // black bars inside their 16:9. So the player grows until only the bars fall outside.
+  const shape = film || 16 / 9;
+  const across = shape >= 16 / 9 ? `max(100cqw, ${(shape * 100).toFixed(2)}cqh)` : `max(177.78cqh, ${(177.78 / shape).toFixed(2)}cqw)`;
+  const size = { width: `calc(${across} * 1.014)`, height: `calc(${across} * 0.5704 + 240px)` };
   const id = encodeURIComponent(trailer.id);
   const options = new URLSearchParams({ autoplay: 1, mute: 1, controls: 0, loop: 1, playlist: trailer.id, playsinline: 1, rel: 0, disablekb: 1, fs: 0, iv_load_policy: 3, cc_load_policy: 0, enablejsapi: 1, origin: window.location.origin });
-  return <iframe key={trailer.id} ref={node} className="af-room__trailer" data-live={live || undefined} data-asking={asking || undefined} src={`${HOST}/embed/${id}?${options}`} title="Trailer" tabIndex={-1} allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />;
+  return <iframe key={trailer.id} ref={node} className="af-room__trailer" style={size} data-live={live || undefined} data-asking={asking || undefined} src={`${HOST}/embed/${id}?${options}`} title="Trailer" tabIndex={-1} allow="autoplay; encrypted-media" referrerPolicy="strict-origin-when-cross-origin" />;
 }

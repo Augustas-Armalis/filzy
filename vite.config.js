@@ -17,6 +17,10 @@ import {
   AFILM_AUTHOR,
   AFILM_ICONS,
   AFILM_IMAGE,
+  COPYRIGHT,
+  MAKER_META,
+  MAKER_SCHEMA,
+  OWNED_BY,
   SITE_NAME,
   SITE_URL,
 } from "./src/content/seoCatalog.js";
@@ -186,6 +190,7 @@ function breadcrumbItems(page) {
 
 function structuredData(page) {
   const graph = [
+    MAKER_SCHEMA,
     {
       "@type": "Organization",
       "@id": `${SITE_URL}/#organization`,
@@ -193,6 +198,7 @@ function structuredData(page) {
       url: `${SITE_URL}/`,
       logo: { "@type": "ImageObject", url: `${SITE_URL}/branding/Filzy.svg` },
       sameAs: ["https://www.instagram.com/filzy.site/"],
+      parentOrganization: { "@id": MAKER_SCHEMA["@id"] },
     },
     {
       "@type": "WebSite",
@@ -202,6 +208,7 @@ function structuredData(page) {
       description: "Direct file transfer, local file conversion, media compression, and source-aware media extraction.",
       publisher: { "@id": `${SITE_URL}/#organization` },
       inLanguage: "en",
+      ...OWNED_BY,
     },
   ];
 
@@ -215,8 +222,8 @@ function structuredData(page) {
       dateModified: page.dateModified,
       mainEntityOfPage: absoluteUrl(page.path),
       image: DEFAULT_SOCIAL_IMAGE,
-      author: { "@id": `${SITE_URL}/#organization` },
       publisher: { "@id": `${SITE_URL}/#organization` },
+      ...OWNED_BY,
     });
   } else if (page.type === "collection") {
     graph.push({
@@ -247,7 +254,7 @@ function structuredData(page) {
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
       publisher: { "@id": `${SITE_URL}/#organization` },
-      ...(page.author && { author: { "@type": "Organization", name: page.author }, creator: { "@type": "Organization", name: page.author } }),
+      ...OWNED_BY,
     });
     if (page.steps?.length) {
       graph.push({
@@ -319,9 +326,8 @@ function renderRouteHtml(template, page, { noindex = false, nofollow = false } =
   html = replaceMeta(html, "name", "twitter:description", page.description);
   html = replaceMeta(html, "name", "twitter:image", page.image ? absoluteUrl(page.image) : DEFAULT_SOCIAL_IMAGE);
   html = replaceMeta(html, "name", "twitter:image:alt", page.heading);
+  for (const [key, value] of Object.entries(MAKER_META)) html = replaceMeta(html, "name", key, value);
   if (page.author) {
-    html = replaceMeta(html, "name", "author", page.author);
-    html = replaceMeta(html, "name", "creator", page.author);
     html = replaceMeta(html, "property", "og:site_name", "AFilm");
     html = replaceMeta(html, "name", "application-name", "AFilm");
     html = replaceMeta(html, "name", "apple-mobile-web-app-title", "AFilm");
@@ -352,7 +358,9 @@ function renderFilmHtml(home, [id, type, name, year, score, genres]) {
     ["name", "twitter:title", title], ["name", "twitter:description", description], ["name", "twitter:image", art], ["name", "twitter:image:alt", name],
   ]) html = replaceMeta(html, attribute, key, value);
   html = html.replace(/<link\b(?=[^>]*\brel=["']canonical["'])[^>]*>/i, `<link rel="canonical" href="${url}" />`);
-  const about = { "@context": "https://schema.org", "@type": type === "tv" ? "TVSeries" : "Movie", name, url, image: art, ...(year && { datePublished: year }), ...(genres && { genre: genres.split(", ") }) };
+  // The page is ours, the film is not, so they are two separate things here.
+  const film = { "@type": type === "tv" ? "TVSeries" : "Movie", name, url, image: art, ...(year && { datePublished: year }), ...(genres && { genre: genres.split(", ") }) };
+  const about = { "@context": "https://schema.org", "@graph": [MAKER_SCHEMA, { "@type": "WebPage", name: `${title} on AFilm`, url, ...OWNED_BY, mainEntity: film }] };
   html = html.replace(/<script\s+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/i, () => `<script type="application/ld+json" data-site-schema>${JSON.stringify(about).replaceAll("<", "\\u003c")}</script>`);
   return html;
 }
@@ -364,7 +372,7 @@ function sitemapXml() {
 
 function rssXml() {
   const items = guidePages.map((page) => `    <item>\n      <title>${escapeHtml(page.heading)}</title>\n      <link>${escapeHtml(absoluteUrl(page.path))}</link>\n      <guid>${escapeHtml(absoluteUrl(page.path))}</guid>\n      <pubDate>${new Date(`${page.datePublished}T00:00:00Z`).toUTCString()}</pubDate>\n      <description>${escapeHtml(page.description)}</description>\n    </item>`).join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>\n    <title>Filzy guides</title>\n    <link>${SITE_URL}/blog</link>\n    <description>Guides to file conversion, compression, transfer, and source quality.</description>\n${items}\n  </channel></rss>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel>\n    <title>Filzy guides</title>\n    <link>${SITE_URL}/blog</link>\n    <description>Guides to file conversion, compression, transfer, and source quality.</description>\n    <copyright>${COPYRIGHT}</copyright>\n${items}\n  </channel></rss>\n`;
 }
 
 function seoStaticPages() {

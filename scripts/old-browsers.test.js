@@ -30,10 +30,17 @@ describe("styles for old browsers", () => {
     expect(css).toContain("html.no-gap .a>*+*{margin-left:12px}");
     expect(css).toContain("html.no-gap .c>*+*{margin-top:6px}");
     expect(css).toMatch(/html\.no-ratio \.b:{1,2}before\{[^}]*padding-top:56\.25%/);
+    expect(css).toContain("html.no-ratio .b>img");
     expect(css).not.toContain("html.no-ratio img");
+    expect(oldCss(".f{aspect-ratio:var(--shape)}")).toMatch(/padding-top:calc\(100% ?\/ ?var\(--shape\)\)/);
   });
   it("leaves no units or queries an old TV cannot read", () => {
     expect(oldCss("@container (max-width: 600px){.a{height:100dvh;width:50cqw;inset:0}}")).not.toMatch(/container|dvh|cqw|inset/);
+  });
+  it("drops container names and never lets a box spill", () => {
+    const css = oldCss(".a{container-type:size;overflow:clip;color:#123456}");
+    expect(css).not.toContain("container");
+    expect(css).toContain("overflow:hidden");
   });
   it("translates the styles inside a script", () => {
     const code = oldText("(x=document.createElement(\"style\")).textContent='@layer a{.q{inset:0}}';");

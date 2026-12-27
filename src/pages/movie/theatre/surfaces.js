@@ -60,6 +60,8 @@ export function createShared() {
     uFilm: { value: new Vector4(0, 0, 1, 1) },
     // How far the browser blurs it, in the same pixels.
     uFilmBlur: { value: 1 },
+    // The polished floor in front of the screen: half its width, its height, how far it goes.
+    uPolished: { value: new Vector3(1, 0, 0) },
     // How strongly light bounces from wall to wall.
     uBounce: { value: 0 },
     // 1 while the picture moves. Walls only know stills of it, so they show its
@@ -214,6 +216,7 @@ const FRAGMENT = /* glsl */ `
   uniform vec4 uFilm;
   uniform float uFilmBlur;
   uniform float uBounce;
+  uniform vec3 uPolished;
   // How much of the blurred film arrives at this spot of the window, 0 to 1.
   float bell(float x) { float s = sign(x); x = abs(x); float t = 1.0 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108))); t *= t; return s * (1.0 - 1.0 / (t * t)); }
   float reaches(vec2 p) {
@@ -466,6 +469,13 @@ const FRAGMENT = /* glsl */ `
         vec2 hit = vAt.xy - past.xy * (vAt.z / past.z);
         if (abs(hit.x) < uScreen.x * 0.5 && abs(hit.y - uScreen.z) < uScreen.y * 0.5) { there = 1.0; rays = uRays; }
       }
+      // The film's mirror image lies below the canvas as well. Whatever stands in front
+      // of the polished floor keeps it covered, or the floor would shine through the chairs.
+      if (uLive * (1.0 - uMirror) > 0.0 && past.y < -0.001) {
+        vec2 on = cameraPosition.xz + past.xz * ((cameraPosition.y - uPolished.y) / -past.y);
+        float covers = (1.0 - smoothstep(uPolished.x, uPolished.x + 0.6, abs(on.x))) * step(-0.4, on.y) * (1.0 - smoothstep(uPolished.z, uPolished.z + 2.5, on.y));
+        rays *= 1.0 - covers * step(uPolished.y + 0.03, vAt.y);
+      }
       light *= 1.0 - rays;
       shine *= mix(1.0, house.r > 0.0 ? 1.0 : 0.0, rays);
     }
@@ -650,7 +660,7 @@ export function spillOver(shared) {
         vec2 beyond = max(abs(vec2(hit.x, hit.y - uScreen.z)) - uScreen.xy * 0.5, 0.0);
         float far = length(beyond) / uScreen.y;
         if (far <= 0.0) discard;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.34 * exp(-far * 16.0) + 0.4 * exp(-far * 5.0)) * uLive * uPresence);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, (0.3 * exp(-far * 18.0) + 0.13 * exp(-far * 6.0)) * uLive * uPresence);
       }`,
     uniforms: pick(shared, ["uLive", "uPresence", "uScreen"]),
   });
@@ -679,13 +689,15 @@ export function beam(shared) {
   return new ShaderMaterial({
     ...additive,
     side: DoubleSide,
-    vertexShader: "attribute float along; uniform vec3 uScreen; varying float vAlong; varying vec3 vAt; void main() { vAlong = along; vAt = position; if (along > 0.5) vAt.xy = vec2(sign(position.x) * uScreen.x * 0.5, uScreen.z + sign(position.y - uScreen.z) * uScreen.y * 0.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0); }",
-    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; uniform float uTime; varying float vAlong; varying vec3 vAt;
+    vertexShader: "attribute float along; attribute float edge; uniform vec3 uScreen; varying float vAlong; varying float vEdge; varying vec3 vAt; void main() { vAlong = along; vEdge = edge; vAt = position; if (along > 0.5) vAt.xy = vec2(sign(position.x) * uScreen.x * 0.5, uScreen.z + sign(position.y - uScreen.z) * uScreen.y * 0.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0); }",
+    fragmentShader: `uniform vec3 uZone[6]; uniform float uGlow; uniform float uPresence; uniform float uTime; varying float vAlong; varying float vEdge; varying vec3 vAt;
       void main() {
         vec3 tint = (uZone[0] + uZone[1] + uZone[2] + uZone[3] + uZone[4] + uZone[5]) / 6.0;
         float smoke = 0.7 + 0.3 * sin(vAt.x * 1.3 + uTime * 0.21 + sin(vAt.z * 0.6 - uTime * 0.13) * 2.0);
         float fade = pow(1.0 - vAlong, 2.4) * smoothstep(0.0, 0.03, vAlong);
         fade *= smoothstep(2.0, 15.0, distance(cameraPosition, vAt)); // Nothing hard-edged when you fly through it.
+        float off = vEdge / max(vAlong, 0.001);
+        fade *= (1.0 - off * off) * 1.4; // Light in dust has no corners.
         gl_FragColor = vec4(tint * fade * smoke * uGlow * uPresence * 0.035, 0.0);
       }`,
     uniforms: pick(shared, ["uZone", "uGlow", "uPresence", "uTime", "uScreen"]),

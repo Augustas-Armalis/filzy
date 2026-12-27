@@ -1,6 +1,9 @@
 import { useEffect, useMemo } from "react";
 import {
   AFILM_ICONS,
+  MAKER_META,
+  MAKER_SCHEMA,
+  OWNED_BY,
   SITE_ICONS,
   DEFAULT_SOCIAL_IMAGE,
   SITE_NAME,
@@ -75,6 +78,7 @@ export function toolJsonLd({ name, description, path, steps = [] }) {
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
       publisher: { "@id": `${SITE_URL}/#organization` },
+      ...OWNED_BY,
     },
   ];
   const breadcrumb = breadcrumbJsonLd(path, name);
@@ -104,8 +108,8 @@ export function articleJsonLd(page) {
         dateModified: page.dateModified,
         mainEntityOfPage: absoluteUrl(page.path),
         image: DEFAULT_SOCIAL_IMAGE,
-        author: { "@id": `${SITE_URL}/#organization` },
         publisher: { "@id": `${SITE_URL}/#organization` },
+        ...OWNED_BY,
       },
       breadcrumb,
     ].filter(Boolean),
@@ -149,6 +153,7 @@ function withSiteEntities(jsonLdText) {
   return JSON.stringify({
     "@context": "https://schema.org",
     "@graph": [
+      MAKER_SCHEMA,
       {
         "@type": "Organization",
         "@id": `${SITE_URL}/#organization`,
@@ -156,6 +161,7 @@ function withSiteEntities(jsonLdText) {
         url: `${SITE_URL}/`,
         logo: { "@type": "ImageObject", url: `${SITE_URL}/branding/Filzy.svg` },
         sameAs: ["https://www.instagram.com/filzy.site/"],
+        parentOrganization: { "@id": MAKER_SCHEMA["@id"] },
       },
       {
         "@type": "WebSite",
@@ -165,6 +171,7 @@ function withSiteEntities(jsonLdText) {
         description: "Direct file transfer, local file conversion, media compression, and source-aware media extraction.",
         publisher: { "@id": `${SITE_URL}/#organization` },
         inLanguage: "en",
+        ...OWNED_BY,
       },
       ...pageGraph,
     ],
@@ -224,10 +231,7 @@ export function useSeo({
     setMeta("name", "twitter:description", description);
     setMeta("name", "twitter:image", image);
     setMeta("name", "twitter:image:alt", imageAlt);
-    for (const key of ["author", "creator"]) {
-      if (author) setMeta("name", key, author);
-      else document.head.querySelector(`meta[name="${key}"]`)?.remove();
-    }
+    for (const [key, value] of Object.entries(MAKER_META)) setMeta("name", key, value);
     if (type === "article") {
       setMeta("property", "article:published_time", datePublished);
       setMeta("property", "article:modified_time", dateModified);

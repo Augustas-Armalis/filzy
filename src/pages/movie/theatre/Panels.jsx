@@ -39,7 +39,7 @@ function Dial({ label, value, disabled, onChange }) {
   );
 }
 
-export function RoomPanel({ feel, onFeel, move, moveNote, onMove, onFly, touch, boom, boomNote, onBoom, onClose }) {
+export function RoomPanel({ led = false, feel, onFeel, move, moveNote, onMove, onFly, touch, boom, boomNote, onBoom, onClose }) {
   const change = (name) => (value) => onFeel({ ...feel, [name]: value });
   const sound = <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Big speakers and deep bass, moving with you. Chrome shows its sharing bar while it is on" : touch ? "Phones and tablets do not let a page touch the film's sound" : "Works in Chrome or Edge on a computer")} on={boom} disabled={!CINEMA} onChange={onBoom} />;
   return (
@@ -48,7 +48,7 @@ export function RoomPanel({ feel, onFeel, move, moveNote, onMove, onFly, touch, 
       {boom && <Dial label="Bass" value={feel.bass} onChange={change("bass")} />}
       {boom && <Dial label="Loudness" value={feel.power} onChange={change("power")} />}
       <Toggle label="Film light" note="The film lights the seats, walls and floor" on={feel.glow} disabled={!feel.room} onChange={change("glow")} />
-      <Dial label="House lights" value={feel.lights} disabled={!feel.room} onChange={change("lights")} />
+      <Dial label="House lights" value={feel.lights} disabled={!feel.room || led} onChange={change("lights")} />
       {move != null && <Toggle label={`Look by moving the ${handheld()}`} note={moveNote || "Turn it like a window into the hall"} on={move} disabled={!feel.room} onChange={onMove} />}
       {onFly && <button type="button" className="af-panel__row" onClick={onFly}><span>Fly around<small>The film keeps playing</small></span><Move3d {...icon} size={20} /></button>}
       <Toggle label="Cinema hall" note="Off leaves only the film" on={feel.room} onChange={change("room")} />
@@ -101,7 +101,7 @@ export function PremierePanel({ premiere, room, row, length, now, copied, people
           {others.length > 12 && <li>and {others.length - 12} more</li>}
         </ul>
       )}
-      <p className="af-panel__small">{room.name}, row {rowLetter(row)}. Friends who open the link sit down beside you. You see and hear each other, and the film runs for everyone at once. {premiere?.party && !hosting ? "The host starts and pauses it." : "You start and pause it for everyone, at any time."} Names and voices only pass through, nothing is saved.</p>
+      <p className="af-panel__small">{room.name}, row {rowLetter(row)}. Friends who open the link sit down beside you. You see and hear each other, and the film runs for everyone at once. {premiere?.party && !hosting ? "The host runs the film, the trailer and the lights." : "You run the film, the trailer, the lights and the countdown for everyone."} Names and voices only pass through, nothing is saved.</p>
       <div className="af-panel__actions">
         <button type="button" className="af-button is-primary" disabled={!active && late} onClick={() => onShare(active ? premiere.at : at)}>{copied ? <Check {...icon} /> : <Share2 {...icon} />}<span aria-live="polite">{copied ? "Link copied" : !active && late ? "Pick a later time" : "Share link"}</span></button>
         {active && <button type="button" className="af-button" onClick={onCancel}>End it for me</button>}

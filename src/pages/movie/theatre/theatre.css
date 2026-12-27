@@ -14,15 +14,11 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__slate[data-off] { opacity: 0; }
 .af-room__slate > .af-art { position: absolute; inset: 0; transition: opacity 900ms ease; }
 .af-room__slate[data-dim] > .af-art { opacity: 0.34; }
-.af-room__slate:has(.af-room__count) > .af-art { opacity: 0.3; }
-.af-room__trailer { position: absolute; top: 50%; left: 50%; width: max(100%, 177.78cqh); min-width: 100%; height: calc(max(56.25cqw, 100cqh) + 240px); border: 0; opacity: 0; transform: translate(-50%, -50%); transition: opacity 1200ms ease; }
+.af-room__trailer { position: absolute; top: 50%; left: 50%; max-width: none; border: 0; opacity: 0; transform: translate(-50%, -50%); transition: opacity 1200ms ease; }
 .af-room__trailer[data-live] { opacity: 1; }
 /* The player itself takes the tap that turns its sound on. */
 .af-room__trailer[data-asking] { pointer-events: auto; }
 .af-room__guard.is-asking, .af-room:has(.is-asking) :is(.af-room__canvas, .af-room__rays, .af-room__gloss, .af-room__halo) { pointer-events: none !important; }
-.af-room__count { position: relative; display: grid; place-content: center; justify-items: center; gap: 10px; color: #fff; animation: af-fade 900ms ease both; }
-.af-room__count span { color: var(--soft); font-size: 40px; font-weight: 500; }
-.af-room__count b { font-size: 200px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
 [data-step="seats"] .af-seats { max-height: 21cqh; }
 /* These two blur whatever the browser has drawn below them, the playing film included. */
 .af-room__rays { position: absolute; inset: 0; pointer-events: none; -webkit-backdrop-filter: blur(var(--far, 200px)) brightness(1.5); backdrop-filter: blur(var(--far, 200px)) brightness(1.5); }
@@ -90,8 +86,6 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__rooms i { --metre: 2px; display: grid; place-items: center; width: calc(var(--w) * var(--metre)); height: calc(var(--h) * var(--metre)); border-radius: 2px; background: rgba(255, 255, 255, 0.24); color: #fff; font-size: 11.5px; font-style: normal; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: none; transition: background-color 240ms ease, color 240ms ease; }
 .af-room__rooms [aria-pressed="true"] { color: #fff !important; }
 .af-room__rooms [aria-pressed="true"] i { background: #fff; color: #000; }
-.af-room__ratio { position: absolute; inset: auto 0 2cqw; z-index: 2; text-align: center; color: #fff; font-size: 2.1cqw; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1; text-shadow: 0 0 0.3cqw rgba(0, 0, 0, 0.7), 0 0 1.6cqw rgba(0, 0, 0, 0.7); animation: af-fade 600ms ease 500ms both; }
-@media (max-width: 760px), (max-height: 480px) { .af-room__ratio { font-size: 3.4cqw; } }
 
 .af-room__name p { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .af-price { color: #fff; white-space: nowrap; }
@@ -152,12 +146,10 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-lift button { display: grid; width: 60px; height: 60px; place-items: center; border-radius: 50%; background: rgba(0, 0, 0, 0.5); touch-action: none; }
 .af-lift button:active { background: #fff; color: #000; }
 .af-room__tip { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); left: max(20px, env(safe-area-inset-left)); margin: 0 !important; font-size: 14px; line-height: 44px; animation: af-fade 400ms ease both; }
-.af-room__throw { position: absolute; right: max(26px, env(safe-area-inset-right)); bottom: max(150px, calc(env(safe-area-inset-bottom) + 150px)); display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.16) !important; color: #fff !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-.af-room__throw:active { background: rgba(255, 255, 255, 0.3) !important; }
 .af-room__tip.is-asking { top: auto; bottom: 50%; left: 50%; padding: 0 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.78); color: #fff; font-weight: 500; white-space: nowrap; pointer-events: none; transform: translate(-50%, 50%); }
 .af-room__reel { position: absolute; top: calc(max(18px, env(safe-area-inset-top) + 8px) + 52px); right: max(14px, env(safe-area-inset-right)); display: flex; }
 .af-room__reel.is-low { position: absolute; z-index: 1; top: 84px; right: max(10px, env(safe-area-inset-right)); }
-.af-room__land { position: absolute; top: max(18px, calc(env(safe-area-inset-top) + 8px)); right: max(20px, env(safe-area-inset-right)); height: 44px; padding: 0 18px !important; border-radius: 12px; background: #fff !important; color: #000 !important; font-weight: 600 !important; }
+.af-room__land { position: absolute; top: max(14px, calc(env(safe-area-inset-top) + 8px)); right: max(16px, env(safe-area-inset-right)); display: grid; width: 48px; height: 48px; place-items: center; border-radius: 50%; background: #fff !important; color: #000 !important; font-weight: 600 !important; }
 .af-room__icon[aria-pressed="true"]:is(.is-switch:not(:has(.lucide-lightbulb)), :has(.lucide-mic)) { background: #fff !important; color: #000 !important; }
 
 /* Watching together: how many are here, your microphone, and who just came in. */
@@ -199,8 +191,10 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 /* Upright phones and narrow windows: one column, everything in thumb's reach. */
 @container (max-aspect-ratio: 1/1) {
   .af-room__top { padding: max(10px, env(safe-area-inset-top)) 12px 60px 16px; }
-  .af-room__party { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 50px); left: 12px; margin: 0; }
-  .af-room__word { top: calc(max(10px, env(safe-area-inset-top)) + 106px); }
+  .af-room__party { gap: 0; margin: 0; }
+  .af-room__film:has(+ .af-room__party) { display: none; }
+  .af-room__top > div { gap: 0; }
+  .af-room__word { top: calc(max(10px, env(safe-area-inset-top)) + 112px); }
   .af-room__foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; background: linear-gradient(transparent, #0000008f 40%, #000000d9); padding: 90px 16px max(20px, calc(env(safe-area-inset-bottom) + 8px)); }
   .af-room__foot h2 { font-size: 32px; }
   .af-room__foot p { margin-top: 6px !important; font-size: 15px; }
@@ -235,7 +229,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 /* On a phone the words sit below the hall's own buttons, and "Stand up" at the top changes the seat. */
 @media (pointer: coarse) { .is-cinema .af-notice { top: calc(env(safe-area-inset-top) + 72px); } }
 /* With friends in, the row of people sits under the top bar on a phone: notes go below it. */
-@media (pointer: coarse) { .is-cinema:has(.af-room__party) .af-notice { top: calc(max(10px, env(safe-area-inset-top)) + 106px); } }
+@media (pointer: coarse) { .is-cinema:has(.af-host) .af-notice { top: calc(max(10px, env(safe-area-inset-top)) + 106px); } }
 @media (max-width: 760px) { .is-cinema .af-chrome__seat { display: none; } }
 @media (max-width: 440px) { .is-cinema .af-chrome__time i { display: none; } }
 
@@ -249,3 +243,55 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 @media (pointer: coarse) { .af-panel { background: #0b0b0b; } .af-chrome__row kbd { display: none; } }
 @container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__reel.is-low { top: auto; right: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(50%); } }
 @container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-room__foot { background: linear-gradient(transparent, #000000a6 55%, #000000d1); } }
+
+/* The host runs the show for everyone. The others see the same row as a sign. */
+.af-host { position: absolute; top: max(18px, env(safe-area-inset-top)); left: 50%; display: inline-flex; height: 44px; align-items: center; gap: 2px; padding: 0 4px; border-radius: 22px; background: rgba(12, 12, 12, 0.72); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); white-space: nowrap; transform: translateX(-50%); animation: af-fade 320ms ease both; }
+.af-host.is-sign { gap: 12px; padding: 0 16px 0 8px; pointer-events: none; }
+.af-host:not(:has(button, .af-host__who)) { padding: 0 8px; }
+.af-host i { display: grid; place-items: center; }
+.af-host .is-off { opacity: 0.4; }
+.af-host__who { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.af-host__who .af-face { width: 28px; height: 28px; }
+.af-host__who svg { position: absolute; top: -8px; left: 8px; color: #ffd257; fill: #ffd257; }
+.af-host__who em { max-width: 110px; overflow: hidden; font-style: normal; font-weight: 500; text-overflow: ellipsis; }
+.af-host__button { display: grid; width: 40px; height: 36px; place-items: center; border-radius: 18px; transition: background-color 160ms ease, opacity 200ms ease, transform 160ms var(--out); }
+.af-host__button.is-main { background: #fff !important; color: #000 !important; }
+.af-host__button:active, .af-host__wait:active { transform: scale(0.94); }
+.af-host__wait { height: 36px; padding: 0 14px !important; border-radius: 18px; font-weight: 500 !important; transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-host__clock { min-width: 46px; padding: 0 10px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.af-host__clock.is-near { font-size: 19px; }
+
+/* What you can throw, by your right thumb or beside its key. */
+.af-room__tray { position: absolute; top: 50%; right: max(16px, env(safe-area-inset-right)); display: grid; gap: 2px; padding: 4px; border-radius: 28px; background: rgba(12, 12, 12, 0.6); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); pointer-events: auto !important; transform: translateY(-50%); animation: af-fade 320ms ease both; }
+.af-room__tray button { position: relative; display: grid; width: 48px; height: 48px; place-items: center; border-radius: 24px; transition: background-color 160ms ease, transform 160ms var(--out); }
+.af-room__tray button:active { background: #fff; color: #000; transform: scale(0.92); }
+.af-room__tray kbd { position: absolute; right: 5px; bottom: 3px; color: var(--quiet); font: inherit; font-size: 10px; font-weight: 600; }
+.af-room__ui:has(.af-lift) .af-room__tray { top: auto; right: max(28px, env(safe-area-inset-right)); bottom: calc(max(34px, calc(env(safe-area-inset-bottom) + 22px)) + 148px); transform: none; }
+[data-step="seats"] .af-room__tray { top: 34%; }
+
+/* The film is already on: one press joins it with sound. */
+.af-room__knock { position: absolute; top: 50%; left: 50%; display: inline-flex; height: 56px; align-items: center; gap: 12px; margin: 0; padding: 0 26px 0 20px; border-radius: 28px; background: #fff; color: #000; font-size: 17px; font-weight: 600; white-space: nowrap; transform: translate(-50%, -50%); animation: af-fade 320ms ease both; }
+.af-room__tip.is-brief { animation: af-hint 4.5s ease both; }
+@container (max-width: 1100px) and (min-aspect-ratio: 1/1) { .af-host { top: calc(max(18px, env(safe-area-inset-top)) + 52px); } .af-room__word { top: calc(max(18px, env(safe-area-inset-top)) + 108px); } }
+/* On its side a phone has no height for both, so what you throw lies flat over the lift. */
+@container (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .af-host { top: max(8px, env(safe-area-inset-top)); }
+  .af-room__film:has(+ .af-room__party) { display: none; }
+  .af-room__word { top: calc(max(8px, env(safe-area-inset-top)) + 54px); }
+  .af-room__tray button { width: 42px; height: 42px; }
+  [data-step="seats"] .af-room__tray { top: 46%; right: auto; left: max(16px, env(safe-area-inset-left)); }
+  .af-room__ui:has(.af-lift) .af-room__tray { right: calc(max(26px, env(safe-area-inset-right)) + 76px); bottom: max(34px, calc(env(safe-area-inset-bottom) + 22px)); }
+}
+/* Signs instead of words where a finger does the work. */
+@media (pointer: coarse) {
+  .af-room__back { width: 44px; justify-content: center; padding: 0 !important; }
+  .af-room__back span, .af-room__here em { display: none; }
+}
+@media (hover: hover) and (pointer: fine) { .af-host__button:not(.is-main):hover, .af-host__wait:hover, .af-room__tray button:hover { background: rgba(255, 255, 255, 0.16); } }
+/* What a friend does is told under the player's own notice, never over it. */
+.af-stage:has(.af-notice) .af-room__word { margin-top: 60px; }
+@container (max-aspect-ratio: 1/1) {
+  .af-host { top: calc(max(10px, env(safe-area-inset-top)) + 54px); }
+  .af-stage:has(.af-host) .af-notice { top: calc(max(10px, env(safe-area-inset-top)) + 108px); }
+}
+@container (max-height: 480px) and (min-aspect-ratio: 1/1) { .af-host__who em { max-width: 84px; } .af-host__clock { padding: 0 4px; } }

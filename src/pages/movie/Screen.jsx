@@ -136,9 +136,33 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   const focusFrame = useCallback((force = false) => {
     // A remote speaks to the page, never to the frame.
     if (tv) return;
+    // In the hall W A S D and throwing belong to the page, at any moment of the film.
+    if (step && force !== true) return;
     if (appleTouch || covered || (step && step !== "watch") || (jammed.current && force !== true) || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
     frame.current.focus({ preventScroll: true });
   }, [covered, step]);
+
+  // Vidup changes its volume with its own keys only. The hall lends them out for a moment.
+  const lent = useRef(0);
+  const takeBack = useCallback(() => {
+    window.clearTimeout(lent.current);
+    lent.current = 0;
+    if (frame.current && document.activeElement === frame.current) { frame.current.blur(); window.focus(); }
+  }, []);
+  const lend = useCallback((time = 1600) => {
+    if (tv || appleTouch) return;
+    focusFrame(true);
+    window.clearTimeout(lent.current);
+    lent.current = window.setTimeout(takeBack, time);
+  }, [focusFrame, takeBack]);
+  useEffect(() => {
+    if (!step) return undefined;
+    // The film's frame may take the keys by itself. In the hall it gives them back.
+    const away = () => window.setTimeout(() => { if (!lent.current) takeBack(); }, 0);
+    takeBack();
+    window.addEventListener("blur", away);
+    return () => { window.removeEventListener("blur", away); window.clearTimeout(lent.current); lent.current = 0; };
+  }, [step, takeBack]);
 
   const wake = useCallback(() => {
     setChrome(true);
@@ -180,14 +204,19 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
   }, []);
 
   const pause = useCallback(() => { window.clearTimeout(queue.current.timer); setPhase("held"); setNotice(""); }, []);
+  // Somebody else runs the film: a press on play or a skip tells who, and changes nothing.
+  const [led, setLed] = useState(null);
+  const follow = useCallback((tell) => setLed(() => tell), []);
   const toggle = useCallback(() => {
+    if (led) { led(); wake(); return; }
     if (["playing", "loading", "queued"].includes(live.current.phase)) pause();
     else open(live.current.time);
     wake();
-  }, [open, pause, wake]);
+  }, [led, open, pause, wake]);
 
   // Quick repeated skips add up and reopen the film once.
   const seek = useCallback((time) => {
+    if (led) { led(); wake(); return; }
     const limit = live.current.duration ? live.current.duration - 5 : Number.POSITIVE_INFINITY;
     const target = Math.max(0, Math.min(limit, time));
     pendingSeek.current = target;
@@ -195,14 +224,14 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     window.clearTimeout(seekTimer.current);
     seekTimer.current = window.setTimeout(() => { pendingSeek.current = null; open(target); }, 450);
     wake();
-  }, [open, wake]);
+  }, [led, open, wake]);
   // Reopening the frame carries this press along, which is what allows sound.
   // Where Safari blocks that, and for a volume at zero, only the keys can help.
   const toggleSound = useCallback(() => {
-    if (!soundAllowed || volumeOff || (safari && audible)) { setNotice("sound"); focusFrame(true); return; }
+    if (!soundAllowed || volumeOff || (safari && audible)) { setNotice("sound"); if (step) lend(6000); else focusFrame(true); return; }
     if (live.current.phase === "held") { setSource((current) => ({ ...current, quiet: audible })); setAudible(!audible); return; }
     open(live.current.time, { quiet: audible });
-  }, [audible, focusFrame, open, volumeOff]);
+  }, [audible, focusFrame, lend, open, step, volumeOff]);
   const skip = useCallback((seconds) => seek((pendingSeek.current ?? live.current.time) + seconds), [seek]);
 
   const leaveFullscreen = useCallback(() => {
@@ -357,7 +386,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
       }
       live.current.time = time;
       if (duration) live.current.duration = duration;
-      if (announced.current !== null && announced.current !== `${soundOn}${data.data.volume}`) wake();
+      if (announced.current !== null && announced.current !== `${soundOn}${data.data.volume}`) { wake(); if (lent.current) lend(); }
       announced.current = `${soundOn}${data.data.volume}`;
       setAudible(soundOn);
       if (pendingSeek.current == null) setClock({ time, duration: live.current.duration });
@@ -380,7 +409,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [details.title, media, next, onProgress, source.sequence, wake]);
+  }, [details.title, lend, media, next, onProgress, source.sequence, wake]);
 
   useEffect(() => {
     setSlow(false);
@@ -424,6 +453,8 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
       const action = {
         Space: toggle, KeyK: toggle, KeyF: toggleFullscreen, KeyC: () => open(live.current.time, { captions: !source.captions }),
         ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), KeyM: toggleSound,
+        // The first press hands the keys over, the next ones turn the volume.
+        ...(step ? { ArrowUp: () => lend(), ArrowDown: () => lend() } : null),
       }[event.code];
       if (!action) return;
       event.preventDefault();
@@ -436,7 +467,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     window.addEventListener("keydown", press);
     window.addEventListener("pointerup", release);
     return () => { window.removeEventListener("keydown", press); window.removeEventListener("pointerup", release); };
-  }, [adoptFullscreen, covered, focusFrame, immersive, open, skip, source.captions, toggle, toggleFullscreen, toggleSound]);
+  }, [adoptFullscreen, covered, focusFrame, immersive, lend, open, skip, source.captions, step, toggle, toggleFullscreen, toggleSound]);
 
   // For the live count: which film is on, not who watches it.
   useEffect(() => {
@@ -503,7 +534,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {cinema && Theatre && (
           <Theatre
             stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
-            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
+            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onRest={rest} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
           />
         )}
         <dialog ref={overlay} className="af-overlay" role="presentation" tabIndex={-1} onPointerDown={adoptFullscreen}>
@@ -543,7 +574,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
           <div className="af-chrome">
             <div className="af-chrome__seek">
               <input
-                type="range" min="0" max={Math.max(1, Math.floor(clock.duration))} step="1" value={Math.floor(shownTime)} disabled={!clock.duration}
+                type="range" min="0" max={Math.max(1, Math.floor(clock.duration))} step="1" value={Math.floor(shownTime)} disabled={!clock.duration || Boolean(led)}
                 style={{ "--ratio": ratio }} aria-label="Position" aria-valuetext={`${formatRuntime(shownTime)} of ${formatRuntime(clock.duration)}`}
                 onChange={(event) => { setScrub(Number(event.target.value)); wake(); }}
                 onPointerUp={(event) => { seek(Number(event.currentTarget.value)); setScrub(null); }}
@@ -552,11 +583,13 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
               {scrub != null && <output style={{ "--ratio": ratio }}>{formatRuntime(scrub)}</output>}
             </div>
             <div className="af-chrome__row">
-              <button type="button" onClick={act(toggle)} aria-label={resting ? "Play" : "Pause"} data-tip={resting ? "Play (Space)" : "Pause (Space)"}>{resting ? <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" /> : <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
-              <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" data-tip="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
-              <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" data-tip="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
-              {next && <button type="button" onClick={act(onNext)} aria-label="Next episode" data-tip="Next episode"><SkipForward {...icon} size={20} /></button>}
-              <div className="af-sound" onPointerEnter={(event) => { if (event.pointerType === "mouse") focusFrame(); }}>
+              {!led && <>
+                <button type="button" onClick={act(toggle)} aria-label={resting ? "Play" : "Pause"} data-tip={resting ? "Play (Space)" : "Pause (Space)"}>{resting ? <Play size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" /> : <Pause size={22} fill="currentColor" strokeWidth={0} aria-hidden="true" />}</button>
+                <button type="button" onClick={act(() => skip(-10))} aria-label="Back 10 seconds" data-tip="Back 10 seconds (←)"><RotateCcw {...icon} size={20} /><small>10</small></button>
+                <button type="button" onClick={act(() => skip(10))} aria-label="Forward 10 seconds" data-tip="Forward 10 seconds (→)"><RotateCw {...icon} size={20} /><small>10</small></button>
+              </>}
+              {next && !led && <button type="button" onClick={act(onNext)} aria-label="Next episode" data-tip="Next episode"><SkipForward {...icon} size={20} /></button>}
+              <div className="af-sound" onPointerEnter={(event) => { if (event.pointerType === "mouse") { if (step) lend(60_000); else focusFrame(); } }} onPointerLeave={() => { if (step) takeBack(); }}>
                 <button type="button" className={cn("af-chrome__sound", !audible && "is-off")} onClick={act(toggleSound)} aria-label={audible ? "Mute" : "Unmute"} data-tip={`${audible ? "Mute" : "Unmute"} (M)`}>{audible ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}<kbd>M</kbd></button>
                 {/* Vidup takes its volume from its own keys only, so this shows the level and the keys. */}
                 {volume != null && !touchOnly && <span className="af-sound__level" role="img" aria-label={`Volume ${audible ? volume : 0}%, change it with the up and down arrow keys`}><b>{audible ? volume : 0}%</b><em>keys</em><kbd>↑</kbd><kbd>↓</kbd></span>}

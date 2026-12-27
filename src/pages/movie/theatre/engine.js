@@ -3,7 +3,8 @@ import { tv } from "@/lib/tv";
 import { buildRoom } from "@/pages/movie/theatre/build";
 import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
-import { Corn, Friends } from "@/pages/movie/theatre/friends";
+import { Friends } from "@/pages/movie/theatre/friends";
+import { Throws } from "@/pages/movie/theatre/throws";
 import { hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
@@ -77,8 +78,9 @@ export class RoomEngine {
     this.corner = new Vector3();
     this.shared.uPixels = { value: 500 };
     this.rooms = new Map();
-    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt", "rays"].map((name) => [name, new Spring(0)]));
+    this.springs = Object.fromEntries(["x", "y", "z", "yaw", "pitch", "lens", "shiftX", "shiftY", "lookYaw", "lookPitch", "house", "glow", "presence", "curtain", "ahead", "people", "openWidth", "openHeight", "openMiddle", "filmWidth", "filmHeight", "hangWidth", "hangHeight", "hangMiddle", "melt", "rays", "kickYaw", "kickPitch"].map((name) => [name, new Spring(0)]));
     this.springs.presence.value = this.springs.presence.goal = 1;
+    this.springs.kickYaw.time = this.springs.kickPitch.time = 0.22;
     this.drifting = false;
     this.flicker = false;
     this.ratio = 1;
@@ -103,8 +105,8 @@ export class RoomEngine {
     this.scene.add(this.opening, this.still, ...this.masks);
     // The friends you watch with, see friends.js.
     this.friends = new Friends(this.shared, { calm, fine: !light });
-    this.corn = new Corn(this.shared);
-    this.scene.add(this.friends.mesh, this.corn.mesh);
+    this.throws = new Throws(this.shared);
+    this.scene.add(this.friends.mesh, this.throws.group);
     this.party = [];
     // What is behind the exit doors, see stadium/doorway.js.
     this.beyond = null;
@@ -136,21 +138,33 @@ export class RoomEngine {
     this.wake();
   }
 
+  // Builds a hall if it is not there yet. The last few stay, older ones make room.
+  ready(room) {
+    if (this.rooms.has(room.key)) return;
+    const built = buildRoom(room, this.shared, !this.light);
+    built.casts = [];
+    built.group.visible = false;
+    built.group.traverse((mesh) => { if (mesh.userData.height) { mesh.layers.enable(1); built.casts.push(mesh); } });
+    this.rooms.set(room.key, built);
+    this.scene.add(built.group);
+    for (const [key, old] of this.rooms) {
+      if (this.rooms.size <= (this.light ? 2 : 6)) break;
+      if (key === this.room?.key || key === room.key) continue;
+      this.scene.remove(old.group);
+      old.group.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
+      this.rooms.delete(key);
+    }
+  }
+
   show(room) {
     this.room = room;
     // Building a hall takes a moment, which says nothing about how fast it draws.
     this.seen = -45; this.slow = 16;
     const { shared } = this;
-    if (!this.rooms.has(room.id)) {
-      const built = buildRoom(room, shared, !this.light);
-      this.rooms.set(room.id, built);
-      this.scene.add(built.group);
-      built.casts = [];
-      built.group.traverse((mesh) => { if (mesh.userData.height) { mesh.layers.enable(1); built.casts.push(mesh); } });
-    }
-    for (const [id, built] of this.rooms) built.group.visible = id === room.id;
-    const { lamps, lampColor, ambient, down, downEdge } = this.rooms.get(room.id);
-    this.seating = this.rooms.get(room.id).seating;
+    this.ready(room);
+    for (const [key, built] of this.rooms) built.group.visible = key === room.key;
+    const { lamps, lampColor, ambient, down, downEdge } = this.rooms.get(room.key);
+    this.seating = this.rooms.get(room.key).seating;
     this.hot = []; this.preview(null);
     this.crowd(this.party);
     shared.uDown.value.set(...down);
@@ -159,7 +173,8 @@ export class RoomEngine {
     shared.uLampColor.value.set(...lampColor);
     shared.uAmbient.value = ambient;
     const { width, height, bottom, middle } = wallOf(room);
-    const { wall } = this.rooms.get(room.id).group.userData;
+    const { wall, floor } = this.rooms.get(room.key).group.userData;
+    shared.uPolished.value.set(floor.half, floor.high, floor.deep);
     this.masks.forEach((mask) => { mask.material = wall; });
     this.opening.scale.set(width, height, 1);
     this.opening.position.set(0, middle, 0);
@@ -169,14 +184,15 @@ export class RoomEngine {
     this.wake();
   }
 
-  // Who sits in this hall with you. Their seats are theirs, no drawn guest stays in them.
-  // A handful of popcorn from somebody's hand. Without a place it leaves from their head.
-  toss(by, from, yaw, pitch) {
+  // Something thrown by somebody, see throws.js. Without a place it leaves from their head.
+  toss(by, from, yaw, pitch, kind = 0, own = false) {
     const start = from || this.friends.where(by);
     if (!start) return;
-    this.corn.toss(start, yaw, pitch, by);
+    this.friends.fling(by, kind);
+    this.throws.toss({ from: start, yaw, pitch, by, kind, own });
     this.wake();
   }
+  // Who sits in this hall with you. Their seats are theirs, no drawn guest stays in them.
   crowd(people) {
     this.party = people;
     if (!this.room) return;
@@ -187,12 +203,19 @@ export class RoomEngine {
     this.wake();
   }
 
-  // The same hall with its screen in another shape.
-  reshape(room) { if (this.room?.id === room.id) { this.room = room; this.wake(); } }
+  // The same hall with its screen in another shape, which can take a taller hall.
+  reshape(room) {
+    if (this.room?.id !== room.id) return;
+    if (this.room.key === room.key) { this.room = room; this.wake(); return; }
+    this.show(room);
+  }
 
   aim({ eye, yaw, pitch, lens, shiftX = 0, shiftY = 0 }, { time = 0.75, instant = false } = {}) {
     const { x, y, z, yaw: turn, pitch: nod, lens: zoom } = this.springs;
     const { shiftX: across, shiftY: up } = this.springs;
+    // On the way down into a seat only the end of the way changes.
+    if (this.glide && !instant) { this.glideTo({ eye, yaw, pitch, lens, shiftX, shiftY }); return; }
+    this.glide = null;
     [[x, eye.x], [y, eye.y], [z, eye.z], [nod, pitch], [zoom, lens], [across, shiftX], [up, shiftY]].forEach(([spring, goal]) => { spring.goal = goal; spring.time = time; });
     turn.goal = shortest(turn.value, yaw);
     turn.time = time;
@@ -211,8 +234,63 @@ export class RoomEngine {
 
   /* Flying. The springs are carried along, so landing glides from right here. */
 
+  /*
+    Down into a seat in one move. The path keeps the speed you came with, stays
+    above the backs of the chairs, turns you to the screen, and only at the end
+    you sit down, sinking into the seat a little and coming back up.
+  */
+  sitDown() {
+    if (this.calm) return;
+    const { springs: s, camera } = this;
+    const speed = this.flight ? this.flight.speed : [0, 0, 0];
+    this.glide = {
+      from: { x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: camera.rotation.y, pitch: camera.rotation.x, lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value },
+      speed, to: null, at: 0, time: 1,
+    };
+    for (const name of ["lookYaw", "lookPitch"]) { s[name].value = 0; s[name].goal = 0; s[name].speed = 0; }
+    this.flight = null; this.drifting = false;
+    this.wake();
+  }
+  glideTo({ eye, yaw, pitch, lens, shiftX, shiftY }) {
+    const { glide } = this;
+    const { from } = glide;
+    if (!glide.to) {
+      const far = Math.hypot(eye.x - from.x, eye.y - from.y, eye.z - from.z);
+      const turn = Math.abs(shortest(from.yaw, yaw) - from.yaw);
+      glide.time = Math.max(1.15, Math.min(2.6, 0.95 + far * 0.055 + turn * 0.22));
+      glide.arc = Math.min(1.5, far * 0.09);
+    }
+    glide.to = { x: eye.x, y: eye.y, z: eye.z, yaw: shortest(from.yaw, yaw), pitch, lens, shiftX, shiftY };
+    this.wake();
+  }
+  down(delta) {
+    const { glide, springs: s } = this;
+    if (!glide?.to) return Boolean(glide);
+    glide.at = Math.min(1, glide.at + delta / glide.time);
+    const { from, to, speed, time, at } = glide;
+    const put = (name, value) => { s[name].value = value; s[name].goal = value; s[name].speed = 0; };
+    // The way across is done a little before you sit.
+    const t = Math.min(1, at / 0.84);
+    const ease = t * t * t * (t * (t * 6 - 15) + 10);
+    const carry = t * (1 - t) ** 3 * 0.84 * time;
+    const sit = Math.max(0, (at - 0.62) / 0.38);
+    const low = 1 - (1 - sit) ** 3;
+    put("x", from.x + (to.x - from.x) * ease + speed[0] * carry);
+    put("z", from.z + (to.z - from.z) * ease + speed[2] * carry);
+    put("y", from.y + (to.y - from.y) * ease + speed[1] * carry + glide.arc * Math.sin(Math.PI * t) ** 2 + 0.34 * ease * (1 - low) - 0.055 * Math.sin(Math.PI * Math.min(1, sit * 1.25)) * sit);
+    put("yaw", from.yaw + (to.yaw - from.yaw) * ease);
+    put("pitch", from.pitch + (to.pitch - from.pitch) * ease - 0.05 * Math.sin(Math.PI * sit) * (1 - sit));
+    for (const name of ["lens", "shiftX", "shiftY"]) put(name, from[name] + (to[name] - from[name]) * ease);
+    if (at === 1) { this.glide = null; for (const name of ["x", "y", "z", "yaw", "pitch"]) put(name, to[name]); }
+    return true;
+  }
+
+  // Something hit you: your head goes with it for a moment.
+  kick(side, up) { this.springs.kickYaw.speed += side; this.springs.kickPitch.speed += up; this.wake(); }
+
   takeOff() {
     const { springs: s, camera } = this;
+    this.glide = null;
     const land = (spring, value) => { spring.value = value; spring.goal = value; spring.speed = 0; };
     land(s.x, camera.position.x); land(s.y, camera.position.y); land(s.z, camera.position.z);
     land(s.yaw, camera.rotation.y); land(s.pitch, camera.rotation.x); land(s.lookYaw, 0); land(s.lookPitch, 0);
@@ -230,6 +308,7 @@ export class RoomEngine {
     this.beyond?.nudge(yaw, pitch);
     this.wake();
   }
+  // Stay where you are, or take the seat you are headed for.
   touchDown() { this.flight = null; this.wake(); }
   fly(delta) {
     const { flight, springs: s } = this;
@@ -403,10 +482,11 @@ export class RoomEngine {
     this.dirty = false;
     for (const spring of Object.values(this.springs)) if (spring.step(delta)) moving = true;
     if (this.fly(delta)) moving = true;
+    if (this.down(delta)) moving = true;
     if (this.beyond?.step(delta)) moving = true;
     if (this.warm(delta)) moving = true;
     if (this.friends.step(delta)) moving = true;
-    if (this.corn.step(delta, this.room, () => this.friends.heads(), (head, kernel) => { this.friends.bonk(head.id); this.onBonk?.(head, kernel.by); })) moving = true;
+    if (this.room && this.throws.step(delta, this.room, this.camera, () => this.friends.heads(), (head, thing) => { this.friends.bonk(head.id, thing); this.onBonk?.(head, thing); }, (thing) => this.onLand?.(thing))) moving = true;
     // People who eat and look around need a moving picture. Not while you watch the film.
     const lively = this.lively > 0 && !this.calm && this.friends.shown && this.springs.presence.value > 0.01 && now - this.lastDrawn > this.lively;
     if (this.coming && this.springs.melt.value === 1) this.settle();
@@ -425,7 +505,7 @@ export class RoomEngine {
   heights() {
     const { renderer, room, above, shared } = this;
     const { x, y, z, w } = shared.uMine.value;
-    const key = [room.id, x, y, z.toFixed(2), w.toFixed(2)].join();
+    const key = [room.key, x, y, z.toFixed(2), w.toFixed(2)].join();
     if (key === this.shaded) return;
     this.shaded = key;
     const { width: wide, height: tall } = room.room;
@@ -439,7 +519,7 @@ export class RoomEngine {
     Object.assign(above, { left: -wide / 2, right: wide / 2, top: depth / 2, bottom: -depth / 2 });
     above.position.set(0, 60, depth / 2);
     above.updateProjectionMatrix(); above.updateMatrixWorld();
-    const { casts } = this.rooms.get(room.id);
+    const { casts } = this.rooms.get(room.key);
     const skins = casts.map((mesh) => mesh.material);
     casts.forEach((mesh) => { mesh.material = mesh.userData.height; });
     renderer.setRenderTarget(this.map);
@@ -474,7 +554,7 @@ export class RoomEngine {
     const t = shared.uTime.value;
     const sway = this.drifting && !this.calm ? 1 : 0;
     camera.position.set(s.x.value + sway * Math.sin(t * 0.11) * 0.35, s.y.value + sway * Math.sin(t * 0.083) * 0.12, s.z.value);
-    camera.rotation.set(Math.max(-1.45, Math.min(1.45, s.pitch.value + s.lookPitch.value)), s.yaw.value + s.lookYaw.value + sway * Math.sin(t * 0.09) * 0.045, 0);
+    camera.rotation.set(Math.max(-1.45, Math.min(1.45, s.pitch.value + s.lookPitch.value + s.kickPitch.value)), s.yaw.value + s.lookYaw.value + s.kickYaw.value + sway * Math.sin(t * 0.09) * 0.045, 0);
     lensUp(camera, { lens: s.lens.value, shiftX: s.shiftX.value, shiftY: s.shiftY.value }, this.size.width / this.size.height);
     settleCamera(camera);
     if (this.beyond?.drawAlone()) return;
@@ -488,9 +568,9 @@ export class RoomEngine {
     shared.uMine.value.w = s.people.value;
     this.seating.people.visible = s.people.value > 0.001;
     this.friends.mesh.visible = s.presence.value > 0.01;
-    this.corn.mesh.visible = this.friends.mesh.visible;
+    this.throws.group.visible = this.friends.mesh.visible;
     // While you fly, your own body flies with you.
-    this.friends.carry(this.flight ? camera.position : null, camera.rotation.y);
+    this.friends.carry(this.flight ? camera.position : null, camera.rotation.y, camera.rotation.x);
     this.seating.sort(camera.position);
     shared.uScreen.value.set(s.openWidth.value, s.openHeight.value, s.openMiddle.value);
     this.heights();
@@ -502,7 +582,7 @@ export class RoomEngine {
     this.onEars?.(camera.position, camera.rotation.y, camera.rotation.x);
   }
 
-  floor() { const { floor } = this.rooms.get(this.room?.id)?.group.userData || {}; return floor && { ...floor, eye: this.camera.position }; }
+  floor() { const { floor } = this.rooms.get(this.room?.key)?.group.userData || {}; return floor && { ...floor, eye: this.camera.position }; }
 
   // Where the film lies in the window, for the light it throws.
   frameFilm(s) {
@@ -547,7 +627,7 @@ export class RoomEngine {
     this.canvas.removeEventListener("webglcontextrestored", this.restored);
     this.scene.traverse((node) => { node.geometry?.dispose(); node.material?.dispose?.(); });
     this.map?.dispose();
-    this.friends.dispose();
+    this.friends.dispose(); this.throws.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

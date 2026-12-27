@@ -4,7 +4,7 @@ import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter } from "three";
   Sixteen silly faces, drawn here line by line, and what else makes a friend look
   like nobody else: skin, shirt and something on the head. One number holds it all.
 */
-export const HATS = 9;
+export const HATS = 12;
 const SKINS = [[0.72, 0.45, 0.31], [0.55, 0.3, 0.18], [0.3, 0.15, 0.085], [0.82, 0.58, 0.43], [0.12, 0.058, 0.035], [0.64, 0.38, 0.22], [0.78, 0.5, 0.38], [0.9, 0.6, 0.06], [0.27, 0.55, 0.14], [0.42, 0.22, 0.12]];
 const SHIRTS = [[0.62, 0.05, 0.05], [0.04, 0.16, 0.55], [0.8, 0.42, 0.03], [0.03, 0.32, 0.17], [0.36, 0.08, 0.5], [0.68, 0.66, 0.6], [0.8, 0.13, 0.32], [0.03, 0.36, 0.45], [0.05, 0.05, 0.06]];
 const HAIRS = [[0.02, 0.014, 0.01], [0.09, 0.04, 0.015], [0.5, 0.33, 0.08], [0.4, 0.07, 0.02], [0.55, 0.55, 0.52], [0.03, 0.2, 0.6], [0.7, 0.08, 0.36], [0.05, 0.4, 0.2]];

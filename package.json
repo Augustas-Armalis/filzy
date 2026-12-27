@@ -1,6 +1,7 @@
 {
   "name": "filzy",
   "private": true,
+  "author": "Varkių Entertainment",
   "version": "0.1.0",
   "type": "module",
   "homepage": "https://filzy.site",

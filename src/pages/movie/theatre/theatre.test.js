@@ -182,7 +182,7 @@ describe("premiere links", () => {
   });
   it("ignores broken links and repairs bad rooms and rows", () => {
     for (const bad of ["", "?at=", "?at=tomorrow", "?at=20260231T1200Z", "?at=20301227T1930Z", "?at=20261227T2560Z"]) expect(parsePremiere(bad, now)).toBeNull();
-    expect(parsePremiere("?at=20261227T1930Z&room=x&row=Z", now)).toEqual({ at, room: "vilnia", row: 12 });
+    expect(parsePremiere("?at=20261227T1930Z&room=x&row=Z", now)).toEqual({ at, room: "vilnia", row: 13 });
     expect(parsePremiere("?at=20261227T1930Z&room=noir&row=%3Cb%3E", now)).toEqual({ at, room: "noir", row: 4 });
     expect(timeOf(stampOf(at))).toBe(at);
   });
@@ -223,13 +223,21 @@ describe("a screen that changes shape", () => {
   const ratios = CUTS.filter(({ ratio }) => ratio);
   it.each(ROOMS)("stays inside the wall and stands on the same line: $name", (room) => {
     for (const { ratio } of ratios) {
-      const [wall, screen] = [wallOf(room), screenOf(fitRoom(room, 0, ratio))];
+      const cut = fitRoom(room, 0, ratio);
+      const [wall, screen] = [wallOf(cut), screenOf(cut)];
       expect(screen.width / screen.height).toBeCloseTo(ratio);
       expect(screen.width).toBeLessThanOrEqual(wall.width + 1e-9);
       expect(screen.height).toBeLessThanOrEqual(wall.height + 1e-9);
       expect(screen.bottom).toBeCloseTo(wall.bottom);
-      expect(wall.bottom + wall.height).toBeLessThan(room.room.height);
+      expect(wall.bottom + wall.height).toBeLessThan(cut.room.height);
     }
+  });
+  it("keeps the whole width in every hall, and a hall that fits around it", () => {
+    for (const room of ROOMS.filter(({ fixed }) => !fixed)) for (const { ratio } of ratios) expect(screenOf(fitRoom(room, 0, ratio)).width).toBeCloseTo(screenOf(room).width);
+    const imax = fitRoom(roomById("colossus"), 0, 1.85);
+    // The size of the largest permanent cinema screen there is.
+    expect([screenOf(imax).width, Math.round(screenOf(imax).height)]).toEqual([38.8, 21]);
+    expect(imax.name).toBe("IMAX");
   });
   it("only the first hall takes the film's shape by itself", () => {
     expect(ROOMS.map((room) => fitRoom(room, 2.37).aspect)).toEqual([2.39, 1.43, 2.39, 1.85]);
