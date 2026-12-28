@@ -53,23 +53,6 @@ export function toHall(door, { x, y, z }) {
   return { x: door.x + x * cos + z * sin, y: door.y + y, z: door.z - x * sin + z * cos };
 }
 
-// The door a ray meets, and how far along the ray. Its sign counts as well.
-const SPARE = 0.22;
-export function doorAt(doors, origin, direction) {
-  let best = null;
-  for (const door of doors) {
-    const from = toDoor(door, origin);
-    const to = toDoor(door, { x: origin.x + direction.x, y: origin.y + direction.y, z: origin.z + direction.z });
-    const way = to.z - from.z;
-    if (from.z <= 0 || way > -0.0001) continue;
-    const far = -from.z / way;
-    const [x, y] = [from.x + (to.x - from.x) * far, from.y + (to.y - from.y) * far];
-    if (Math.abs(x) > door.width / 2 + SPARE || y < -0.1 || y > door.height + 0.55) continue;
-    if (!best || far < best.far) best = { door, far };
-  }
-  return best;
-}
-
 export function nearest(doors, at) {
   let best = null;
   for (const door of doors) {

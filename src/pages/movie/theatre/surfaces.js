@@ -62,6 +62,7 @@ export function createShared() {
     uFilmBlur: { value: 1 },
     // How much brighter both blurs make it, measured in the browser, see .af-room__rays.
     uFilmLift: { value: 1 },
+    uFilmFade: { value: 1 },
     uFilmAside: { value: 0 },
     uFilmRoom: { value: new Vector2(1, 1) },
     // The polished floor in front of the screen: half its width, its height, how far it goes.
@@ -220,6 +221,7 @@ const FRAGMENT = /* glsl */ `
   uniform vec4 uFilm;
   uniform float uFilmBlur;
   uniform float uFilmLift;
+  uniform float uFilmFade;
   uniform float uFilmAside;
   uniform vec2 uFilmRoom;
   uniform float uBounce;
@@ -522,7 +524,11 @@ const FRAGMENT = /* glsl */ `
     if (rays > 0.0) {
       float white = dot(tone, vec3(0.4, 0.45, 0.15)) * bare * (1.0 + rim * uSheen * 3.0) * occlusion + gleam * mix(1.0, occlusion, 0.75);
       white += (white > 0.0 ? 0.0007 * uGlow * air : 0.0);
-      through = min(finish(vec3(white)).g / max(there, 0.03), 0.9) * rays * calm;
+      // The film's light comes in whole steps, and red, green and blue step at different places:
+      // on a dark wall those are coloured lines that crawl along with the film. Grain breaks them up.
+      float wide = finish(vec3(white)).g;
+      wide += (hash(gl_FragCoord.xy + 19.3) + hash(gl_FragCoord.xy + 47.1) - 1.0) * 4.0 / 255.0 * smoothstep(0.0, 0.03, wide);
+      through = clamp(wide / max(there, 0.03), 0.0, 0.9) * rays * calm * uFilmFade;
     }
     gl_FragColor = vec4(finish(color) * (1.0 - through), 1.0 - through);
   }

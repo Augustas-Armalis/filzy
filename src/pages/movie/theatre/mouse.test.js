@@ -28,6 +28,23 @@ describe("the mouse while you fly", () => {
     expect(onEscape).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the pointer alone while you drag a slider in a menu", async () => {
+    hold.take(); await settle();
+    vi.advanceTimersByTime(3000);
+    refuse = true; focus = false; window.dispatchEvent(new Event("blur")); lock(null);
+    vi.advanceTimersByTime(500); focus = true; window.dispatchEvent(new Event("focus")); await settle();
+    expect(hold.state).toBe("loose");
+    refuse = false;
+    const slider = document.body.appendChild(document.createElement("input"));
+    slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    vi.advanceTimersByTime(5000); await settle();
+    expect(hold.state).toBe("loose");
+    expect(onEscape).not.toHaveBeenCalled();
+    hold.take(); await settle();
+    expect(hold.state).toBe("held");
+    slider.remove();
+  });
+
   it("keeps flying through another window and holds the mouse again on the way back", async () => {
     hold.take(); await settle();
     vi.advanceTimersByTime(3000);

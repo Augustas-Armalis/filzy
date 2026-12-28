@@ -5,7 +5,7 @@ import { plainZones } from "@/pages/movie/theatre/colors";
 import { multiply } from "@/pages/movie/theatre/projection";
 import { Friends } from "@/pages/movie/theatre/friends";
 import { Throws } from "@/pages/movie/theatre/throws";
-import { boothView, hallDepth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
+import { boothView, hallDepth, inBooth, keepInside, seatView, wallOf } from "@/pages/movie/theatre/rooms";
 import { createSheet } from "@/pages/movie/theatre/sheet";
 import { createShared, LAMPS, opening, pictured, surface } from "@/pages/movie/theatre/surfaces";
 
@@ -64,6 +64,8 @@ export function deviceTier() {
 // pixels. A second row of them joins in when you turn away and only a slice of the
 // film is left in the window.
 export const LIFT = 2.1;
+// The film's light when the screen has just left the picture, as much as its last sliver gave.
+const FAINT = 0.3;
 export const blurOf = ({ width, height }, sharp = globalThis.devicePixelRatio || 1) => {
   const cap = 515 / Math.max(1, sharp);
   const goal = Math.max(130, Math.min(740, Math.hypot(width, height) * 0.27));
@@ -255,6 +257,8 @@ export class RoomEngine {
     this.wake();
   }
 
+  // In your seat with the mouse held: the dot works as it does while you fly.
+  gaze(on) { if (Boolean(this.gazing) === on) return; this.gazing = on; this.gazed = null; this.gazedAt = 0; this.wake(); }
   // A drag moves the view straight away, letting go eases it out.
   look(yaw, pitch, { held = false, time = 0.12 } = {}) {
     const { lookYaw, lookPitch } = this.springs;
@@ -337,7 +341,6 @@ export class RoomEngine {
     const { springs: s } = this;
     s.yaw.goal = s.yaw.value += yaw;
     s.pitch.goal = s.pitch.value = Math.max(-1.45, Math.min(1.45, s.pitch.value + pitch));
-    this.beyond?.nudge(yaw, pitch);
     this.wake();
   }
   // Closer or wider while you fly, with two fingers or the wheel.
@@ -361,7 +364,6 @@ export class RoomEngine {
   fly(delta) {
     const { flight, springs: s } = this;
     if (!flight) return false;
-    if (this.beyond?.carry(delta)) { this.onFly?.(); return true; }
     const pace = (this.beyond?.pace || (this.booth ? 3.4 : 7.5)) / Math.max(1, Math.hypot(flight.side, flight.up, flight.ahead));
     const [sin, cos] = [Math.sin(s.yaw.value), Math.cos(s.yaw.value)];
     const wanted = [(flight.side * cos - flight.ahead * sin) * pace, flight.up * pace * 0.8, (-flight.side * sin - flight.ahead * cos) * pace];
@@ -370,8 +372,9 @@ export class RoomEngine {
     const from = { x: s.x.value, y: s.y.value, z: s.z.value };
     const to = { x: from.x + flight.speed[0] * delta, y: from.y + flight.speed[1] * delta, z: from.z + flight.speed[2] * delta };
     const keep = keepInside(this.room, to, this.beyond?.away ? null : from);
-    const upstairs = Math.max(from.z, keep.z) > hallDepth(this.room) - 0.79;
-    const next = this.beyond && (this.beyond.away || !upstairs) ? this.beyond.inside(from, to, keep, delta) : keep;
+    // The exit doors at the back are right below the booth's window, so where you are decides, not how deep.
+    const upstairs = !this.beyond?.away && inBooth(this.room, to, from);
+    const next = this.beyond && !upstairs ? this.beyond.inside(from, to, keep, delta) : keep;
     for (const name of ["x", "y", "z"]) { s[name].value = next[name]; s[name].goal = next[name]; s[name].speed = 0; }
     this.onFly?.();
     return Math.hypot(...flight.speed) > 0.01 || Boolean(flight.side || flight.up || flight.ahead);
@@ -436,7 +439,7 @@ export class RoomEngine {
     false for fingers, which point at nothing until they tap.
   */
   under(x = this.size?.width / 2, y = this.size?.height / 2) {
-    if (!this.size || !this.flight || this.beyond?.away || !this.screen) return null;
+    if (!this.size || !(this.flight || this.gazing) || this.beyond?.away || !this.screen) return null;
     if (this.booth) {
       this.aimRay(x, y);
       const key = this.desk?.pick(this.ray, this.reach);
@@ -458,21 +461,29 @@ export class RoomEngine {
   hold({ id, where }, value) { (where === "desk" ? this.desk : this.sheet)?.hold(id, value); this.wake(); }
   along({ id, where }, x = this.size.width / 2, y = this.size.height / 2) {
     this.aimRay(x, y);
-    return where === "desk" ? this.desk?.along(id, this.ray) : this.sheet.along(this.onWall(x, y));
+    return where === "desk" ? this.desk?.along(id, this.ray) : this.sheet.along(id, this.onWall(x, y));
   }
-  look() {
+  // How a slider lies in the window, from its low end to its high one, in pixels.
+  track({ id, where }) {
+    const ends = where === "desk" ? this.desk?.ends(id) : this.sheet.ends(id);
+    if (!ends) return null;
+    const [a, b] = ends.map((end) => end.project(this.camera));
+    return [((b.x - a.x) / 2) * this.size.width, ((a.y - b.y) / 2) * this.size.height];
+  }
+  watchDot() {
     const now = performance.now();
     const { sheet, camera } = this;
     const { openWidth, openHeight, openMiddle } = this.springs;
-    const flying = Boolean(this.flight) && !this.beyond?.away && this.screen;
+    const flying = Boolean(this.flight || this.gazing) && !this.beyond?.away && this.screen;
     if (flying && !this.booth) { sheet.place(camera, { width: openWidth.value, bottom: openMiddle.value - openHeight.value / 2 }, camera.aspect < 1); sheet.mesh.updateMatrixWorld(); }
     const hit = flying && this.cursor !== false ? this.under(...(this.cursor || [])) : null;
     const { x, y } = this.cursor ? { x: this.cursor[0] * 0.002, y: this.cursor[1] * 0.002 } : { x: camera.rotation.y, y: camera.rotation.x };
     const moved = Math.abs(x - (this.gazed?.[0] ?? 9)) + Math.abs(y - (this.gazed?.[1] ?? 9)) > 0.0015;
-    if (moved) { this.gazed = [x, y]; this.gazedAt = now; }
+    // A head that turns back to the film by itself asks for nothing.
+    if (moved) { this.gazed = [x, y]; if (!this.settling) this.gazedAt = now; }
     const live = this.told?.running;
     const [on, near] = [hit && hit.where !== "desk" && hit.where !== "window", hit?.where === "sheet"];
-    const want = Boolean(flying && !this.booth && !this.bare && (this.holding || this.told?.wait || now < (this.called || 0) || (this.cursor === false ? !live : on && (!live || near || now - this.gazedAt < 2400))));
+    const want = Boolean(flying && !this.booth && !this.bare && (!this.idle || this.told?.wait) && (this.holding || this.told?.wait || now < (this.called || 0) || (on && live && !this.told.playing) || (this.cursor === false ? !live : on && (!live || near || now - this.gazedAt < 2400))));
     sheet.want(want);
     // A still picture is not drawn again by itself, so somebody has to look at the clock.
     window.clearTimeout(this.lapse);
@@ -491,12 +502,6 @@ export class RoomEngine {
     return this.ray.ray;
   }
   pick(x, y) { if (!this.size) return null; this.aimRay(x, y); return this.seating.pick(this.ray); }
-  // The exit door at this spot, unless a seat stands in front of it.
-  pickDoor(x, y) {
-    if (!this.size || !this.beyond) return null;
-    const ray = this.aimRay(x, y);
-    return this.beyond.at(ray, this.seating.reach(this.ray));
-  }
   // Where a line from here through the window meets the wall of the screen, in metres.
   onWall(x, y) {
     const { origin, direction } = this.aimRay(x, y);
@@ -674,7 +679,7 @@ export class RoomEngine {
     settleCamera(camera);
     if (this.beyond?.drawAlone()) return;
     camera.updateMatrixWorld();
-    this.look();
+    this.watchDot();
     // Seen from the hall the booth is only a glow behind its window.
     const upstairs = this.room && !this.beyond?.away ? camera.position.z - hallDepth(this.room) : -99;
     shared.uBooth.value = 0.1 + 0.9 * Math.max(0, Math.min(1, (upstairs + 3.5) / 3.5));
@@ -710,23 +715,28 @@ export class RoomEngine {
     const { camera, shared, canvas, size } = this;
     const [across, up, at] = [s.openWidth.value / 2, Math.min(s.openHeight.value, this.filmed?.height || Infinity) / 2, s.openMiddle.value];
     const { x: w, y: h } = { x: canvas.width, y: canvas.height };
-    let [left, right, low, high, seen] = [Infinity, -Infinity, Infinity, -Infinity, 0];
+    let [left, right, low, high, seen, off] = [Infinity, -Infinity, Infinity, -Infinity, 0, 9];
     // A few points along the edges, so a screen half behind you still counts.
     for (let i = 0; i <= 8; i += 1) for (let j = 0; j <= 4; j += 1) {
       this.corner.set(-across + (across * i) / 4, at - up + (up * j) / 2, 0).applyMatrix4(camera.matrixWorldInverse);
       if (this.corner.z > -0.2) continue;
       this.corner.applyMatrix4(camera.projectionMatrix);
+      off = Math.min(off, Math.max(Math.abs(this.corner.x), Math.abs(this.corner.y)) - 1);
       const [x, y] = [Math.max(0, Math.min(w, (this.corner.x * 0.5 + 0.5) * w)), Math.max(0, Math.min(h, (this.corner.y * 0.5 + 0.5) * h))];
       left = Math.min(left, x); right = Math.max(right, x); low = Math.min(low, y); high = Math.max(high, y); seen += 1;
     }
     // With the screen out of sight the film shines from behind the whole picture instead, see layout() in Theatre.jsx.
     this.behind = !seen || right - left < w * 0.025 || high - low < h * 0.025;
     this.aside = 0;
+    // It starts faint there and grows as you turn on, so the walls never change from one moment to the next.
+    const turned = Math.max(0, Math.min(1, off / 0.9));
+    shared.uFilmFade.value = FAINT + (1 - FAINT) * turned * turned * (3 - 2 * turned);
     if (this.behind) { shared.uFilmAside.value = 0; shared.uFilm.value.set(w / 2, h / 2, w / 2, h / 2); shared.uFilmRoom.value.set(w, h); shared.uFilmBlur.value = w / 3; shared.uFilmLift.value = 1.1; return; }
     // A sliver of film gives little light, so what there is is turned up.
     const share = ((right - left) * (high - low)) / (w * h);
-    this.boost = Math.max(1, Math.min(10, 0.2 / share));
+    this.boost = Math.max(1, Math.min(7, 0.2 / share));
     this.aside = Math.max(0, Math.min(1, (0.42 - share) / 0.2));
+    shared.uFilmFade.value = 1;
     shared.uFilmAside.value = this.aside;
     shared.uFilmLift.value = LIFT * this.boost;
     shared.uFilmRoom.value.set(w, h);

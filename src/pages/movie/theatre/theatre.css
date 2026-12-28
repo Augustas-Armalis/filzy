@@ -102,10 +102,16 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-room__hint { position: absolute; bottom: max(44px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: var(--soft); font-size: 15px; pointer-events: none; transform: translateX(-50%); animation: af-fade 900ms ease 900ms both; }
 .af-room__dot { position: absolute; z-index: 2; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; opacity: 0.8; transition: transform 160ms var(--out); }
 [data-dot="press"] > .af-room__dot { transform: scale(1.9); }
+/* Nobody moved for a while: only the hall and the film stay, see STILL in Theatre.jsx. */
+.af-room__ui { transition: opacity 260ms ease; }
+[data-idle] :is(.af-room__ui, .af-chrome, .af-swipe) { opacity: 0 !important; transition: opacity 900ms ease !important; }
+[data-idle] :is(.af-room__ui, .af-chrome) * { pointer-events: none !important; }
+[data-idle], [data-idle] * { cursor: none !important; }
 /* Hidden with H, or the crossed out eye: only the hall and the film stay. */
-[data-clear] :is(.af-room__ui, .af-chrome, .af-notice, .af-swipe) { visibility: hidden !important; opacity: 0 !important; }
+[data-clear] :is(.af-chrome, .af-notice, .af-swipe) { visibility: hidden !important; opacity: 0 !important; }
 [data-clear] :is(.af-room__ui, .af-chrome) * { visibility: hidden !important; pointer-events: none !important; }
-[data-clear] .af-room__guard { cursor: none !important; }
+/* The dot stays, it is your pointer. */
+[data-clear] .af-room__ui > .af-room__dot { visibility: visible !important; }
 .af-room__cleared { position: absolute; z-index: 3; bottom: max(40px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: #fff; font-size: 15px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: af-cleared 2600ms ease both; }
 @keyframes af-cleared { 0%, 100% { opacity: 0; } 12%, 76% { opacity: 1; } }
 .af-reels { display: grid; gap: 2px; margin: 12px -10px 8px; }
@@ -331,8 +337,11 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
   over something you can press.
 */
 .is-cinema[data-step="fly"] .af-overlay { pointer-events: none; }
+.is-cinema[data-gaze] .af-overlay { pointer-events: none; }
+.is-cinema[data-gaze] .af-overlay .af-chrome, .is-cinema[data-gaze] .af-overlay .af-notice:not(.is-sound), .is-cinema[data-gaze] .af-notice button, .is-cinema[data-gaze] .af-stage__rest { display: none !important; }
+[data-still="yes"] > .af-room__dot { opacity: 0; }
 .is-cinema[data-step="fly"] .af-overlay .af-chrome, .is-cinema[data-step="fly"] .af-overlay .af-notice, .is-cinema[data-step="fly"] .af-overlay .af-stage__exit, .is-cinema[data-step="fly"] .af-overlay .af-swipe, .is-cinema[data-step="fly"] .af-stage__rest { display: none !important; }
-.af-room__dot { box-shadow: 0 0 0 0 transparent, 0 0 3px rgba(0, 0, 0, 0.5); transition: transform 160ms var(--out), box-shadow 160ms var(--out), background-color 160ms ease; }
+.af-room__dot { box-shadow: 0 0 0 0 transparent, 0 0 3px rgba(0, 0, 0, 0.5); transition: transform 160ms var(--out), box-shadow 160ms var(--out), background-color 160ms ease, opacity 420ms ease; }
 [data-target="on"] > .af-room__dot { background: transparent; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0, 0, 0, 0.4); transform: scale(2.4); }
 [data-target="far"] > .af-room__dot { opacity: 0.45; transform: scale(1.6); }
 /* Whose head that is, while you fly. */

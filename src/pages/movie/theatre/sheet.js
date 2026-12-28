@@ -47,6 +47,7 @@ export function createSheet(anisotropy = 8) {
       const y = 150;
       if (state.may) { put("play", x, y, 132, 120, { icon: state.playing ? "pause" : "play", big: true }); put("back", x + 144, y, 112, 120, { icon: "back" }); put("ahead", x + 260, y, 112, 120, { icon: "ahead" }); x += 384; }
       put("sound", x, y, 112, 120, { icon: state.audible ? "sound" : "mute", dim: !state.audible });
+      if (state.volume != null) put("volume", x + 118, y, 130, 120, { slides: true });
       let end = WIDTH - 60;
       const right = (id, w, more) => { end -= w; put(id, end, y, w - 4, 120, more); };
       right("gear", 112, { icon: "gear" });
@@ -61,7 +62,7 @@ export function createSheet(anisotropy = 8) {
       if (state.may && reels > 1) { put("before", x, y, 112, 112, { icon: "before" }); x += 116; }
       if (state.may && reels) { put("halt", x, y, 112, 112, { icon: state.halted ? "play" : "pause" }); x += 116; }
       if (state.may && reels > 1) { put("next", x, y, 112, 112, { icon: "next" }); x += 116; }
-      if (reels) put("sound", x, y, 112, 112, { icon: state.audible ? "sound" : "mute", dim: !state.audible });
+      if (reels) { put("sound", x, y, 112, 112, { icon: state.audible ? "sound" : "mute", dim: !state.audible }); put("volume", x + 122, y, 230, 112, { slides: true }); }
       if (state.may) { put("booth", WIDTH - 172, y, 112, 112, { icon: "booth" }); put("lights", WIDTH - 288, y, 112, 112, { icon: "lamp", dim: state.lit <= 30 }); }
     }
     return list;
@@ -70,25 +71,33 @@ export function createSheet(anisotropy = 8) {
   function draw() {
     boxes = plan();
     height = HEIGHTS[state.running ? "film" : "trailer"];
-    const ratio = held != null ? held : state.duration ? Math.min(1, state.time / state.duration) : 0;
-    const now = JSON.stringify([boxes, aimed, overAt, down, Math.round(ratio * 1600), Math.floor(state.time || 0), state.duration, state.title, state.reel, state.reels?.[state.reel]?.name, state.why, state.wait]);
+    const seeking = held?.id === "seek" ? held.at : null;
+    const ratio = seeking != null ? seeking : state.duration ? Math.min(1, state.time / state.duration) : 0;
+    const loud = held?.id === "volume" ? held.at : state.audible ? state.volume || 0 : 0;
+    const now = JSON.stringify([boxes, aimed, overAt, down, Math.round(ratio * 1600), Math.round(loud * 100), held?.id, Math.floor(state.time || 0), state.duration, state.title, state.reel, state.reels?.[state.reel]?.name, state.why, state.wait]);
     if (now === key) return;
     key = now;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     slab(ctx, 0, 0, WIDTH, height, 54, "rgba(6,6,6,.86)");
     const over = boxes.find(({ id }) => id === aimed);
-    const label = held != null ? formatRuntime(held * state.duration) : over ? (over.id.startsWith("shape:") ? (over.id === "shape:original" ? "The film's own shape" : `Screen ${over.text}`) : over.slides ? `Jump to ${formatRuntime(overAt * state.duration)}` : over.id === "play" && !state.running ? "" : NAMES[over.id]?.()) : state.wait || "";
+    const label = held ? (seeking != null ? formatRuntime(seeking * state.duration) : `Volume ${Math.round(loud * 100)}%`) : over ? (over.id.startsWith("shape:") ? (over.id === "shape:original" ? "The film's own shape" : `Screen ${over.text}`) : over.id === "volume" ? `Volume ${Math.round(loud * 100)}%` : over.slides ? `Jump to ${formatRuntime(overAt * state.duration)}` : over.id === "play" && !state.running ? "" : NAMES[over.id]?.()) : state.wait || "";
     if (state.running) {
       const [x, w] = [60, WIDTH - 120];
       slab(ctx, x, 86, w, 8, 4, "rgba(255,255,255,.28)");
       slab(ctx, x, 86, Math.max(8, w * ratio), 8, 4, "#fff");
-      if (state.may) { ctx.beginPath(); ctx.arc(x + w * ratio, 90, aimed === "seek" || held != null ? 21 : 14, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); }
-      word(ctx, `${formatRuntime(held != null ? held * state.duration : state.time || 0)} / ${formatRuntime(state.duration || 0)}`, x, 46, 34, "#fff", { align: "left", weight: 600 });
+      if (state.may) { ctx.beginPath(); ctx.arc(x + w * ratio, 90, aimed === "seek" || seeking != null ? 21 : 14, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); }
+      word(ctx, `${formatRuntime(seeking != null ? seeking * state.duration : state.time || 0)} / ${formatRuntime(state.duration || 0)}`, x, 46, 34, "#fff", { align: "left", weight: 600 });
       word(ctx, label || state.title || "", WIDTH - 60, 46, 34, label ? "#fff" : "rgba(255,255,255,.62)", { align: "right", weight: 550, most: 900 });
     } else {
       word(ctx, label || (state.may ? state.reels?.[state.reel]?.name || state.title : state.why) || "", 64, 62, 38, label ? "#fff" : "rgba(255,255,255,.72)", { align: "left", weight: 600, most: WIDTH - 130 });
     }
     for (const { id, x, y, w, h, icon, text, dim, chosen, solid, slides, big } of boxes) {
+      if (id === "volume") {
+        const [my, knob] = [y + h / 2, x + w * loud];
+        slab(ctx, x, my - 4, w, 8, 4, "rgba(255,255,255,.28)");
+        if (loud > 0.02) slab(ctx, x, my - 4, w * loud, 8, 4, "#fff");
+        ctx.beginPath(); ctx.arc(knob, my, id === aimed || held?.id === id ? 21 : 14, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      }
       if (slides) continue;
       const hot = id === aimed;
       if (solid) slab(ctx, x, y, w, h, 28, down === id ? "#cfcfcf" : hot ? "#fff" : "#ececec");
@@ -128,12 +137,23 @@ export function createSheet(anisotropy = 8) {
       const py = (1 - (y - mesh.position.y) / tall) * height;
       if (px < -PAD || px > WIDTH + PAD || py < -PAD || py > height + PAD) return null;
       const box = boxes.find((one) => px >= one.x - 2 && px <= one.x + one.w + 2 && py >= one.y - (one.slides ? 14 : 6) && py <= one.y + one.h + 6);
-      return { id: box?.id || "sheet", works: true, at: this.along({ x }) };
+      return { id: box?.id || "sheet", works: true, at: box?.slides ? this.along(box.id, { x }) : 0 };
     },
-    along({ x }) { const [size] = mesh.userData.size; return Math.max(0, Math.min(1, ((((x - mesh.position.x) / size + 0.5) * WIDTH) - 60) / (WIDTH - 120))); },
+    along(id, { x }) {
+      const box = boxes.find((one) => one.id === id);
+      const [size] = mesh.userData.size;
+      return box ? Math.max(0, Math.min(1, (((x - mesh.position.x) / size + 0.5) * WIDTH - box.x) / box.w)) : null;
+    },
+    // Both ends of a slider in the hall.
+    ends(id) {
+      const box = boxes.find((one) => one.id === id);
+      if (!box) return null;
+      const [size, tall] = mesh.userData.size;
+      return [box.x, box.x + box.w].map((x) => new Vector3(mesh.position.x + (x / WIDTH - 0.5) * size, mesh.position.y + (1 - (box.y + box.h / 2) / height) * tall, mesh.position.z));
+    },
     aim(id, at = 0) { const slides = id === "seek"; if (id === aimed && (!slides || Math.abs(at - overAt) < 0.0005)) return; aimed = id; overAt = slides ? at : 0; draw(); },
     press(id) { down = id; draw(); window.setTimeout(() => { down = ""; draw(); this.onDraw?.(); }, 140); },
-    hold(id, at) { held = at; draw(); },
+    hold(id, at) { held = at == null ? null : { id, at }; draw(); },
     want(on) { wanted = on; },
     step(delta, calm) {
       const goal = wanted ? 1 : 0;

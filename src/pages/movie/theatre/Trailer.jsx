@@ -12,7 +12,7 @@ const HOST = "https://www.youtube-nocookie.com";
 const STILLS = ["hq1", "hq2", "hq3"];
 export const stillOf = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${name}.jpg`;
 
-export function Trailer({ trailer, sound, paused, asking, film = 0, follow, time, onLive, onStill, onHushed, onHeard, onFail }) {
+export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0, follow, time, onLive, onStill, onHushed, onHeard, onFail }) {
   const node = useRef(null);
   const [live, setLive] = useState(false);
   const state = useRef({});
@@ -59,8 +59,11 @@ export function Trailer({ trailer, sound, paused, asking, film = 0, follow, time
     if (sound && state.current.muted === false) return;
     if (sound) { state.current.louder = Date.now(); state.current.told = true; }
     state.current.say?.({ event: "command", func: sound ? "unMute" : "mute", args: [] });
-    if (sound) state.current.say?.({ event: "command", func: "setVolume", args: [100] });
+    if (sound) state.current.say?.({ event: "command", func: "setVolume", args: [loud.current] });
   }, [asking, live, sound]);
+  const loud = useRef(volume);
+  loud.current = volume;
+  useEffect(() => { if (live && sound) state.current.say?.({ event: "command", func: "setVolume", args: [volume] }); }, [volume]);
 
   useEffect(() => {
     if (!live) return;

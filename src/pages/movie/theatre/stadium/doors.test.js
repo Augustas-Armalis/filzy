@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hallDepth, ROOMS, seatPosition, seatsPerRow } from "@/pages/movie/theatre/rooms";
-import { BOWL, DANCER, doorAt, doorsOf, floorBelow, GRAND, heard, isBehind, keepOutside, nearest, PASSAGE, passDoor, ringAt, SCREEN, struck, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
+import { BOWL, DANCER, doorsOf, floorBelow, GRAND, heard, isBehind, keepOutside, nearest, PASSAGE, passDoor, ringAt, SCREEN, struck, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
 
 const halls = ROOMS.map((room) => [room.name, room]);
 
@@ -26,20 +26,10 @@ describe("the exit doors", () => {
     }
   });
 
-  it.each(halls)("%s: a look at a door finds that door, a look past it finds none", (_, room) => {
+  it.each(halls)("%s: the nearest door is the one you stand at", (_, room) => {
     const doors = doorsOf(room);
     for (const door of doors) {
       const origin = toHall(door, { x: 0.8, y: 2, z: 4 });
-      const middle = toHall(door, { x: 0, y: 1.1, z: 0 });
-      const way = { x: middle.x - origin.x, y: middle.y - origin.y, z: middle.z - origin.z };
-      const long = Math.hypot(way.x, way.y, way.z);
-      const direction = { x: way.x / long, y: way.y / long, z: way.z / long };
-      const hit = doorAt(doors, origin, direction);
-      expect(hit.door.id).toBe(door.id);
-      expect(hit.far).toBeCloseTo(long, 5);
-      expect(doorAt(doors, origin, { x: -direction.x, y: -direction.y, z: -direction.z })?.door.id).not.toBe(door.id);
-      expect(doorAt([door], origin, { x: 0, y: 1, z: 0 })).toBeNull();
-      expect(doorAt([door], toHall(door, { x: 0, y: 1, z: -3 }), direction)).toBeNull();
       expect(nearest(doors, origin).door.id).toBe(door.id);
     }
   });

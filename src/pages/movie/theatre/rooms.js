@@ -105,7 +105,7 @@ export function boothOf(room) {
 }
 export const boothView = (room, close = false, tall = false) => { const { high, near } = boothOf(room); return { x: 0, y: high + 0.38, z: near + (tall ? 5.3 : close ? 3.3 : 6.2), yaw: 0, pitch: tall ? -0.44 : close ? -0.5 : -0.26 }; };
 
-function inBooth(room, { x, y, z }, from) {
+export function inBooth(room, { x, y, z }, from) {
   const { near, far, half, floor, top, open, imax, machines, towers, sides, desk } = boothOf(room);
   const wall = near + 0.5;
   const through = (at) => Math.abs(at.x) < open.half - 0.2 && at.y > open.low + 0.15 && at.y < open.high - 0.15;

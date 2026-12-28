@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Object3D, PerspectiveCamera, Scene } from "three";
+import { RoomEngine } from "@/pages/movie/theatre/engine";
 import { roomById, ROOMS } from "@/pages/movie/theatre/rooms";
-import { PASSAGE, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
-import { Doorway, Glide, restingSpot } from "@/pages/movie/theatre/stadium/doorway";
+import { CURTAIN, PASSAGE, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
+import { Doorway } from "@/pages/movie/theatre/stadium/doorway";
 
 const spring = (value) => ({ value, goal: value, speed: 0, time: 1, land() { this.value = this.goal; } });
 function fakeRun() {
@@ -22,10 +23,13 @@ class Show {
 const settle = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); };
 
 describe("a door and what is behind it", () => {
-  let run; let door; let load; let onHome; let onAway;
-  const make = (options = {}) => { run = fakeRun(); load = vi.fn(async () => ({ Show })); onHome = vi.fn(); onAway = vi.fn(); door = new Doorway(run, { load, onHome, onAway, rest: 5000, ...options }); door.enter(ROOMS[0], [0, 1, 2, 3].map(() => new Object3D())); };
-  const play = (seconds) => { for (let i = 0; i < seconds * 60; i += 1) { if (run.flight) door.carry(1 / 60); door.step(1 / 60); } };
+  let run; let door; let load; let onAway; let onHush;
+  const make = (options = {}) => { run = fakeRun(); load = vi.fn(async () => ({ Show })); onHush = vi.fn(); onAway = vi.fn(); door = new Doorway(run, { load, onHush, onAway, rest: 5000, ...options }); door.enter(ROOMS[0], [0, 1, 2, 3].map(() => new Object3D())); };
+  const play = (seconds) => { for (let i = 0; i < seconds * 60; i += 1) door.step(1 / 60); };
   const local = () => toDoor(door.door, door.spot());
+  // Straight ahead with the keys held, in the door's own direction.
+  const fly = (seconds, way = -1) => { for (let i = 0; i < seconds * 60; i += 1) { const from = door.spot(); const at = toDoor(door.door, from); const to = toHall(door.door, { ...at, z: at.z + (way * door.pace) / 60 }); door.put(door.inside(from, to, at.z >= 0 && toDoor(door.door, to).z < 0.2 ? from : to, 1 / 60)); door.step(1 / 60); } };
+  const enterBy = async (id) => { stand(id, 3); play(0.1); await settle(); play(1.2); fly(1); };
   const stand = (id, z) => door.put(toHall(door.doors[id], { x: 0, y: 1.5, z }));
   beforeEach(() => { vi.useFakeTimers(); shows.length = 0; Show.broken = false; make(); });
   afterEach(() => { door.dispose(); vi.useRealTimers(); });
@@ -48,101 +52,98 @@ describe("a door and what is behind it", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("stays shut until everything is ready, then carries you through", async () => {
+  it("stays shut until everything is ready, and never moves you by itself", async () => {
     let ready;
     make({ load: () => new Promise((resolve) => { ready = () => resolve({ Show }); }) });
-    door.go(door.doors[3], "seat");
-    play(8);
+    stand(3, 3); const before = door.spot(); play(4);
     expect(door.swing).toBe(0);
+    ready(); await settle(); play(3);
+    expect(door.swing).toBe(1);
     expect(door.away).toBe(false);
-    expect(local().z).toBeGreaterThan(1);
-    ready(); await settle(); play(34);
-    expect(door.away).toBe(true);
-    expect(onAway).toHaveBeenLastCalledWith(true);
-    expect(door.glide).toBeNull();
-    expect(door.swing).toBe(0);
-    expect(door.isAlone).toBe(true);
-    expect(local().z).toBeLessThan(-40);
-    expect(shows[0].start).toHaveBeenCalled();
+    expect(door.spot()).toEqual(before);
   });
 
-  it("brings you back to your seat, stops at once and lets go after a while", async () => {
-    door.go(door.doors[1], "seat");
-    await settle(); play(36);
-    expect(door.turnBack()).toBe(true);
-    expect(door.turnBack()).toBe(true);
-    play(24);
+  it("is a place you fly in and out of", async () => {
+    await enterBy(3);
+    expect(door.away).toBe(true);
+    expect(onAway).toHaveBeenLastCalledWith(true);
+    fly(2); play(1);
+    expect(door.swing).toBe(0);
+    expect(door.isAlone).toBe(true);
+    expect(onHush).toHaveBeenLastCalledWith(true);
+    fly(8);
+    // The curtain opens for you, and behind it you go on.
+    expect(shows[0].knock).toHaveBeenCalled();
+    expect(local().z).toBeLessThan(-PASSAGE);
+    const there = door.spot(); play(5);
+    expect(door.spot()).toEqual(there);
+    stand(3, -5); play(1.5); fly(1.2, 1);
     expect(door.away).toBe(false);
-    expect(onHome).toHaveBeenCalledWith("seat");
-    run.flight = null;
+    expect(onHush).toHaveBeenLastCalledWith(false);
+    expect(local().z).toBeGreaterThan(0);
+  });
+
+  it.each(ROOMS.flatMap((room) => [0, 1, 2, 3].map((id) => [room.id, id])))("%s: door %i lets you fly in and out with the keys", async (name, id) => {
+    door.enter(roomById(name), [0, 1, 2, 3].map(() => new Object3D()));
+    Object.assign(run, { room: roomById(name), beyond: door });
+    const press = (seconds, turn) => { run.springs.yaw.value = door.doors[id].yaw + turn; run.flight.ahead = 1; for (let i = 0; i < seconds * 60; i += 1) { RoomEngine.prototype.fly.call(run, 1 / 60); door.step(1 / 60); } };
+    stand(id, 3); play(0.1); await settle(); play(1.2);
+    press(1.6, 0);
+    expect(door.away).toBe(true);
+    press(2.4, Math.PI);
+    expect(door.away).toBe(false);
+    expect(local().z).toBeGreaterThan(1);
+  });
+
+  it("does not let you through a curtain that is shut", async () => {
+    await enterBy(2);
+    shows[0].opened = 0; shows[0].knock = vi.fn();
+    fly(12);
+    expect(local().z).toBeCloseTo(-CURTAIN + 2.2, 1);
+  });
+
+  it("brings you back in front of the door on Esc, stops at once and lets go after a while", async () => {
+    const fade = vi.fn(async () => {});
+    make({ fade });
+    await enterBy(1); fly(3);
+    expect(door.turnBack()).toBe(true);
+    expect(door.turnBack()).toBe(true);
+    await settle();
+    expect(door.away).toBe(false);
+    expect(fade).toHaveBeenCalledTimes(2);
+    expect(local().z).toBeGreaterThan(3);
     play(3);
     const [show] = shows;
     expect(door.swing).toBe(0);
     expect(show.stop).toHaveBeenCalled();
-    const steps = show.step.mock.calls.length;
-    play(1);
-    expect(show.step.mock.calls.length).toBe(steps);
-    expect(door.step(1 / 60)).toBe(false);
-    expect(show.dispose).not.toHaveBeenCalled();
+    stand(1, 12); play(0.1);
     vi.advanceTimersByTime(5100);
     expect(show.dispose).toHaveBeenCalledTimes(1);
     expect(door.show).toBeNull();
     expect(run.scene.children).toHaveLength(0);
+    expect(door.turnBack()).toBe(false);
     // And it all works a second time.
-    run.flight = { side: 0, up: 0, ahead: 0, speed: [0, 0, 0] };
-    door.go(door.doors[1], "seat");
-    await settle(); play(36);
+    await enterBy(1);
     expect(load).toHaveBeenCalledTimes(2);
     expect(door.away).toBe(true);
   });
 
-  it("puts a flyer back where they pressed the door", async () => {
-    const before = door.spot();
-    door.go(door.doors[0], "air");
-    await settle(); play(36);
-    door.turnBack(); play(26);
-    const after = door.spot();
-    for (const axis of ["x", "y", "z"]) expect(after[axis]).toBeCloseTo(before[axis], 0);
-    expect(onAway).toHaveBeenLastCalledWith(false);
-    expect(run.flight).toBeTruthy();
-  });
-
   it("does not unload while you are away", async () => {
-    door.go(door.doors[2], "seat");
-    await settle(); play(36);
+    await enterBy(2); fly(2);
     vi.advanceTimersByTime(60_000); play(1);
     expect(shows[0].dispose).not.toHaveBeenCalled();
     expect(door.away).toBe(true);
   });
 
-  it("gives the controls to whoever takes them", async () => {
-    door.go(door.doors[2], "seat");
-    await settle();
-    for (let i = 0; i < 60 * 30 && !(door.away && local().z < -PASSAGE - 3); i += 1) play(1 / 60);
-    run.flight.ahead = 1;
-    expect(door.carry(1 / 60)).toBe(false);
-  });
-
   it("is only a door when its show cannot be had", async () => {
     make({ load: async () => { throw new Error("offline"); } });
-    door.go(door.doors[2], "seat");
-    await settle();
-    expect(onHome).toHaveBeenCalledWith("seat");
-    expect(door.glide).toBeNull();
+    stand(2, 3); play(0.1); await settle(); play(1);
+    expect(door.swing).toBe(0);
     Show.broken = true;
     make();
-    door.go(door.doors[2], "seat");
-    await settle();
+    stand(2, 3); play(0.1); await settle();
     expect(shows.at(-1).dispose).toHaveBeenCalled();
-    expect(onHome).toHaveBeenCalledWith("seat");
-  });
-
-  it("does not wait for ever", () => {
-    make({ load: () => new Promise(() => {}) });
-    door.go(door.doors[2], "seat");
-    play(2);
-    vi.advanceTimersByTime(13_000);
-    expect(onHome).toHaveBeenCalledWith("seat");
+    expect(door.swing).toBe(0);
   });
 
   it("lets go when the hall changes or closes, also halfway through loading", async () => {
@@ -157,27 +158,15 @@ describe("a door and what is behind it", () => {
     expect(shows.slice(1).every((show) => show.dispose.mock.calls.length === 1)).toBe(true);
   });
 
-  it("turns nobody through the air with reduced motion", async () => {
-    const fade = vi.fn(async () => {});
-    make({ calm: true, fade });
-    const before = door.spot();
-    door.go(door.doors[2], "seat");
-    await settle();
+  it("begins without its bang with reduced motion", async () => {
+    make({ calm: true });
+    await enterBy(2);
     expect(door.away).toBe(true);
-    expect(door.glide).toBeNull();
-    expect(fade).toHaveBeenCalledTimes(2);
-    expect(door.turnBack()).toBe(true);
-    await settle();
-    expect(door.away).toBe(false);
-    expect(door.spot()).toEqual(before);
-    expect(shows[0].stop).toHaveBeenCalled();
-    vi.advanceTimersByTime(5100);
-    expect(shows[0].dispose).toHaveBeenCalled();
+    expect(shows[0].skip).toHaveBeenCalled();
   });
 
   it("puts friends behind your door, whichever one they took", async () => {
-    door.go(door.doors[2], "seat");
-    await settle(); play(36);
+    await enterBy(2); fly(8);
     const { x, y, z } = door.spot();
     const said = door.said([x, y, z], run.springs.yaw.value);
     const other = new Doorway(fakeRun(), { load });
@@ -188,21 +177,5 @@ describe("a door and what is behind it", () => {
     for (const axis of ["x", "y", "z"]) expect(theirs[axis]).toBeCloseTo(mine[axis], 0);
     expect(other.friend([1, 2, 3], 0.4)).toEqual({ at: { x: 1, y: 2, z: 3 }, yaw: 0.4 });
     expect(other.friend(null, 0.4)).toEqual({ at: null, yaw: 0.4 });
-  });
-});
-
-describe("the way there", () => {
-  it("waits at the gate and ends softly", () => {
-    const glide = new Glide([{ x: 0, y: 0, z: 10 }, { x: 0, y: 0, z: 4 }, { x: 0, y: 0, z: -10 }], { gate: 1 });
-    let at;
-    for (let i = 0; i < 600; i += 1) at = glide.step(1 / 60, { fast: 6, push: 6, open: false });
-    expect(at.z).toBeCloseTo(4, 1);
-    let last = at.z;
-    for (let i = 0; i < 600 && !glide.done; i += 1) { at = glide.step(1 / 60, { fast: 6, push: 6, open: true }); expect(last - at.z).toBeLessThan(0.2); last = at.z; }
-    expect(glide.done).toBe(true);
-    expect(at.z).toBeCloseTo(-10, 0);
-  });
-  it("stops further away on a narrow screen", () => {
-    expect(restingSpot(0.5, 82).z).toBeGreaterThan(restingSpot(1.8, 62).z);
   });
 });

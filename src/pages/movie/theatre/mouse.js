@@ -33,6 +33,8 @@ export class MouseHold {
     // The film's own frame can take the focus too, that is no reason for anything.
     on(window, "blur", () => { if (!document.hasFocus()) this.missed = performance.now(); });
     on(window, "focus", () => { if (this.wanted && !this.held) this.take(); });
+    // Pressing a button or a slider with a free pointer: it must not be taken away halfway.
+    on(window, "pointerdown", (pressed) => { if (this.wanted && !this.held && pressed.target?.closest?.("button, input, select, a, [role=slider], [role=dialog]")) this.rest(); });
     // A screenshot begins with one of these, and the page never hears the rest of it.
     on(window, "keydown", (pressed) => { if (pressed.key === "Meta" || pressed.metaKey || pressed.key === "PrintScreen") this.missed = performance.now(); });
     on(window, "keyup", (released) => { if (released.key === "Meta" || released.key === "PrintScreen") this.missed = performance.now(); });

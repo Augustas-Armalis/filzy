@@ -1,19 +1,18 @@
-import { CatmullRomCurve3, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3, Vector4 } from "three";
-import { CURTAIN, DANCER, doorAt, doorsOf, floorBelow, GRAND, heard, isBehind, LOBBY, nearest, passDoor, PASSAGE, SCREEN, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
+import { Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3, Vector4 } from "three";
+import { CURTAIN, doorsOf, floorBelow, GRAND, heard, isBehind, LOBBY, nearest, passDoor, PASSAGE, SCREEN, tell, toDoor, toHall } from "@/pages/movie/theatre/stadium/doors";
 
 /*
-  What an exit door does. Until somebody comes close to one or presses it, a door
-  is only a door: nothing is fetched, built or drawn for it. Then show.js is
-  loaded, and the door stays shut until everything behind it is ready, so there is
-  never a loading picture.
+  What an exit door does. Until somebody flies close to one, a door is only a door: nothing
+  is fetched, built or drawn for it. Then show.js is loaded, and the door stays shut
+  until everything behind it is ready, so there is never a loading picture.
 
   Both sides are separate scenes in one canvas. While the door is open the far
   side is drawn first and the near side over it, with the doorway left free. With
   the door shut behind you only the far side is drawn and the hall rests. The film
   is never touched, it plays on in its own frame.
 
-  Behind the door is a long dark passage with a curtain at its end. You are carried
-  to the curtain, it opens, and then you are carried out over the crowd.
+  Behind the door is a long dark passage with a curtain at its end, and behind that the
+  arena. It is one more place to fly in: nothing takes the controls from you.
 */
 const FETCH = 7;
 const OPEN = 3.7;
@@ -23,55 +22,17 @@ const WIDE = 1.8;
 // This close to the door you are drawn on the side you look at, so its frame never cuts the view.
 const SILL = 0.35;
 const REST = 20_000;
-// Where you wait in front of the curtain.
+// This close to the curtain it opens.
 const STOP = -CURTAIN + 7.5;
-const PATIENCE = 12_000;
 const between = (low, high, value) => Math.max(low, Math.min(high, value));
 const FARTHEST = 520;
 // How near and how far a projection reaches. The rest of it stays.
 const depths = (matrix, near, far) => { matrix[10] = -(far + near) / (far - near); matrix[14] = (-2 * far * near) / (far - near); };
-const vector = ({ x, y, z }) => new Vector3(x, y, z);
 const turned = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-/*
-  A way through the air. It speeds up and slows down by itself, and waits at a
-  gate for as long as that is closed.
-*/
-export class Glide {
-  constructor(points, { gate = -1 } = {}) {
-    const clean = points.filter((point, index) => !index || vector(point).distanceTo(vector(points[index - 1])) > 0.05);
-    if (gate >= 0) gate -= points.length - clean.length;
-    this.curve = new CatmullRomCurve3(clean.map(vector), false, "centripetal");
-    this.curve.arcLengthDivisions = 60 * clean.length;
-    const lengths = this.curve.getLengths();
-    this.length = lengths[lengths.length - 1];
-    this.gate = gate < 0 ? -1 : lengths[Math.round((gate / (clean.length - 1)) * (lengths.length - 1))];
-    this.along = 0;
-    this.speed = 0;
-  }
-  at(along) { return this.curve.getPointAt(between(0, 1, along / this.length)); }
-  step(delta, { fast, push, open }) {
-    const end = this.gate >= 0 && !open && this.along <= this.gate ? this.gate : this.length;
-    const left = Math.max(0, end - this.along);
-    const wanted = Math.min(fast, Math.sqrt(2 * push * left));
-    this.speed = wanted < this.speed ? Math.max(wanted, this.speed - push * 2.4 * delta) : Math.min(wanted, this.speed + push * delta);
-    this.along = Math.min(end, this.along + this.speed * delta);
-    if (left < 0.02) this.speed = 0;
-    this.done = this.length - this.along < 0.05;
-    return this.at(this.along);
-  }
-}
-
-// How far from the big screen you stop, so that all of it is in view.
-export function restingSpot(aspect, lens) {
-  const across = Math.tan((lens * Math.PI) / 360) * aspect;
-  const far = between(92, 140, (SCREEN.width * 0.94) / across);
-  return { x: 0, y: (3 + (far - 92) * 0.06) * GRAND, z: (SCREEN.z + far) * GRAND };
-}
-
 export class Doorway {
-  constructor(run, { calm = false, light = false, host, cover, load = () => import("@/pages/movie/theatre/stadium/show"), fade, onAway, onAlone, onHush, onHome, onSound, rest = REST } = {}) {
-    Object.assign(this, { run, calm, light, host, cover, load, fade, onAway, onAlone, onHush, onHome, onSound, rest });
+  constructor(run, { calm = false, light = false, host, cover, load = () => import("@/pages/movie/theatre/stadium/show"), fade, onAway, onAlone, onHush, onSound, rest = REST } = {}) {
+    Object.assign(this, { run, calm, light, host, cover, load, fade, onAway, onAlone, onHush, onSound, rest });
     this.doors = [];
     this.door = null;
     this.show = null;
@@ -79,7 +40,6 @@ export class Doorway {
     this.speed = 0;
     this.away = false;
     this.resting = 0;
-    this.glide = null;
     this.view = new PerspectiveCamera(50, 1, 0.06, 420);
     this.view.rotation.order = "YXZ";
     this.box = new Vector4();
@@ -142,7 +102,6 @@ export class Doorway {
       } catch {
         // Then it is only a door after all.
         made?.dispose();
-        if (this.turn === turn) this.stuck();
       } finally {
         if (this.turn === turn) { this.coming = null; if (this.show && !this.wanted) this.later(); }
         this.run.wake();
@@ -150,17 +109,15 @@ export class Doorway {
     })();
     return this.coming;
   }
-  stuck() { if (this.glide && !this.away) { this.glide = null; this.onHome?.(this.came); } }
   listen() { if (this.air?.state === "suspended") this.air.resume?.()?.catch?.(() => {}); }
   // Shut and left alone for a while: everything behind the door goes.
   later() {
     this.stay();
-    this.resting = window.setTimeout(() => { this.resting = 0; if (this.away || this.wanted || this.glide) this.later(); else this.unload(); }, this.rest);
+    this.resting = window.setTimeout(() => { this.resting = 0; if (this.away || this.wanted) this.later(); else this.unload(); }, this.rest);
   }
   stay() { window.clearTimeout(this.resting); this.resting = 0; }
   unload() {
     this.stay();
-    window.clearTimeout(this.patience);
     this.turn = null;
     this.coming = null;
     this.making = null;
@@ -171,14 +128,11 @@ export class Doorway {
     this.show = null;
     this.air?.close?.()?.catch?.(() => {});
     this.air = null;
-    this.held = false;
     this.whole = null;
     this.hush(false);
     this.swing = 0; this.speed = 0;
     this.wanted = false;
-    this.returning = false;
     this.home = false;
-    this.glide = null;
     this.alone(false);
     this.leave(false);
   }
@@ -211,89 +165,31 @@ export class Doorway {
   }
   leaf(swing) { const leaf = this.door && this.leaves?.[this.door.id]; if (leaf) leaf.rotation.y = this.door.yaw - WIDE * swing; }
 
-  /* Pressing a door, and coming back. */
-
-  at(ray, blocked = Infinity) {
-    if (this.away || this.glide) return null;
-    const hit = doorAt(this.doors, ray.origin, ray.direction);
-    return hit && hit.far < blocked ? hit.door : null;
-  }
-
-  go(door, came) {
-    if (this.away || this.gone) return;
-    this.choose(door);
-    this.came = came;
-    this.from = this.spot();
-    this.free = false;
-    this.looked = 0;
-    this.fetch();
-    if (this.calm) { this.jump(true); return; }
-    const start = this.spot();
-    // As far as the curtain. What comes after it is up to the show, see "onward".
-    const lane = [{ x: 0, y: 1.55, z: 2.7 }, { x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: -14 }, { x: 0, y: 1.6, z: LOBBY - PASSAGE - 1 }, { x: 0, y: 1.7, z: STOP }];
-    const { springs } = this.run;
-    const points = lane.map((point) => toHall(door, point));
-    const far = Math.hypot(points[0].x - start.x, points[0].z - start.z);
-    // Over the heads, not through them.
-    const over = far > 5 ? [{ x: (start.x + points[0].x) / 2, y: Math.max((start.y + points[0].y) / 2 + 0.5, start.y * 0.7 + 0.6), z: (start.z + points[0].z) / 2 }] : [];
-    this.glide = new Glide([start, ...over, ...points], { gate: over.length + 1 });
-    this.home = false;
-    this.held = true;
-    springs.lookYaw.goal = 0; springs.lookPitch.goal = 0;
-    this.patience = window.setTimeout(() => { if (this.glide && !this.show) this.stuck(); }, PATIENCE);
-    this.run.wake();
-  }
-  // Through the open curtain, low over the crowd at first and then up to a good place.
-  onward() {
-    this.held = false;
-    const { size } = this.run;
-    const end = restingSpot(size.width / size.height, this.lens());
-    const points = [toDoor(this.door, this.spot()), { x: 0, y: 2.6, z: -PASSAGE - 2 }, { x: 0, y: 5, z: -PASSAGE - 22 }, { x: 0, y: (5 + end.y) / 2 + 3, z: (end.z - PASSAGE - 22) / 2 }, end];
-    this.glide = new Glide(points.map((point) => toHall(this.door, point)));
-  }
   lens() { const { size } = this.run; return size && size.width < size.height ? 82 : 62; }
 
-  // True if you were behind the door, and are now on the way back.
+  // The quick way home: dark, and you are back in front of the door. True if you were behind it.
   turnBack() {
-    if (!this.away) { if (this.glide) { this.glide = null; window.clearTimeout(this.patience); } return false; }
-    if (this.home) return true;
-    this.home = true;
-    this.free = false;
-    this.held = false;
-    if (this.calm) { this.jump(false); return true; }
-    const { door } = this;
-    const here = toDoor(door, this.spot());
-    const points = [here];
-    if (here.z < -PASSAGE - 40) points.push({ x: here.x * 0.25, y: between(8, 16, here.y), z: -PASSAGE - 28 });
-    for (const point of [{ x: 0, y: 3, z: -PASSAGE - 1 }, { x: 0, y: 1.6, z: LOBBY - PASSAGE - 1 }, { x: 0, y: 1.5, z: -14 }, { x: 0, y: 1.5, z: -1.6 }]) if (point.z > here.z + 0.5) points.push(point);
-    const gate = points.length - 1;
-    points.push({ x: 0, y: 1.5, z: 0.4 }, { x: 0, y: 1.6, z: 2.4 });
-    const path = points.map((point) => toHall(door, point));
-    if (this.came === "air" && this.from) path.push(this.from);
-    this.glide = new Glide(path, { gate });
-    this.run.wake();
+    if (!this.away) return false;
+    if (!this.home) this.goHome();
     return true;
   }
-
-  // With reduced motion nobody is flown anywhere: the picture goes dark and comes back somewhere else.
-  async jump(out) {
-    const { door } = this;
-    this.jumping = true;
-    if (out) { await this.fetch(); if (this.show) await this.show.furnish?.(this.run, this.view)?.catch?.(() => this.unload()); if (!this.show || this.gone) { this.jumping = false; this.onHome?.(this.came); return; } }
+  async goHome() {
+    this.home = true;
     await this.fade?.(0, 1, 240);
-    if (this.gone || !this.show) return;
-    const { springs, size } = this.run;
-    const at = out ? toHall(door, restingSpot(size.width / size.height, this.lens())) : this.from;
-    if (out) this.show.skip();
-    this.put(at);
-    springs.yaw.value = springs.yaw.goal = out ? door.yaw : 0;
-    springs.pitch.value = springs.pitch.goal = out ? 0.08 : 0;
-    this.swing = 0; this.speed = 0;
-    if (!out) this.arrive();
-    else { this.leave(true); springs.lens.land(); this.alone(true); this.show.start(); this.show.skip(); }
-    this.jumping = false;
+    if (this.gone) return;
+    if (this.away) {
+      const { run, door, show } = this;
+      // Far enough from it that it does not open again, and looking into the hall.
+      this.put(toHall(door, { x: 0, y: 1.7, z: 4.8 }));
+      for (const [name, value] of [["yaw", Math.atan2(Math.sin(door.yaw + Math.PI), Math.cos(door.yaw + Math.PI))], ["pitch", 0]]) Object.assign(run.springs[name], { value, goal: value, speed: 0 });
+      if (run.flight) run.flight.speed = [0, 0, 0];
+      this.swing = 0; this.speed = 0; this.leaf(0);
+      this.alone(false); this.hush(false); this.leave(false);
+      show?.stop();
+    }
+    this.home = false;
     this.run.wake();
-    await this.fade?.(1, 0, 320);
+    await this.fade?.(1, 0, 420);
   }
 
   // Through the door, one way or the other.
@@ -303,19 +199,11 @@ export class Doorway {
     const { lens } = this.run.springs;
     lens.goal = away ? this.lens() : 66;
     lens.time = 0.9;
+    // With reduced motion the show has begun already, without its bang.
+    if (away && this.calm) this.show?.skip();
     this.onAway?.(away);
   }
   hush(on) { if (Boolean(this.hushed) === on) return; this.hushed = on; this.onHush?.(on); }
-  // Back in the hall, on the way to your seat.
-  arrive() {
-    this.glide = null;
-    this.home = false;
-    this.returning = false;
-    this.leave(false);
-    this.hush(false);
-    if (this.calm) { this.alone(false); this.show?.stop(); this.later(); }
-    this.onHome?.(this.came);
-  }
   alone(on) {
     if (Boolean(this.isAlone) === on) return;
     this.isAlone = on;
@@ -327,61 +215,6 @@ export class Doorway {
 
   /* Every step of the drawing loop. */
 
-  // Moves you along the way. False when you fly yourself.
-  carry(delta) {
-    const { run, door } = this;
-    if (this.jumping) return true;
-    // At the curtain. It opens, and then it goes on.
-    if (!this.glide && this.held && this.away) {
-      if (this.show?.opened > 0.42) this.onward();
-      else { this.face(toHall(door, { x: 0, y: 3.4, z: -CURTAIN }), delta, 2.2); run.flight.speed = [0, 0, 0]; return true; }
-    }
-    const { glide } = this;
-    if (!glide) return false;
-    const { flight } = run;
-    const here = toDoor(door, this.spot());
-    const outside = here.z < -PASSAGE;
-    // Whoever takes over the controls out there has them.
-    if (this.away && !this.home && (flight.side || flight.up || flight.ahead) && outside) { this.glide = null; return false; }
-    // Slowly out into the dark, and off with the bang.
-    const banged = !this.show || !(this.show.bang < 0.15);
-    let pace = { fast: 6.4, push: 6 };
-    if (outside || (this.away && !this.held && !this.home)) pace = this.home ? { fast: 90, push: 42 } : banged ? { fast: 52, push: 17 } : { fast: 7, push: 3.2 };
-    else if (this.home) pace = { fast: 15, push: 12 };
-    else if (this.away) pace = { fast: 6.9, push: 3.4 };
-    if (!this.away && here.z > 6) pace.fast = 9;
-    // On the way home, slow down in time for the passage.
-    if (outside && this.home) pace.fast = Math.min(pace.fast, Math.sqrt(220 + 2 * 36 * Math.max(0, -PASSAGE - here.z)));
-    const next = glide.step(delta, { ...pace, open: this.swing > 0.62 });
-    this.put(next);
-    if (!this.free) {
-      const show = this.away && !this.home && !this.held;
-      // First the one in the light, then the whole of it.
-      const to = show ? toHall(door, { x: 0, y: (banged ? 13 : 2) * GRAND, z: (banged ? SCREEN.z : DANCER.z) * GRAND }) : glide.at(glide.along + (here.z > 3 || this.home ? 5 : 8));
-      this.face(to, delta, this.home ? 5 : show ? 1.8 : 3.4);
-    }
-    flight.speed = [0, 0, 0];
-    if (glide.done) this.glide = null;
-    return true;
-  }
-  // Turns your head towards a place.
-  face(to, delta, haste) {
-    const { springs } = this.run;
-    const from = this.spot();
-    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
-    if (Math.hypot(dx, dz) < 0.4) return;
-    const ease = 1 - Math.exp(-delta * haste);
-    const yaw = springs.yaw.value + turned(springs.yaw.value, Math.atan2(-dx, -dz)) * ease;
-    const pitch = springs.pitch.value + (between(-0.6, 0.6, Math.atan2(dy, Math.hypot(dx, dz))) - springs.pitch.value) * ease;
-    springs.yaw.value = springs.yaw.goal = yaw; springs.pitch.value = springs.pitch.goal = pitch;
-    springs.yaw.speed = 0; springs.pitch.speed = 0;
-  }
-  // The view was turned by hand.
-  nudge(yaw, pitch) {
-    if (!this.away || this.home || !this.glide) return;
-    this.looked = (this.looked || 0) + Math.hypot(yaw, pitch);
-    if (this.looked > 0.12) this.free = true;
-  }
   // Where a step may take you, near a door and behind it.
   inside(from, to, keep, delta) {
     if (!this.door || !this.show) return keep;
@@ -396,32 +229,24 @@ export class Doorway {
   step(delta) {
     const { run } = this;
     const busy = Boolean((this.making || this.show)?.work?.());
-    if (!this.doors.length || this.jumping) return Boolean(this.jumping) || busy;
+    if (!this.doors.length) return busy;
     const here = this.spot();
     let near = false;
-    if (run.flight && !this.away && !this.glide) {
+    if (run.flight && !this.away) {
       const { door, far } = nearest(this.doors, here);
       near = far < FETCH;
       if (near) { if (!this.swing) this.choose(door); this.fetch(); }
-      if (this.calm && far < 1.7) { this.go(door, "air"); this.from = toHall(door, { x: 0, y: 1.6, z: 3.4 }); return true; }
     }
     const { door, show } = this;
-    if (!door || !show) return Boolean(this.glide) || busy;
+    if (!door || !show) return busy;
     const at = toDoor(door, here);
     const far = Math.hypot(at.x, at.y - door.height / 2, at.z);
 
-    if (this.swing > 0.3 && this.away !== at.z < 0) {
-      if (this.away) this.returning = this.came === "seat";
-      else if (!this.glide) { this.came = "air"; this.from = toHall(door, { x: 0, y: 1.7, z: 3 }); }
-      this.home = false;
-      this.leave(at.z < 0);
-    }
-    if (this.returning && at.z > 0.9) this.arrive();
+    if (this.swing > 0.3) this.leave(at.z < 0);
 
     // Open while somebody comes or goes, shut behind them.
-    if (this.calm) this.wanted = false;
-    else if (this.away) this.wanted = at.z > (this.home ? -22 : -6);
-    else this.wanted = Boolean(this.glide) || this.returning || (Boolean(run.flight) && far < (this.swing > 0.1 ? LEAVE : OPEN));
+    if (this.away) this.wanted = at.z > -6;
+    else this.wanted = Boolean(run.flight) && far < (this.swing > 0.1 ? LEAVE : OPEN);
     const goal = this.wanted ? 1 : 0;
     if (this.swing !== goal || this.speed) {
       this.speed += ((goal - this.swing) * 22 - this.speed * 9.4) * delta;
@@ -432,23 +257,17 @@ export class Doorway {
     }
     const on = this.away || this.swing > 0;
     if (on || this.wanted) this.stay(); else if (!near && !this.resting) this.later();
-    if (!this.calm) this.alone(this.away && this.swing === 0);
-    // The film stops once the door is shut, and is back when you are nearly there.
-    if (this.isAlone && !this.home) this.hush(true);
-    else if (!this.away || (this.home && at.z > -PASSAGE + 4)) this.hush(false);
+    this.alone(this.away && this.swing === 0);
+    // The film stops while the door is shut behind you.
+    this.hush(this.isAlone);
     if (on) {
       show.start();
       // Now that nobody looks at the hall any more there is time for the arena.
       if (this.away && at.z < -2.5 && !this.whole) this.whole = show.furnish?.(run, this.view)?.catch(() => { this.turnBack(); }) || true;
       if (this.away && at.z < STOP + 1.2) show.knock();
-      if (this.away && !this.glide && !this.calm && at.z < -PASSAGE - 12) {
-        // Never quite still, like a camera on a crane.
-        const t = run.shared.uTime.value;
-        this.put({ x: here.x + Math.cos(t * 0.23) * 1.4 * delta, y: here.y + Math.sin(t * 0.37) * 0.8 * delta, z: here.z + Math.sin(t * 0.29) * 1.1 * delta });
-      }
       show.step(delta, at, { swing: this.swing, away: this.away });
     }
-    return on || Boolean(this.glide);
+    return on;
   }
 
   /* Drawing. */
