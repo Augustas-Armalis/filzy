@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+export function isAppleTouch() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 /*
   iPhone Safari gives full screen to a page's own videos only, never to a page,
   and the film is inside another site's frame. But turned sideways, with

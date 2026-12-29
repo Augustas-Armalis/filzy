@@ -41,11 +41,12 @@ function Dial({ label, value, disabled, onChange }) {
   );
 }
 
-export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, moveNote, onMove, onFly, onBooth, onClear, touch, boom, boomNote, onBoom, onClose }) {
+export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, moveNote, onMove, onFly, onBooth, onClear, touch, boom, boomNote, onBoom, full, onFull, onClose }) {
   const change = (name) => (value) => onFeel({ ...feel, [name]: value });
   const sound = <Toggle label="Cinema sound" note={boomNote || (CINEMA ? "Big speakers and deep bass, moving with you. Chrome shows its sharing bar while it is on" : touch ? "Phones and tablets do not let a page touch the film's sound" : "This browser keeps the film's sound to itself. Chrome and Edge on a computer can do it")} on={boom} disabled={!CINEMA} onChange={onBoom} />;
   return (
     <Panel label="Hall" onClose={onClose}>
+      {onFull && <Toggle label="Full screen" note={touch ? "Every time you come in" : "Every time you come in. F turns it on and off, holding Esc leaves it"} on={Boolean(full)} onChange={onFull} />}
       {!touch && sound}
       {boom && <Dial label="Bass" value={feel.bass} onChange={change("bass")} />}
       {boom && <Dial label="Loudness" value={feel.power} onChange={change("power")} />}

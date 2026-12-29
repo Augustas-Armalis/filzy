@@ -18,7 +18,7 @@ import { askToMove, canMove, followPhone, handheld, mayMove, steady } from "@/pa
 import { cssMatrix, frameMatrix, inSight, multiply, outlineOf } from "@/pages/movie/theatre/projection";
 import { clampSeat, fitRoom, flatView, hallDepth, nearestFormat, overview, priceOf, ROOMS, roomById, seatName, seatPosition, screenOf, seatsTotal, seatView, viewFrom, wallOf, windowOf } from "@/pages/movie/theatre/rooms";
 import { SeatMap } from "@/pages/movie/theatre/SeatMap";
-import { cutOf, CUTS, frameFit, TRIM } from "@/pages/movie/theatre/shapes";
+import { cutOf, CUTS, filledBy, frameFit, TRIM } from "@/pages/movie/theatre/shapes";
 import { createMirror, LIVE, RAYS } from "@/pages/movie/theatre/mirror";
 import { createTone } from "@/pages/movie/theatre/tone";
 import { MouseHold } from "@/pages/movie/theatre/mouse";
@@ -47,7 +47,7 @@ import "@/pages/movie/theatre/theatre.css";
 */
 const FEEL_KEY = "afilm-hall-feel";
 const PLACE_KEY = "afilm-room-place";
-const FEEL = { room: true, lights: 0, glow: true, shine: false, rows: true, extras: false, swell: true, move: null, bass: 80, power: 80, volume: 100 };
+const FEEL = { room: true, lights: 0, glow: true, shine: false, rows: true, extras: false, swell: true, full: true, move: null, bass: 80, power: 80, volume: 100 };
 // W A S D fly, Space climbs, Shift sinks.
 const WINGS = { KeyW: [0, 0, 1], KeyS: [0, 0, -1], KeyA: [-1, 0, 0], KeyD: [1, 0, 0], Space: [0, 1, 0], ShiftLeft: [0, -1, 0], ShiftRight: [0, -1, 0] };
 const STEER = 0.0021;
@@ -102,7 +102,7 @@ const apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform 
 // For the feel of a ticket. It is struck through because nothing here costs anything.
 const Price = ({ room, seat }) => <span className="af-price"><s>{priceOf(room, seat)} €</s> Free</span>;
 
-export function Theatre({ remote, stage, frame, media, details, phase, clock, tuning, onTuned, shape, shaping, onShape, captions, controls, resumeAt, stand, premiere, onPremiere, onStep, onWake, onPress, onStart, onHold, onLed, onFocusFilm, onClose, onFail }) {
+export function Theatre({ remote, stage, frame, media, details, phase, clock, tuning, onTuned, shape, shaping, onShape, captions, controls, resumeAt, stand, premiere, onPremiere, onStep, onWake, onPress, onStart, onHold, onLed, onFocusFilm, onClose, onFail, full, onFull }) {
   const holder = useRef(null);
   const slate = useRef(null);
   const veil = useRef(null);
@@ -270,7 +270,8 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
   const screen = useMemo(() => (flat ? windowOf(wallOf(room), aspect) : screenOf(room)), [aspect, flat, room]);
   const fit = useMemo(() => {
     // A hair wider than the film was measured, so a picked shape is filled to its very edge.
-    const film = cut ? shapeOfFilm && Math.max(shapeOfFilm, nearestFormat(shapeOfFilm)) * 1.015 : captions || flat ? 0 : room.fitted ? room.aspect : shapeOfFilm > 2.1 ? shapeOfFilm : 0;
+    const known = filledBy(shapeOfFilm, media.mediaType === "tv" ? 2 : undefined);
+    const film = cut ? known && Math.max(known, nearestFormat(known)) * 1.015 : captions || flat ? 0 : room.fitted ? room.aspect : shapeOfFilm > 2.1 ? shapeOfFilm : 0;
     const made = frameFit(cut ? shape : "original", screen, { widest: media.mediaType === "tv" ? 2 : undefined, film });
     // What you see of the film itself, without any black above and below it.
     const high = Math.min(made.open.height, made.width / (shapeOfFilm || (media.mediaType === "tv" ? 16 / 9 : 1.85)));
@@ -962,7 +963,11 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
       if (pressed.metaKey || pressed.ctrlKey || pressed.altKey) return;
       if (code === "KeyH" && !pressed.target.closest?.("input")) { stop(); if (!pressed.repeat) { setPanel(""); if (latest.current.clear) { latest.current.onWake(); engine.current?.call(2600); } setClear((on) => !on); } return; }
       if (code === "Escape" && latest.current.clear) { stop(); setClear(false); return; }
+      // In full screen the page hears Esc itself, and in your seat it gives you the cursor first.
+      if (code === "Escape" && !pressed.repeat && engine.current?.gazing) { stop(); asCursor(true); mouse.current?.rest(); latest.current.onWake(); return; }
       if (code === "Escape") { stop(); if (!pressed.repeat) back(); return; }
+      // The player around the hall knows this one.
+      if (code === "KeyF") return;
       if (open) { if (!pressed.target.closest?.("input, button")) pressed.stopImmediatePropagation(); return; }
       if (latest.current.gather) { stop(); if (!pressed.repeat && (code === "Enter" || code === "Space")) setGather(false); return; }
       const abroad = engine.current?.beyond?.away;
@@ -1940,7 +1945,7 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
         {outside && touch() && <div className="af-room__reel"><button type="button" className="af-room__icon" aria-pressed={song.on} aria-label={song.on ? "Mute the music" : "Music"} onClick={() => engine.current?.beyond?.mute()}>{song.on ? <Volume2 {...icon} size={20} /> : <VolumeX {...icon} size={20} />}</button></div>}
         {flying && !outside && touch() && <div className="af-room__reel">{veiled}</div>}
         {(asking || (outside && song.asking)) && <p className="af-room__tip is-asking" role="status">Tap the screen to turn its sound on</p>}
-        {panel === "room" && <RoomPanel led={!mayLight} lit={lit} onLights={slideLights} onClear={touch() ? () => { setPanel(""); setClear(true); } : null} onBooth={mayRun && !flat && !tv ? () => goBooth.current() : null} onFly={touch() && !flat ? () => { setPanel(""); takeOff(); } : null} move={phoneable ? moving : null} moveNote={moveNote} onMove={changeMove} touch={touch()} boom={boom} boomNote={boomNote} onBoom={changeBoom} feel={feel} onFeel={changeFeel} onClose={back} />}
+        {panel === "room" && <RoomPanel led={!mayLight} lit={lit} onLights={slideLights} onClear={touch() ? () => { setPanel(""); setClear(true); } : null} onBooth={mayRun && !flat && !tv ? () => goBooth.current() : null} onFly={touch() && !flat ? () => { setPanel(""); takeOff(); } : null} move={phoneable ? moving : null} moveNote={moveNote} onMove={changeMove} touch={touch()} boom={boom} boomNote={boomNote} onBoom={changeBoom} feel={feel} onFeel={changeFeel} full={full} onFull={onFull && ((on) => { changeFeel({ ...feel, full: on }); onFull(on); })} onClose={back} />}
         {panel === "reel" && <ReelPanel trailers={trailers} at={reelAt} onPick={changeTape} onClose={back} />}
         {panel === "premiere" && <PremierePanel premiere={premiere} room={room} row={seat.row} length={length} now={now} copied={copied} people={people} me={me} hosting={hosting} show={show} onMe={dress} onShare={share} onCancel={cancelPremiere} onClose={back} />}
         {word && <p className="af-room__word" role="status" key={word}>{word}</p>}

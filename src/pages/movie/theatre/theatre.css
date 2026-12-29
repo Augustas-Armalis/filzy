@@ -110,8 +110,7 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 /* Hidden with H, or the crossed out eye: only the hall and the film stay. */
 [data-clear] :is(.af-chrome, .af-notice, .af-swipe) { visibility: hidden !important; opacity: 0 !important; }
 [data-clear] :is(.af-room__ui, .af-chrome) * { visibility: hidden !important; pointer-events: none !important; }
-/* The dot stays, it is your pointer. */
-[data-clear] .af-room__ui > .af-room__dot { visibility: visible !important; }
+[data-clear], [data-clear] * { cursor: none !important; }
 .af-room__cleared { position: absolute; z-index: 3; bottom: max(40px, env(safe-area-inset-bottom)); left: 50%; margin: 0; color: #fff; font-size: 15px; white-space: nowrap; pointer-events: none; transform: translateX(-50%); animation: af-cleared 2600ms ease both; }
 @keyframes af-cleared { 0%, 100% { opacity: 0; } 12%, 76% { opacity: 1; } }
 .af-reels { display: grid; gap: 2px; margin: 12px -10px 8px; }

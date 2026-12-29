@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { aimAt, clampSeat, eyeOf, fitRoom, flatView, overview, priceOf, ROOMS, roomById, rowZ, screenOf, seatNear, seatPosition, seatsPerRow, seatView, seatX, viewFrom, wallOf, windowOf } from "@/pages/movie/theatre/rooms";
 import { applyMatrix, cssMatrix, frameMatrix, multiply } from "@/pages/movie/theatre/projection";
-import { CUTS, frameFit, SHAPES } from "@/pages/movie/theatre/shapes";
+import { CUTS, filledBy, frameFit, SHAPES } from "@/pages/movie/theatre/shapes";
 import { buildPremiereUrl, countdownText, lengthOf, parsePremiere, premiereState, quickTimes, stampOf, timeOf, whenText } from "@/pages/movie/theatre/premiere";
 
 describe("rooms and seats", () => {
@@ -160,6 +160,15 @@ describe("screen shapes", () => {
     expect(fit.open.width / fit.open.height).toBeCloseTo(2.39);
     expect(picture(fit, 2.39)).toEqual(fit.open);
     expect(frameFit("wide", { width: 4, height: 1 }).open.height).toBeCloseTo(1);
+  });
+  it("fills an IMAX wall with a wide film whose trailer was made for IMAX", () => {
+    const wall = { width: 38.8, height: 27.1 };
+    for (const [trailer, film] of [[1.905, 2.39], [2.4, 2.39], [1.85, 1.85], [0, 2.39]]) {
+      const fit = frameFit("tall", wall, { film: filledBy(trailer) });
+      const seen = picture(fit, film);
+      expect(seen.width).toBeGreaterThanOrEqual(fit.open.width - 1e-6);
+      expect(seen.height).toBeGreaterThanOrEqual(fit.open.height - 1e-6);
+    }
   });
   it("leaves the picture alone in its original shape", () => {
     expect(frameFit("original", { width: 16, height: 9 })).toMatchObject({ width: 16, height: 9 });

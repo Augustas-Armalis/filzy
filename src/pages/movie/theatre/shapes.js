@@ -28,6 +28,13 @@ export const CUTS = [
 export const cutOf = (id) => CUTS.find((cut) => cut.id === id)?.ratio || 0;
 export const WIDE = 2.39;
 
+/*
+  A film's shape is read from its trailers, and an IMAX trailer is 1.90 while the film
+  itself is wide at home (Dune: Part Two). Counting on 1.90 would leave black above and
+  below it, so for a shape you picked such a film is taken for a wide one.
+*/
+export const filledBy = (film, widest = WIDE) => (film > 1.87 && film < 1.97 ? widest : film);
+
 // Pixels of Vidup's own bars that a taller frame pushes out of sight, top and bottom.
 export const TRIM = 84;
 

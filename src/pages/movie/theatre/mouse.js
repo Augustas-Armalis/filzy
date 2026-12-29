@@ -36,7 +36,7 @@ export class MouseHold {
     // Pressing a button or a slider with a free pointer: it must not be taken away halfway.
     on(window, "pointerdown", (pressed) => { if (this.wanted && !this.held && pressed.target?.closest?.("button, input, select, a, [role=slider], [role=dialog]")) this.rest(); });
     // A screenshot begins with one of these, and the page never hears the rest of it.
-    on(window, "keydown", (pressed) => { if (pressed.key === "Meta" || pressed.metaKey || pressed.key === "PrintScreen") this.missed = performance.now(); });
+    on(window, "keydown", (pressed) => { if (pressed.key === "Meta" || pressed.metaKey || pressed.key === "PrintScreen" || pressed.code === "KeyF") this.missed = performance.now(); });
     on(window, "keyup", (released) => { if (released.key === "Meta" || released.key === "PrintScreen") this.missed = performance.now(); });
   }
 

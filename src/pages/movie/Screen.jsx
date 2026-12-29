@@ -1,3 +1,4 @@
+import { canFill, fill, useWholeScreen } from "@/pages/movie/theatre/wholeScreen";
 import { tv } from "@/lib/tv";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { preconnect } from "react-dom";
@@ -7,10 +8,10 @@ import {
 } from "lucide-react";
 import { buildPlayerUrl, formatRuntime, reloadWait, VIDUP_ORIGIN, VIDUP_PROGRESS_KEY } from "@/lib/movie";
 import { backdropUrl, posterUrl } from "@/lib/movieCatalog";
-import { CUTS, SHAPES } from "@/pages/movie/theatre/shapes";
+import { CUTS, filledBy, SHAPES } from "@/pages/movie/theatre/shapes";
 import { ShapeMenu } from "@/pages/movie/ShapeMenu";
 import { heavyBlur as safari } from "@/pages/movie/motion";
-import { useFilledScreen, usePinch, useTurnToFill } from "@/pages/movie/phoneScreen";
+import { useFilledScreen, usePinch, useTurnToFill, isAppleTouch } from "@/pages/movie/phoneScreen";
 import { Artwork, icon, useWhole } from "@/pages/movie/parts";
 import { countPlay, setWatching } from "@/lib/movieAnalytics";
 import { filmShape } from "@/lib/movieStills";
@@ -60,10 +61,6 @@ const AD_PAUSE = 3_600_000;
 
 const stored = (key) => { try { return window.localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* Storage is optional. */ } };
-
-function isAppleTouch() {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-}
 
 const appleTouch = isAppleTouch();
 const touchOnly = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -338,6 +335,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     document.documentElement.classList.toggle("af-cinema", Boolean(step));
     return () => document.documentElement.classList.remove("af-cinema");
   }, [step]);
+  useWholeScreen({ stage, on: cinema, inside: Boolean(step), full: fullscreen, leave: leaveFullscreen });
   const closeTheatre = useCallback(() => { setStep(null); setImmersive(false); onCinema(false); }, [onCinema, setImmersive]);
   const failTheatre = useCallback(() => { closeTheatre(); setNotice("room"); }, [closeTheatre]);
   const startFilm = useCallback((time) => { open(time); wake(); }, [open, wake]);
@@ -526,7 +524,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
       <div
         ref={stage}
         className={cn("af-stage", guarded && !source.captions && "is-cropped", source.captions && "has-captions", immersive && "is-immersive", bars && "has-bars", film > 0 && "has-ratio", step && "is-cinema", !guarded && "is-open", shaping && "is-shaping", visible && "has-chrome", still && guarded && !visible && ["playing", "loading", "queued"].includes(phase) && "is-idle")}
-        style={film || cutRatio ? { ...(film && { "--film": film.toFixed(3) }), ...(cutRatio && { "--ratio": cutRatio }) } : undefined}
+        style={film || cutRatio ? { ...(film && { "--film": (shaped === "original" ? film : filledBy(film)).toFixed(3) }), ...(cutRatio && { "--ratio": cutRatio }) } : undefined}
         data-phase={phase}
         data-shape={shaped}
         data-ratio={cutRatio || undefined}
@@ -547,7 +545,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         {cinema && Theatre && (
           <Theatre
             remote={{ toggle, skip, seek, sound: toggleSound, audible, words: () => open(live.current.time, { captions: !source.captions }), gear: () => switchControls(false) }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
-            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre}
+            stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre} full={fullscreen} onFull={canFill() ? (on) => { if (on) fill(stage.current).catch(() => {}); else if (fullscreenNode()) leaveFullscreen(); } : null}
           />
         )}
         {step && !guarded && (
