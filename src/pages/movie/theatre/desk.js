@@ -237,7 +237,8 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
     const over = controls.find((control) => control.id === aimed);
     const reel = state.reels?.[state.reel];
     const headline = state.running ? state.title : reel ? reel.name || "Trailer" : state.title;
-    const status = state.wait || (!state.may ? state.why || "" : slide?.id === "seek" ? `Jump to ${formatRuntime(slide.held * state.duration)}` : slide?.id === "volume" ? `Volume ${Math.round(slide.held * 100)}%` : slide?.id === "dim" ? `Lights ${Math.round(slide.held * 100)}%`
+    const still = over?.id === "volume" && state.volume == null && (state.tap ? "Use the volume buttons on your device" : state.running ? (state.mayBoom ? "Volume needs cinema sound. Click to turn it on" : "Volume: up and down arrow keys") : "");
+    const status = state.wait || still || (!state.may ? state.why || "" : slide?.id === "seek" ? `Jump to ${formatRuntime(slide.held * state.duration)}` : slide?.id === "volume" ? `Volume ${Math.round(slide.held * 100)}%` : slide?.id === "dim" ? `Lights ${Math.round(slide.held * 100)}%`
       : over?.id.startsWith("reel:") ? state.reels?.[Number(over.id.slice(5))]?.name || "Trailer" : !state.audible && (state.running || reel) ? "Sound is off. Press M or the sound key" : state.running ? (state.playing ? "Film running" : "Film paused") : reel ? (state.halted ? "Trailer paused" : "Trailer running") : "Ready");
     const clock = state.duration ? `${formatRuntime(state.time)}  /  ${formatRuntime(state.duration)}` : "";
     const key = [headline, status, clock].join("|");

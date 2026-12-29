@@ -918,7 +918,8 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
     window.clearTimeout(rest.current.dot);
     rest.current.dot = window.setTimeout(() => { if (root.current) root.current.dataset.still = "yes"; }, 2400);
   };
-  useEffect(() => { if (root.current) { root.current.dataset.still = gazing ? "yes" : ""; root.current.dataset.dot = ""; } }, [gazing]);
+  // Once you leave your seat the seat's own clock may not hide the dot any more.
+  useEffect(() => { window.clearTimeout(rest.current.dot); if (root.current) { root.current.dataset.still = gazing ? "yes" : ""; root.current.dataset.dot = ""; } }, [gazing]);
   useEffect(() => {
     const hold = new MouseHold(guard.current, {
       onChange: (state) => { setGrip(state); if (engine.current && !touch()) { engine.current.cursor = null; engine.current.wake(); } if (state === "held") { fingers.current.clear(); letGo(); } },
@@ -978,7 +979,7 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
       const kind = THROWS.findIndex(([key]) => key === code);
       if (kind >= 0) { stop(); if (!pressed.repeat || !kind) throwIt.current?.(kind); return; }
       if ((flight.current || engine.current?.gazing) && ["Space", "KeyK", "KeyM", "KeyN", "KeyP", "KeyL", "ArrowLeft", "ArrowRight"].includes(code) && !(flight.current && code === "Space")) engine.current?.call(2000);
-      if (flight.current) { stop(); if (code === "Enter" && !pressed.repeat) land(latest.current.aimed); if (pressed.repeat || abroad) return; const { running: on, remote: keys } = latest.current; if (code === "KeyN") changeTape(latest.current.reelAt + 1); else if (code === "KeyM") { if (on) keys.sound(); else if (rolling) changeSound(); } else if (code === "KeyK") playHere.current(); else if (code === "KeyP") { if (!on && rolling) haltReel(); } else if (on && (code === "ArrowLeft" || code === "ArrowRight")) keys.skip(code === "ArrowLeft" ? -10 : 10); return; }
+      if (flight.current) { stop(); if (code === "Enter" && !pressed.repeat) land(latest.current.aimed); if (pressed.repeat || abroad) return; const { running: on, remote: keys } = latest.current; if (code === "KeyN") changeTape(latest.current.reelAt + 1); else if (code === "KeyM") { if (on) keys.sound(); else if (rolling) changeSound(); } else if (code === "KeyK") playHere.current(); else if (code === "KeyP") { if (!on && rolling) haltReel(); } else if (on && (code === "ArrowLeft" || code === "ArrowRight")) keys.skip(code === "ArrowLeft" ? -10 : 10); else if (on && (code === "ArrowUp" || code === "ArrowDown")) keys.louder(); return; }
       if (["KeyW", "KeyA", "KeyS", "KeyD"].includes(code) && !latest.current.flat) { stop(); takeOff(); flight.current?.add(code); engine.current?.steer(...WINGS[code]); return; }
       const onButton = pressed.target instanceof HTMLElement && pressed.target.closest("button, input");
       if (at === "watch") {
@@ -1189,7 +1190,12 @@ export function Theatre({ remote, stage, frame, media, details, phase, clock, tu
     if (hit.far) { say("Come closer to press it"); return true; }
     run.press(hit);
     if (hit.where === "desk") { foley.current ||= createFoley(); foley.current.play("click", run.desk.spot(hit.id)); }
-    if (!hit.works) return true;
+    if (!hit.works) {
+      // The film's player takes no volume from outside. The cinema sound carries it, where there is one.
+      if (hit.id === "volume" && running) { if (CINEMA && !touch()) changeBoom(true); else say(touch() ? "Use the volume buttons on your device" : "Press the up and down arrows for the film's volume"); }
+      else if (hit.id === "volume" && touch()) say("Use the volume buttons on your device");
+      return true;
+    }
     const { id } = hit;
     const show_ = {
       play: () => playHere.current(), back: () => remote.skip(-10), ahead: () => remote.skip(10), before: () => changeTape(reelAt - 1), next: () => changeTape(reelAt + 1), halt: haltReel,
