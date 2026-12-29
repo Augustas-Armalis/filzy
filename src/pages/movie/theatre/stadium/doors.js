@@ -75,7 +75,7 @@ export function standAt(out) {
 
 /*
   Where you can fly behind the door: through the passage, then anywhere over the
-  crowd, below the roof and not into the big screen or the dancer.
+  crowd, below the roof and not into the big screen.
 */
 export function keepOutside({ x, y, z }) {
   if (z > -PASSAGE) {
@@ -92,9 +92,6 @@ export function keepOutside({ x, y, z }) {
   const over = spot.z < DANCER.z + 9 && Math.abs(spot.x) < 40 ? DANCER.y + 0.9 : standAt(out) + 1.1;
   const low = over + (standAt(out - 1.5) + 0.7 - over) * lane;
   spot.y = between(low, 42, spot.y);
-  const [dx, dz] = [spot.x - DANCER.x, spot.z - DANCER.z];
-  const close = Math.hypot(dx, dz) || 1;
-  if (close < 6 && spot.y < 8) { spot.x = DANCER.x + (dx / close) * 6; spot.z = DANCER.z + (dz / close) * 6; }
   return { x: spot.x * GRAND, y: spot.y * GRAND, z: Math.min(spot.z * GRAND, -PASSAGE - 0.001) };
 }
 
@@ -123,7 +120,7 @@ export function struck({ x, y, z }) {
 */
 export function passDoor(door, from, to, keep, open, delta) {
   const [a, b] = [toDoor(door, from), toDoor(door, to)];
-  const ease = 1 - Math.exp(-delta * 9);
+  const ease = 1 - Math.exp(-delta * 16);
   if (a.z >= 0) {
     const inFront = open && Math.abs(b.x) < 1.9 && b.z < 2.6 && b.y < 3.4;
     if (!inFront) return keep;

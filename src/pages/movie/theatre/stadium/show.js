@@ -175,8 +175,8 @@ export class Show {
     this.own.uOpen.value = 0; this.own.uSpot.value = 0; this.own.uDark.value = 1;
     if (this.screen) this.screen.material.uniforms.uOn.value = 0;
   }
-  // Somebody stands at the curtain.
-  knock() { if (this.since < 0 && this.built) { this.since = 0; this.sound?.hush(); } }
+  // Somebody is on the way. The curtain is open before they are there.
+  knock() { if (this.since < 0 && this.built) { this.since = 1; this.sound?.hush(); } }
   // With reduced motion there are no acts, it is simply on.
   skip() { this.since = 60; if (this.own) this.own.uOpen.value = 1; this.done = { lamp: true, open: true, star: true, roll: true }; this.video.cue(); this.sung = 60; this.bang = 60; this.first = this.beat; }
   /* One song for everybody in the showing: whoever heard it first sets the time. */

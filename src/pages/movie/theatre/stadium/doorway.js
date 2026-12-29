@@ -14,16 +14,20 @@ import { CURTAIN, doorsOf, floorBelow, GRAND, heard, isBehind, LOBBY, nearest, p
   Behind the door is a long dark passage with a curtain at its end, and behind that the
   arena. It is one more place to fly in: nothing takes the controls from you.
 */
-const FETCH = 7;
+const FETCH = { light: 16, else: 90 };
+// The arena itself, so that it stands before you are there.
+const BUILD = { light: 7, else: 20 };
+// It opens early for somebody who comes flying at it, and late for somebody who only passes by.
 const OPEN = 3.7;
-const LEAVE = 5.6;
+const COMING = 8;
+const LEAVE = 9;
+// This far open you fit through.
+const FITS = 0.3;
 // The door swings into the hall, a little further than square.
 const WIDE = 1.8;
 // This close to the door you are drawn on the side you look at, so its frame never cuts the view.
 const SILL = 0.35;
 const REST = 20_000;
-// This close to the curtain it opens.
-const STOP = -CURTAIN + 7.5;
 const between = (low, high, value) => Math.max(low, Math.min(high, value));
 const FARTHEST = 520;
 // How near and how far a projection reaches. The rest of it stays.
@@ -70,7 +74,7 @@ export class Doorway {
     for (const [name, value] of [["x", x], ["y", y], ["z", z]]) { springs[name].value = value; springs[name].goal = value; springs[name].speed = 0; }
   }
   get inPassage() { return this.away && toDoor(this.door, this.spot()).z > -PASSAGE; }
-  get pace() { return this.away && !this.inPassage ? 46 : this.away ? 9.5 : 7.5; }
+  get pace() { return this.away && !this.inPassage ? 46 : this.away ? 15 : 7.5; }
 
   /* Fetching what is behind it, and letting go of it again. */
 
@@ -213,15 +217,17 @@ export class Doorway {
     this.onAlone?.(on);
   }
 
+  build() { if (!this.whole && this.show) this.whole = this.show.furnish?.(this.run, this.view)?.catch(() => { this.turnBack(); }) || true; }
+
   /* Every step of the drawing loop. */
 
   // Where a step may take you, near a door and behind it.
   inside(from, to, keep, delta) {
     if (!this.door || !this.show) return keep;
-    if (!this.away && toDoor(this.door, from).z >= 0 && !(this.swing > 0.7)) return keep;
-    const next = passDoor(this.door, from, to, keep, this.swing > 0.7, delta);
-    if (!this.away || this.show.opened > 0.42) return next;
-    // Not through a curtain that is shut.
+    if (!this.away && toDoor(this.door, from).z >= 0 && !(this.swing > FITS)) return keep;
+    const next = passDoor(this.door, from, to, keep, this.swing > FITS, delta);
+    // The curtain is no wall, only an arena that is not there yet is.
+    if (!this.away || this.show.built) return next;
     const at = toDoor(this.door, next);
     return at.z < -CURTAIN + 2.2 ? toHall(this.door, { ...at, z: -CURTAIN + 2.2 }) : next;
   }
@@ -234,7 +240,7 @@ export class Doorway {
     let near = false;
     if (run.flight && !this.away) {
       const { door, far } = nearest(this.doors, here);
-      near = far < FETCH;
+      near = far < FETCH[this.light ? "light" : "else"];
       if (near) { if (!this.swing) this.choose(door); this.fetch(); }
     }
     const { door, show } = this;
@@ -242,14 +248,17 @@ export class Doorway {
     const at = toDoor(door, here);
     const far = Math.hypot(at.x, at.y - door.height / 2, at.z);
 
-    if (this.swing > 0.3) this.leave(at.z < 0);
+    if (run.flight && far < BUILD[this.light ? "light" : "else"]) this.build();
+    if (this.swing > FITS) this.leave(at.z < 0);
 
     // Open while somebody comes or goes, shut behind them.
-    if (this.away) this.wanted = at.z > -6;
-    else this.wanted = Boolean(run.flight) && far < (this.swing > 0.1 ? LEAVE : OPEN);
+    const closer = far < (this.far ?? far) - 0.8 * delta;
+    this.far = far;
+    if (this.away) this.wanted = at.z > -14;
+    else this.wanted = Boolean(run.flight) && far < (this.swing > 0.1 ? LEAVE : closer ? COMING : OPEN);
     const goal = this.wanted ? 1 : 0;
     if (this.swing !== goal || this.speed) {
-      this.speed += ((goal - this.swing) * 22 - this.speed * 9.4) * delta;
+      this.speed += ((goal - this.swing) * 46 - this.speed * 13.6) * delta;
       this.swing = between(0, 1, this.swing + this.speed * delta);
       if (Math.abs(goal - this.swing) < 0.002 && Math.abs(this.speed) < 0.02) { this.swing = goal; this.speed = 0; }
       this.leaf(this.swing);
@@ -262,9 +271,7 @@ export class Doorway {
     this.hush(this.isAlone);
     if (on) {
       show.start();
-      // Now that nobody looks at the hall any more there is time for the arena.
-      if (this.away && at.z < -2.5 && !this.whole) this.whole = show.furnish?.(run, this.view)?.catch(() => { this.turnBack(); }) || true;
-      if (this.away && at.z < STOP + 1.2) show.knock();
+      if (this.away) { this.build(); show.knock(); }
       show.step(delta, at, { swing: this.swing, away: this.away });
     }
     return on;

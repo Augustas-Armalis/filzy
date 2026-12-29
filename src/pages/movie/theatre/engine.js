@@ -483,7 +483,8 @@ export class RoomEngine {
     if (moved) { this.gazed = [x, y]; if (!this.settling) this.gazedAt = now; }
     const live = this.told?.running;
     const [on, near] = [hit && hit.where !== "desk" && hit.where !== "window", hit?.where === "sheet"];
-    const want = Boolean(flying && !this.booth && !this.bare && (!this.idle || this.told?.wait) && (this.holding || this.told?.wait || now < (this.called || 0) || (on && live && !this.told.playing) || (this.cursor === false ? !live : on && (!live || near || now - this.gazedAt < 2400))));
+    // While the film runs nothing lies on it, the booth has every control. A phone may ask with a tap.
+    const want = Boolean(flying && !this.booth && !this.bare && !this.idle && (live ? this.told.tap && (this.holding || now < (this.called || 0)) : this.holding || now < (this.called || 0) || this.cursor === false || on));
     sheet.want(want);
     // A still picture is not drawn again by itself, so somebody has to look at the clock.
     window.clearTimeout(this.lapse);

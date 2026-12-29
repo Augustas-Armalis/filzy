@@ -17,7 +17,7 @@ function fakeRun() {
 }
 const shows = [];
 class Show {
-  constructor() { this.spill = new Object3D(); this.video = { toggle: vi.fn() }; for (const name of ["fit", "start", "stop", "dispose", "skip", "mute"]) this[name] = vi.fn(); this.opened = 0; this.bang = -1; this.knock = vi.fn(() => { this.asked = true; }); this.step = vi.fn((delta) => { if (!this.asked) return; this.opened = Math.min(1, this.opened + delta / 2); if (this.opened === 1) this.bang += delta; }); shows.push(this); }
+  constructor() { this.spill = new Object3D(); this.video = { toggle: vi.fn() }; for (const name of ["fit", "start", "stop", "dispose", "skip", "mute"]) this[name] = vi.fn(); this.opened = 0; this.built = true; this.bang = -1; this.knock = vi.fn(() => { this.asked = true; }); this.step = vi.fn((delta) => { if (!this.asked) return; this.opened = Math.min(1, this.opened + delta / 2); if (this.opened === 1) this.bang += delta; }); shows.push(this); }
   async prepare() { if (Show.broken) throw new Error("no"); }
 }
 const settle = async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); };
@@ -34,16 +34,27 @@ describe("a door and what is behind it", () => {
   beforeEach(() => { vi.useFakeTimers(); shows.length = 0; Show.broken = false; make(); });
   afterEach(() => { door.dispose(); vi.useRealTimers(); });
 
-  it("asks for nothing until you come close", async () => {
+  it("asks a phone for nothing until you come close", async () => {
+    make({ light: true });
     play(5);
     expect(load).not.toHaveBeenCalled();
-    stand(2, 12); play(2);
+    stand(2, 17); play(2);
     expect(load).not.toHaveBeenCalled();
     stand(2, 5); play(0.1);
     expect(load).toHaveBeenCalledTimes(1);
     await settle(); play(1);
     expect(load).toHaveBeenCalledTimes(1);
     expect(door.show).toBe(shows[0]);
+  });
+
+  it("has everything ready on a computer long before you reach a door", async () => {
+    stand(2, 17); play(0.1);
+    expect(load).toHaveBeenCalledTimes(1);
+    await settle(); stand(2, 8);
+    // Straight at it from eight metres, without ever slowing down.
+    const from = local().z; fly(1.2);
+    expect(from - local().z).toBeGreaterThan(8.8);
+    expect(door.away).toBe(true);
   });
 
   it("asks for nothing while you sit beside a door", () => {
@@ -95,16 +106,16 @@ describe("a door and what is behind it", () => {
     expect(local().z).toBeGreaterThan(1);
   });
 
-  it("does not let you through a curtain that is shut", async () => {
+  it("only holds you at the curtain while there is no arena behind it yet", async () => {
     await enterBy(2);
-    shows[0].opened = 0; shows[0].knock = vi.fn();
+    shows[0].built = false;
     fly(12);
     expect(local().z).toBeCloseTo(-CURTAIN + 2.2, 1);
   });
 
   it("brings you back in front of the door on Esc, stops at once and lets go after a while", async () => {
     const fade = vi.fn(async () => {});
-    make({ fade });
+    make({ fade, light: true });
     await enterBy(1); fly(3);
     expect(door.turnBack()).toBe(true);
     expect(door.turnBack()).toBe(true);
@@ -116,13 +127,15 @@ describe("a door and what is behind it", () => {
     const [show] = shows;
     expect(door.swing).toBe(0);
     expect(show.stop).toHaveBeenCalled();
-    stand(1, 12); play(0.1);
+    // Sat down again.
+    run.flight = null; play(0.1);
     vi.advanceTimersByTime(5100);
     expect(show.dispose).toHaveBeenCalledTimes(1);
     expect(door.show).toBeNull();
     expect(run.scene.children).toHaveLength(0);
     expect(door.turnBack()).toBe(false);
     // And it all works a second time.
+    run.flight = { speed: [0, 0, 0] };
     await enterBy(1);
     expect(load).toHaveBeenCalledTimes(2);
     expect(door.away).toBe(true);
