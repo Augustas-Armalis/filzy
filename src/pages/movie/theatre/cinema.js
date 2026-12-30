@@ -13,8 +13,8 @@ import { lightOf } from "@/pages/movie/theatre/colors";
 export const CINEMA = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia) && /Chrome\/\d/.test(navigator.userAgent) && !/Mobile|Android/.test(navigator.userAgent);
 
 // Seconds until the echo is gone, and how far the nearest walls are.
-export const ECHO = { vilnia: { long: 0.9, near: 0.017 }, colossus: { long: 1.5, near: 0.026 }, noir: { long: 0.5, near: 0.013 }, palace: { long: 1.2, near: 0.019 } };
-const WET = 0.11;
+export const ECHO = { vilnia: { long: 1.3, near: 0.017 }, colossus: { long: 2.3, near: 0.028 }, noir: { long: 0.8, near: 0.013 }, palace: { long: 1.7, near: 0.02 } };
+const WET = 0.24;
 
 // The sound of a clap in the hall: a few clear walls, then a tail that gets
 // darker as it fades. Its total strength is always the same.
@@ -25,11 +25,13 @@ export function clap(rate, { long, near }, random = Math.random) {
     let soft = 0;
     for (let i = Math.round(near * rate); i < length; i += 1) {
       const t = i / rate - near;
-      const dull = 0.55 - 0.42 * Math.min(1, t / long);
+      const dull = 0.7 - 0.45 * Math.min(1, t / long);
       soft += (random() * 2 - 1 - soft) * dull;
       data[i] = soft * Math.exp((-6.9 * t) / long) * Math.min(1, t / 0.012);
     }
-    [1, 1.62, 2.37, 3.1].forEach((step, index) => { const at = Math.round((near * step + side * 0.0017 * (index + 1)) * rate); if (at < length) data[at] += (0.9 - index * 0.17) * (index % 2 ? -1 : 1); });
+    // The walls are measured against the tail, so a small hall does not ring more than a big one.
+    const tail = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0));
+    [1, 1.62, 2.37, 3.1].forEach((step, index) => { const at = Math.round((near * step + side * 0.0017 * (index + 1)) * rate); if (at < length) data[at] += tail * (0.3 - index * 0.055) * (index % 2 ? -1 : 1); });
     const strength = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0));
     return data.map((value) => (value / strength) * WET);
   });
@@ -128,13 +130,13 @@ registerProcessor("af-desk", class extends AudioWorkletProcessor {
   "power" are the two dials, from 0 to 1.
 
   Whatever this page plays comes back in with the borrowed sound a moment later.
-  So no note is ever sent out louder than about half of how it came in: each time
-  round it is weaker, it dies away like an echo and can never build up into a
-  rumble. The deep octave and the overtones may be louder, because they come back
-  as other notes than the ones they are made from. cinema.js never makes a sound
+  So every note is sent out weaker than it came in: each time round it is weaker
+  still, it dies away like an echo and can never build up into a rumble. The deep
+  octave and the overtones may be louder, because they come back as other notes
+  than the ones they are made from, and the steep filters keep it that way. cinema.js never makes a sound
   of its own, no test tones and no noise.
 */
-export async function effects(context, source) {
+export async function effects(context, source, out = context.destination) {
   const node = (kind, values = {}) => { const made = context[`create${kind}`](); Object.entries(values).forEach(([name, value]) => { if (made[name] instanceof AudioParam) made[name].value = value; else made[name] = value; }); return made; };
   // Two of the same filter in a row cut twice as steeply.
   const steep = (from, type, frequency) => from.connect(node("BiquadFilter", { type, frequency, Q: -3.01 })).connect(node("BiquadFilter", { type, frequency, Q: -3.01 }));
@@ -145,7 +147,7 @@ export async function effects(context, source) {
   const mix = node("Gain");
   source.connect(desk, 0, 0);
   mix.connect(desk, 0, 1);
-  desk.connect(context.destination);
+  desk.connect(out);
   const mono = node("Gain", { channelCount: 1, channelCountMode: "explicit" });
   source.connect(mono);
 
@@ -163,26 +165,42 @@ export async function effects(context, source) {
   const punch = node("Gain", { gain: 0 });
   const body = node("Gain", { gain: 0 });
   const low = steep(mono, "lowpass", 105).connect(machine("af-hit"));
-  low.connect(deep).connect(bass);
-  steep(steep(steep(low, "highpass", 56).connect(machine("af-octave")), "lowpass", 48), "highpass", 24).connect(sub).connect(bass);
+  // The added octave below 50 comes back in as well, so nothing here takes it in a second time.
+  steep(low, "highpass", 52).connect(deep).connect(bass);
+  steep(steep(steep(steep(steep(low, "highpass", 58), "highpass", 58).connect(machine("af-octave")), "lowpass", 48), "lowpass", 52), "highpass", 24).connect(sub).connect(node("WaveShaper", { curve: Float32Array.from({ length: 2049 }, (_, i) => Math.tanh((i / 1024 - 1) * 2) / 2) })).connect(bass);
   const curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = i / 1024 - 1; return Math.tanh(x * 3) * 0.4 + 0.3 * Math.abs(Math.tanh(x * 4)); });
   const driven = steep(low, "lowpass", 70).connect(node("WaveShaper", { curve, oversample: "2x" }));
-  steep(driven, "highpass", 130).connect(node("BiquadFilter", { type: "lowpass", frequency: 290, Q: -3 })).connect(punch).connect(air);
+  // Steep, because an overtone that is low enough to be made an octave deeper again would go round for ever.
+  steep(steep(driven, "highpass", 140), "highpass", 140).connect(node("BiquadFilter", { type: "lowpass", frequency: 290, Q: -3 })).connect(punch).connect(air);
   // The weight of voices, engines and drums.
   steep(steep(source, "highpass", 130), "lowpass", 330).connect(body).connect(air);
 
   const hall = node("Convolver", { normalize: false });
   const wet = node("Gain", { gain: 1 });
   const echo = node("Gain", { gain: 0 });
-  source.connect(node("BiquadFilter", { type: "highpass", frequency: 260, Q: -3 })).connect(hall).connect(echo).connect(wet).connect(air);
+  // The walls never stand perfectly still: each ear's echo drifts by a millisecond, far too
+  // little to hear as a wrong note. So no single note finds itself again on its way round,
+  // and the room can be this big without ever starting to ring.
+  const ears = context.createChannelSplitter(2);
+  const both = context.createChannelMerger(2);
+  source.connect(node("BiquadFilter", { type: "highpass", frequency: 260, Q: -3 })).connect(hall).connect(ears);
+  [0.31, 0.43].forEach((speed, ear) => {
+    const drift = node("Delay", { delayTime: 0.004 });
+    const swing = node("Oscillator", { frequency: speed });
+    swing.connect(node("Gain", { gain: 0.0011 })).connect(drift.delayTime);
+    swing.start();
+    ears.connect(drift, ear).connect(both, 0, ear);
+  });
+  // The room answers from all around you, and not only from the screen.
+  both.connect(echo).connect(wet).connect(mix);
   const sizeTo = (id) => { const sides = clap(context.sampleRate, ECHO[id] || ECHO.vilnia); const buffer = context.createBuffer(2, sides[0].length, context.sampleRate); sides.forEach((data, channel) => buffer.copyToChannel(data, channel)); hall.buffer = buffer; };
 
   const to = (param, value, time = 0.12) => param.setTargetAtTime(value, context.currentTime, time);
   const dials = { bass: 0.8, power: 0.8 };
   const settle = (time) => {
-    to(deep.gain, 0.5 * dials.bass, time);
-    to(sub.gain, 3.2 * dials.bass, time);
-    to(punch.gain, 1.2 * dials.bass, time);
+    to(deep.gain, 0.72 * dials.bass, time);
+    to(sub.gain, 11 * dials.bass, time);
+    to(punch.gain, 4 * dials.bass, time);
     to(body.gain, 0.3 * dials.power, time);
     to(echo.gain, dials.power, time);
   };
@@ -197,8 +215,8 @@ export async function effects(context, source) {
     to(side.pan, Math.max(-0.9, Math.min(0.9, turn * 0.9)), 0.08);
     to(dull.frequency, 16_000 - 12_500 * behind, 0.1);
     // Up close the speakers hit you, at the back wall the room answers.
-    to(bass.gain, 1.1 - 0.35 * down + Math.max(0, down - 0.8), 0.15);
-    to(wet.gain, 0.5 + 0.5 * down, 0.15);
+    to(bass.gain, 1.1 - 0.25 * down, 0.15);
+    to(wet.gain, 0.65 + 0.35 * down, 0.15);
   };
   settle(0.01);
   const start = () => to(desk.parameters.get("level"), 1, 0.35);

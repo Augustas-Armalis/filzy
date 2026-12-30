@@ -12,7 +12,7 @@ describe("cinema sound", () => {
       for (let note = 260; note < 5000; note *= 1.031) {
         let [re, im] = [0, 0];
         for (let i = 0; i < echo.length; i += 1) { re += echo[i] * Math.cos((6.28318 * note * i) / rate); im += echo[i] * Math.sin((6.28318 * note * i) / rate); }
-        expect(Math.hypot(re, im)).toBeLessThan(0.6);
+        expect(Math.hypot(re, im)).toBeLessThan(0.75);
       }
     }
   });

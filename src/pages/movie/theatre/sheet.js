@@ -11,10 +11,10 @@ import { CUTS } from "@/pages/movie/theatre/shapes";
 */
 const WIDTH = 1640;
 const PAD = 26;
-const HEIGHTS = { film: 330, trailer: 262 };
+const HEIGHT = 330;
 
 export function createSheet(anisotropy = 8) {
-  const canvas = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHTS.film });
+  const canvas = Object.assign(document.createElement("canvas"), { width: WIDTH, height: HEIGHT });
   const ctx = canvas.getContext("2d");
   const texture = new CanvasTexture(canvas);
   texture.minFilter = LinearMipmapLinearFilter; texture.magFilter = LinearFilter; texture.generateMipmaps = true; texture.anisotropy = anisotropy;
@@ -36,11 +36,12 @@ export function createSheet(anisotropy = 8) {
   let wanted = false;
   let key = "";
   let boxes = [];
-  let height = HEIGHTS.film;
+  const height = HEIGHT;
 
   function plan() {
     const list = [];
     const put = (id, x, y, w, h, more) => list.push({ id, x, y, w, h, ...more });
+    if (!state.running && state.may && state.duration) put("seek", 60, 62, WIDTH - 120, 56, { slides: true });
     if (state.running) {
       if (state.may) put("seek", 60, 62, WIDTH - 120, 56, { slides: true });
       let x = 60;
@@ -55,22 +56,21 @@ export function createSheet(anisotropy = 8) {
       right("words", 112, { icon: "words", dim: !state.captions });
       if (state.may) for (const { id, label } of [...CUTS].reverse()) right(`shape:${id}`, 104, { text: label.replace(":1", ""), chosen: state.shape === id });
     } else {
-      const y = 112;
+      const y = 158;
       let x = 60;
-      if (state.may) { put("play", x, y, 440, 112, { icon: "play", text: "Start the film", solid: true }); x += 464; }
+      if (state.may) { put("play", x, y, 440, 112, { icon: "play", text: state.held ? "Back to the film" : "Start the film", solid: true }); x += 464; }
       const reels = state.reels?.length || 0;
       if (state.may && reels > 1) { put("before", x, y, 112, 112, { icon: "before" }); x += 116; }
       if (state.may && reels) { put("halt", x, y, 112, 112, { icon: state.halted ? "play" : "pause" }); x += 116; }
       if (state.may && reels > 1) { put("next", x, y, 112, 112, { icon: "next" }); x += 116; }
       if (reels) { put("sound", x, y, 112, 112, { icon: state.audible ? "sound" : "mute", dim: !state.audible }); put("volume", x + 122, y, 230, 112, { slides: true }); }
-      if (state.may) { put("booth", WIDTH - 172, y, 112, 112, { icon: "booth" }); put("lights", WIDTH - 288, y, 112, 112, { icon: "lamp", dim: state.lit <= 30 }); }
+      if (state.may) { put("booth", WIDTH - 172, y, 112, 112, { icon: "booth" }); put("lights", WIDTH - 288, y, 112, 112, { icon: "lamp", dim: state.lit <= 30 }); if (state.full != null) put("full", WIDTH - 404, y, 112, 112, { icon: "full" }); }
     }
     return list;
   }
-  const NAMES = { play: () => (state.running ? (state.playing ? "Pause" : "Play") : "Start the film"), back: () => "Back 10 seconds", ahead: () => "Forward 10 seconds", sound: () => (state.audible ? "Mute" : "Sound on"), words: () => (state.captions ? "Subtitles off" : "Subtitles on"), lights: () => (state.lit > 30 ? "Lights down" : "Lights up"), gear: () => "Quality, servers, subtitles", booth: () => "Projection booth", before: () => "Trailer before", halt: () => (state.halted ? "Play the trailer" : "Pause the trailer"), next: () => "Next trailer" };
+  const NAMES = { play: () => (state.running ? (state.playing ? "Pause" : "Play") : "Start the film"), full: () => (state.full ? "Leave full screen" : "Full screen"), back: () => "Back 10 seconds", ahead: () => "Forward 10 seconds", sound: () => (state.audible ? "Mute" : "Sound on"), words: () => (state.captions ? "Subtitles off" : "Subtitles on"), lights: () => (state.lit > 30 ? "Lights down" : "Lights up"), gear: () => "Quality, servers, subtitles", booth: () => "Projection booth", before: () => "Trailer before", halt: () => (state.halted ? "Play the trailer" : "Pause the trailer"), next: () => "Next trailer" };
   function draw() {
     boxes = plan();
-    height = HEIGHTS[state.running ? "film" : "trailer"];
     const seeking = held?.id === "seek" ? held.at : null;
     const ratio = seeking != null ? seeking : state.duration ? Math.min(1, state.time / state.duration) : 0;
     const loud = held?.id === "volume" ? held.at : state.audible ? state.volume || 0 : 0;
@@ -81,13 +81,13 @@ export function createSheet(anisotropy = 8) {
     slab(ctx, 0, 0, WIDTH, height, 54, "rgba(6,6,6,.86)");
     const over = boxes.find(({ id }) => id === aimed);
     const label = held ? (seeking != null ? formatRuntime(seeking * state.duration) : `Volume ${Math.round(loud * 100)}%`) : over ? (over.id.startsWith("shape:") ? (over.id === "shape:original" ? "The film's own shape" : `Screen ${over.text}`) : over.id === "volume" ? `Volume ${Math.round(loud * 100)}%` : over.slides ? `Jump to ${formatRuntime(overAt * state.duration)}` : over.id === "play" && !state.running ? "" : NAMES[over.id]?.()) : state.wait || "";
-    if (state.running) {
+    if (state.running || state.duration) {
       const [x, w] = [60, WIDTH - 120];
       slab(ctx, x, 86, w, 8, 4, "rgba(255,255,255,.28)");
       slab(ctx, x, 86, Math.max(8, w * ratio), 8, 4, "#fff");
       if (state.may) { ctx.beginPath(); ctx.arc(x + w * ratio, 90, aimed === "seek" || seeking != null ? 21 : 14, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); }
       word(ctx, `${formatRuntime(seeking != null ? seeking * state.duration : state.time || 0)} / ${formatRuntime(state.duration || 0)}`, x, 46, 34, "#fff", { align: "left", weight: 600 });
-      word(ctx, label || state.title || "", WIDTH - 60, 46, 34, label ? "#fff" : "rgba(255,255,255,.62)", { align: "right", weight: 550, most: 900 });
+      word(ctx, label || (state.running ? state.title : state.reels?.[state.reel]?.name || state.title) || "", WIDTH - 60, 46, 34, label ? "#fff" : "rgba(255,255,255,.62)", { align: "right", weight: 550, most: 900 });
     } else {
       word(ctx, label || (state.may ? state.reels?.[state.reel]?.name || state.title : state.why) || "", 64, 62, 38, label ? "#fff" : "rgba(255,255,255,.72)", { align: "left", weight: 600, most: WIDTH - 130 });
     }

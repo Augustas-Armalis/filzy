@@ -61,9 +61,10 @@ const KEYS = {
     { id: "dim", x: -0.17, y: -0.3, w: 1, h: 0.1, slides: true },
     { id: "lights", x: 0.62, y: -0.3, w: 0.26, h: 0.22, name: "Lights", key: "L" },
     ...CUTS.map(({ id, label }, at) => ({ id: `shape:${id}`, x: -0.555 + at * 0.37, y: 0.03, w: 0.33, h: 0.2, text: label.replace(":1", "") })),
-    { id: "boom", x: -0.5, y: 0.35, w: 0.44, h: 0.2, name: "Cinema sound" },
-    { id: "gear", x: 0, y: 0.35, w: 0.44, h: 0.2, name: "Quality, servers" },
-    { id: "hall", x: 0.5, y: 0.35, w: 0.44, h: 0.2, name: "Back to the hall", key: "B" },
+    { id: "boom", x: -0.555, y: 0.35, w: 0.33, h: 0.2, name: "Cinema sound" },
+    { id: "gear", x: -0.185, y: 0.35, w: 0.33, h: 0.2, name: "Quality, servers" },
+    { id: "full", x: 0.185, y: 0.35, w: 0.33, h: 0.2, name: "Full screen", key: "F" },
+    { id: "hall", x: 0.555, y: 0.35, w: 0.33, h: 0.2, name: "Back to hall", key: "B" },
   ],
 };
 const WIDE = { middle: 2.62, left: 1.78, right: 1.78 };
@@ -164,10 +165,12 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
     return image.complete && image.naturalWidth ? image : null;
   };
   const has = ({ id }) => {
-    if (id.startsWith("reel:")) return !state.running && Number(id.slice(5)) < (state.reels?.length || 0);
+    if (id.startsWith("reel:")) return Number(id.slice(5)) < (state.reels?.length || 0);
     if (["before", "next"].includes(id)) return !state.running && (state.reels?.length || 0) > 1;
-    if (id === "halt") return !state.running && (state.reels?.length || 0) > 0;
-    if (["back", "ahead", "words", "gear"].includes(id)) return Boolean(state.running);
+    if (id === "halt") return (state.reels?.length || 0) > 0;
+    if (["back", "ahead"].includes(id)) return Boolean(state.duration);
+    if (["words", "gear"].includes(id)) return Boolean(state.running);
+    if (id === "full") return state.full != null;
     if (id === "boom") return Boolean(state.mayBoom);
     if (id === "seek") return Boolean(state.duration);
     if (id === "volume") return state.volume != null;
@@ -179,7 +182,8 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
     if (id === "words") return Boolean(state.captions);
     if (id === "lights") return state.lit > 30;
     if (id === "boom") return Boolean(state.boom);
-    if (id === "halt") return !state.halted;
+    if (id === "full") return Boolean(state.full);
+    if (id === "halt") return !state.running && !state.halted;
     if (id.startsWith("shape:")) return state.shape === id.slice(6);
     if (id.startsWith("reel:")) return state.reel === Number(id.slice(5));
     return false;
@@ -191,7 +195,7 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
     const [on, there] = [isOn(control), has(control)];
     const reel = id.startsWith("reel:") ? state.reels?.[Number(id.slice(5))] : null;
     const shot = reel && picture(reel.picture);
-    const key = JSON.stringify([on, there, state.playing, state.running, state.halted, state.audible, Boolean(shot), reel?.name, state.may]);
+    const key = JSON.stringify([on, there, state.playing, state.running, state.halted, state.held, state.full, state.audible, Boolean(shot), reel?.name, state.may]);
     if (face.key === key) return;
     face.key = key;
     const { ctx, width, height } = face;
@@ -205,7 +209,7 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
       if (!on) { ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(0, 0, width, height); }
       if (on) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 16; ctx.strokeRect(8, 8, width - 16, height - 16); }
     } else if (id === "play") {
-      const label = state.running ? (state.playing ? "Pause" : "Play") : "Start the film";
+      const label = state.running ? (state.playing ? "Pause" : "Play") : state.held ? "Back to film" : "Start the film";
       ctx.font = "600 78px sans-serif";
       const icon = height * 0.36;
       const size = state.running ? 88 : 66;
@@ -213,7 +217,7 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
       const half = ctx.measureText(label).width / 2;
       mark(ctx, state.running && state.playing ? "pause" : "play", x + icon * 0.62 - half - icon * 0.72, y, icon, ink);
     } else if (control.text) word(ctx, control.text, x, y + 2, height * 0.36, ink, { weight: 650 });
-    else mark(ctx, { sound: state.audible ? "sound" : "mute", halt: state.halted ? "play" : "pause", lights: "lamp" }[id] || id, x, y, Math.min(height * 0.62, width * 0.6), ink, 1.8);
+    else mark(ctx, { sound: state.audible ? "sound" : "mute", halt: state.running || state.halted ? "play" : "pause", lights: "lamp" }[id] || id, x, y, Math.min(height * 0.62, width * 0.6), ink, 1.8);
     face.texture.needsUpdate = true;
     control.goal = white ? 1 : 0;
     plate.material.uniforms.uTone.value.setScalar(there ? 0.11 : 0.035);
@@ -237,7 +241,7 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
     const over = controls.find((control) => control.id === aimed);
     const reel = state.reels?.[state.reel];
     const headline = state.running ? state.title : reel ? reel.name || "Trailer" : state.title;
-    const still = over?.id === "volume" && state.volume == null && (state.tap ? "Use the volume buttons on your device" : state.running ? (state.mayBoom ? "Volume needs cinema sound. Click to turn it on" : "Volume: up and down arrow keys") : "");
+    const still = over?.id === "volume" && (state.keys ? `Film volume ${Math.round((state.volume || 0) * 100)}%. Click, then press ↑ or ↓` : state.volume == null && state.tap ? "Use the volume buttons on your device" : "");
     const status = state.wait || still || (!state.may ? state.why || "" : slide?.id === "seek" ? `Jump to ${formatRuntime(slide.held * state.duration)}` : slide?.id === "volume" ? `Volume ${Math.round(slide.held * 100)}%` : slide?.id === "dim" ? `Lights ${Math.round(slide.held * 100)}%`
       : over?.id.startsWith("reel:") ? state.reels?.[Number(over.id.slice(5))]?.name || "Trailer" : !state.audible && (state.running || reel) ? "Sound is off. Press M or the sound key" : state.running ? (state.playing ? "Film running" : "Film paused") : reel ? (state.halted ? "Trailer paused" : "Trailer running") : "Ready");
     const clock = state.duration ? `${formatRuntime(state.time)}  /  ${formatRuntime(state.duration)}` : "";
@@ -254,14 +258,14 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
   }
   function drawPanels() {
     for (const { name, print, across, down } of prints) {
-      const key = JSON.stringify([state.running, state.reels?.length, state.mayBoom]);
+      const key = JSON.stringify([state.running, state.reels?.length, state.mayBoom, state.full != null, Boolean(state.duration)]);
       if (print.key === key) continue;
       print.key = key;
       const { ctx } = print;
       ctx.clearRect(0, 0, print.width, print.height);
       for (const [text, x, y] of HEADS[name]) word(ctx, text, across(x), down(y), 23, "#8d8d8d", { align: "left", weight: 650 });
       for (const spec of KEYS[name]) {
-        if (!spec.name || spec.slides) continue;
+        if (!spec.name || spec.slides || (spec.id === "full" && state.full == null) || (spec.id === "boom" && !state.mayBoom)) continue;
         const color = has(spec) ? "#c4c4c4" : "#3c3c3c";
         word(ctx, spec.key ? `${spec.name}   ${spec.key}` : spec.name, across(spec.x), down(spec.y + spec.h / 2 + 0.038), 23, color, { weight: 550 });
       }
@@ -271,7 +275,7 @@ export function buildDesk({ z, floor, shared, lamps, coat }) {
   function draw() {
     controls.forEach((control) => {
       const reel = control.id.startsWith("reel:");
-      control.holder.visible = (reel ? Number(control.id.slice(5)) < (state.reels?.length || 0) : control.id !== "boom" || Boolean(state.mayBoom));
+      control.holder.visible = (reel ? Number(control.id.slice(5)) < (state.reels?.length || 0) : (control.id !== "boom" || Boolean(state.mayBoom)) && (control.id !== "full" || state.full != null));
       if (control.slides) drawSlide(control); else if (control.holder.visible) drawKey(control);
     });
     drawGlass(); drawPanels();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Dices, EyeOff, Mic, Move3d, Projector, Share2 } from "lucide-react";
+import { Check, Dices, EyeOff, Mic, Move3d, Pause, Play, Projector, Share2 } from "lucide-react";
 import { formatRuntime } from "@/lib/movie";
 import { icon } from "@/pages/movie/parts";
 import { useNames } from "@/pages/movie/theatre/names";
@@ -67,11 +67,24 @@ export function RoomPanel({ led = false, lit, onLights, feel, onFeel, move, move
 }
 
 // Which trailer is on, with a picture of each.
-export function ReelPanel({ trailers, at, onPick, onClose }) {
+export function ReelPanel({ trailers, at, onPick, onClose, on, halted, onHalt, clock, onSeek, volume, onVolume, film, held, onFilm }) {
   const names = useNames(trailers);
+  const [scrub, setScrub] = useState(null);
+  const spot = scrub ?? clock.time;
+  const jump = (value) => { if (scrub == null) return; onSeek(Number(value)); setScrub(null); };
   return (
     <Panel label="Trailers" onClose={onClose}>
       <h3>Trailers</h3>
+      {film && <p className="af-reels__note">Pick one any time. The film waits where it is.</p>}
+      {held && <button type="button" className="af-button is-primary af-reels__film" onClick={onFilm}><Play {...icon} fill="currentColor" />Back to the film</button>}
+      {on && clock.duration > 0 && (
+        <div className="af-reels__play">
+          <button type="button" className="af-room__icon" aria-label={halted ? "Play the trailer" : "Pause the trailer"} onClick={onHalt}>{halted ? <Play {...icon} size={20} /> : <Pause {...icon} size={20} />}</button>
+          <input type="range" min="0" max={clock.duration} step="1" value={spot} style={{ "--ratio": spot / clock.duration }} aria-label="Trailer position" aria-valuetext={formatRuntime(spot)} onChange={(event) => setScrub(Number(event.target.value))} onPointerUp={(event) => jump(event.currentTarget.value)} onKeyUp={(event) => jump(event.currentTarget.value)} />
+          <span>{formatRuntime(spot)} / {formatRuntime(clock.duration)}</span>
+        </div>
+      )}
+      {on && volume != null && <Dial label="Volume" value={volume} onChange={onVolume} />}
       <div className="af-reels" role="radiogroup" aria-label="Trailers">
         {trailers.map((trailer, index) => (
           <button key={trailer.id} type="button" role="radio" aria-checked={index === at} onClick={() => onPick(index)}>

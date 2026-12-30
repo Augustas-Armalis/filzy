@@ -12,7 +12,7 @@ const HOST = "https://www.youtube-nocookie.com";
 const STILLS = ["hq1", "hq2", "hq3"];
 export const stillOf = (id, name) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/${name}.jpg`;
 
-export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0, follow, time, onLive, onStill, onHushed, onHeard, onFail }) {
+export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0, follow, time, remote, onTime, onLive, onStill, onHushed, onHeard, onFail }) {
   const node = useRef(null);
   const [live, setLive] = useState(false);
   const state = useRef({});
@@ -23,6 +23,8 @@ export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0
     state.current = me;
     const say = (message) => node.current?.contentWindow?.postMessage(JSON.stringify({ id: "afilm", channel: "widget", ...message }), HOST);
     me.say = say;
+    if (remote) remote.current = { seek: (to) => { me.moved = Date.now(); say({ event: "command", func: "seekTo", args: [Math.max(0, me.length ? Math.min(me.length - 1, to) : to), true] }); } };
+    onTime?.({ time: 0, duration: 0 });
     if (time) time.current = 0;
     const show = (on) => { if (me.live === on) return; me.live = on; setLive(on); onLive(on); };
     const skip = () => { show(false); onFail(id); };
@@ -40,7 +42,11 @@ export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0
       // YouTube draws its title and buttons over the first seconds, so wait until they are gone.
       if (me.since && !me.live && Date.now() - me.since > 5200 && info.currentTime > 1) show(true);
       if (info.duration) me.length = info.duration;
-      if (info.currentTime != null && time) time.current = info.currentTime;
+      // Right after a jump the player still tells the old second once or twice.
+      if (info.currentTime != null && Date.now() - (me.moved || 0) > 400) {
+        if (time) time.current = info.currentTime;
+        if (me.length && Math.floor(info.currentTime) !== me.told_) { me.told_ = Math.floor(info.currentTime); onTime?.({ time: me.told_, duration: Math.floor(me.length) }); }
+      }
       if (info.currentTime != null && me.length && me.live) {
         const part = Math.min(2, Math.floor((info.currentTime / me.length) * 3));
         if (part !== me.part) { me.part = part; onStill(stillOf(id, STILLS[part])); }
@@ -51,7 +57,7 @@ export function Trailer({ trailer, sound, volume = 100, paused, asking, film = 0
     // A trailer that never starts leaves the artwork on the screen.
     const late = window.setTimeout(() => { if (!me.live) skip(); }, 17_000);
     return () => { window.removeEventListener("message", listen); window.clearInterval(knock); window.clearTimeout(late); if (me.live) { setLive(false); onLive(false); } };
-  }, [id, onFail, onLive, onStill, onHushed, onHeard, time]);
+  }, [id, onFail, onLive, onStill, onHushed, onHeard, onTime, remote, time]);
 
   useEffect(() => {
     if (!live || asking) return;

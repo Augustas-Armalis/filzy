@@ -136,22 +136,25 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
     if (tv) return;
     // In the hall W A S D and throwing belong to the page, at any moment of the film.
     if (step && force !== true) return;
-    if (appleTouch || covered || (step && step !== "watch") || (jammed.current && force !== true) || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
+    if (appleTouch || covered || (step && step !== "watch" && force !== true) || (jammed.current && force !== true) || !frame.current || !["playing", "paused"].includes(live.current.phase)) return;
     frame.current.focus({ preventScroll: true });
   }, [covered, step]);
 
   // Vidup changes its volume with its own keys only. The hall lends them out for a moment.
   const lent = useRef(0);
+  const lentTo = useRef(0);
   const takeBack = useCallback(() => {
     window.clearTimeout(lent.current);
-    lent.current = 0;
+    lent.current = 0; lentTo.current = 0;
     if (frame.current && document.activeElement === frame.current) { frame.current.blur(); window.focus(); }
   }, []);
   const lend = useCallback((time = 1600) => {
     if (tv || appleTouch) return;
     focusFrame(true);
     window.clearTimeout(lent.current);
-    lent.current = window.setTimeout(takeBack, time);
+    // A longer loan is never cut short by a shorter one.
+    lentTo.current = Math.max(lentTo.current, Date.now() + time);
+    lent.current = window.setTimeout(takeBack, lentTo.current - Date.now());
   }, [focusFrame, takeBack]);
   useEffect(() => {
     if (!step) return undefined;
@@ -544,7 +547,7 @@ export function Screen({ media, details, autoStart, resumeAt, next, covered, cin
         )}
         {cinema && Theatre && (
           <Theatre
-            remote={{ toggle, skip, seek, louder: () => lend(), sound: toggleSound, audible, words: () => open(live.current.time, { captions: !source.captions }), gear: () => switchControls(false) }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
+            remote={{ toggle, skip, seek, louder: (time) => lend(time), quiet: () => { if (lent.current) takeBack(); }, volume: volume == null ? null : audible ? volume : 0, sound: toggleSound, audible, words: () => open(live.current.time, { captions: !source.captions }), gear: () => switchControls(false) }} stage={stage} frame={frame} media={media} details={details} phase={phase} clock={clock} tuning={Boolean(step) && !guarded} onTuned={() => switchControls(true)} shape={cut} shaping={shaping} onShape={setCut} captions={source.captions} controls={visible} resumeAt={resumeAt}
             stand={stand} premiere={premiere} onPremiere={onPremiere} onStep={setStep} onWake={wake} onPress={(event) => pressSurface(event, true)} onStart={startFilm} onHold={pause} onLed={follow} onFocusFilm={focusFrame} onClose={closeTheatre} onFail={failTheatre} full={fullscreen} onFull={canFill() ? (on) => { if (on) fill(stage.current).catch(() => {}); else if (fullscreenNode()) leaveFullscreen(); } : null}
           />
         )}

@@ -115,6 +115,12 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 @keyframes af-cleared { 0%, 100% { opacity: 0; } 12%, 76% { opacity: 1; } }
 .af-reels { display: grid; gap: 2px; margin: 12px -10px 8px; }
 .af-reels button { display: grid; grid-template-columns: 112px 1fr 20px; align-items: center; gap: 14px; padding: 8px 10px !important; border-radius: 14px; color: var(--soft) !important; font-size: 15px !important; font-weight: 500 !important; line-height: 1.3; text-align: left; transition: background-color 160ms ease; }
+.af-reels__note { margin: 4px 0 0; color: var(--soft); font-size: 13px; }
+.af-reels__film { width: 100%; margin: 12px 0 0; }
+.af-reels__play { display: flex; align-items: center; gap: 8px; margin: 10px 0 0 -10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.af-reels__play input { width: auto; min-width: 0; flex: 1; }
+.af-reels__play span { flex: none; color: var(--soft); }
+.is-cinema[data-cutin] .af-stage__rest { display: none !important; }
 .af-reels img { width: 112px; height: 63px; border-radius: 8px; object-fit: cover; }
 .af-reels span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .af-reels [aria-checked="true"] { color: #fff !important; }
@@ -143,11 +149,11 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-switch::after { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; content: ""; transition: transform 320ms var(--out), background-color 240ms ease; }
 .af-switch.is-on { background: #fff; }
 .af-switch.is-on::after { background: #000; transform: translateX(18px); }
-.af-panel__dial input { width: 148px; height: 30px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: none; }
-.af-panel__dial input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff calc(var(--ratio) * 100%), rgba(255, 255, 255, 0.24) 0); }
-.af-panel__dial input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff calc(var(--ratio) * 100%), rgba(255, 255, 255, 0.24) 0); }
-.af-panel__dial input::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; appearance: none; border-radius: 50%; background: #fff; }
-.af-panel__dial input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; }
+:is(.af-panel__dial, .af-reels__play) input { width: 148px; height: 30px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: none; }
+.af-panel__dial input::-webkit-slider-runnable-track, .af-reels__play input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff calc(var(--ratio) * 100%), rgba(255, 255, 255, 0.24) 0); }
+.af-panel__dial input::-moz-range-track, .af-reels__play input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff calc(var(--ratio) * 100%), rgba(255, 255, 255, 0.24) 0); }
+.af-panel__dial input::-webkit-slider-thumb, .af-reels__play input::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; appearance: none; border-radius: 50%; background: #fff; }
+.af-panel__dial input::-moz-range-thumb, .af-reels__play input::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; }
 .af-panel__times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
 .af-panel__times :is(button, label) { position: relative; display: grid; min-height: 44px; place-items: center; padding: 0 8px !important; border-radius: 12px; background: rgba(255, 255, 255, 0.1); color: var(--soft); font-size: 14px !important; font-weight: 500 !important; cursor: pointer; transition: background-color 200ms ease, color 200ms ease; }
 .af-panel__times :is([aria-pressed="true"], .is-on) { background: #fff !important; color: #000 !important; }
@@ -248,6 +254,8 @@ html.af-cinema { overflow: hidden; scrollbar-gutter: auto; }
 .af-panel:focus, .af-panel:focus-visible { outline: none; }
 
 /* On a phone the words sit below the hall's own buttons, and "Stand up" at the top changes the seat. */
+/* Below the row of buttons, never on it. */
+.is-cinema .af-notice { top: 72px; }
 @media (pointer: coarse) { .is-cinema .af-notice { top: calc(env(safe-area-inset-top) + 72px); } }
 /* With friends in, the row of people sits under the top bar on a phone: notes go below it. */
 @media (pointer: coarse) { .is-cinema:has(.af-host) .af-notice { top: calc(max(10px, env(safe-area-inset-top)) + 106px); } }

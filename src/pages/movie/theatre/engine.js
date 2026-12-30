@@ -75,13 +75,14 @@ export const blurOf = ({ width, height }, sharp = globalThis.devicePixelRatio ||
 };
 
 export class RoomEngine {
-  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly, onBooth } = {}) {
+  constructor(canvas, { calm = false, light = false, onPlace, onLost, onTier, onFly, onBooth, onTarget } = {}) {
     this.canvas = canvas;
     this.calm = calm;
     this.light = light;
     this.onPlace = onPlace;
     this.onFly = onFly;
     this.onBooth = onBooth;
+    this.onTarget = onTarget;
     this.booth = false;
     this.reeling = false;
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "high-performance" });
@@ -493,7 +494,6 @@ export class RoomEngine {
     this.desk?.aim(hit?.where === "desk" && !hit.far ? hit.id : "");
     const target = hit ? `${hit.where}:${hit.id}:${hit.far ? "far" : ""}` : "";
     if (target !== this.target) { this.target = target; this.onTarget?.(hit); }
-    this.onLook?.();
   }
 
   get desk() { return this.rooms.get(this.room?.key)?.group.userData.booth?.desk; }
