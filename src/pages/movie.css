@@ -56,15 +56,13 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 
 /* Header, dock and the two edge blurs */
 .af-header { position: fixed; z-index: 40; inset: 0 0 auto; pointer-events: none; }
-/* Four overlapping blurs, each stronger and shorter than the last, so whatever
-   scrolls under the header melts away gradually. The shade stays light. */
+/* One blur that melts away under a light shade. It is redrawn on every scrolled
+   frame, and three stacked ones looked the same and cost far more. */
 .af-topblur { position: fixed; z-index: 35; inset: 0 0 auto; height: 128px; pointer-events: none; }
 .af-topblur i { position: absolute; inset: 0; opacity: 0; transition: opacity 420ms ease; }
 .af-topblur.is-on i { opacity: 1; }
-.af-topblur i:nth-child(1) { -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); -webkit-mask-image: linear-gradient(#000 50%, transparent); mask-image: linear-gradient(#000 50%, transparent); }
-.af-topblur i:nth-child(2) { bottom: 18%; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); }
-.af-topblur i:nth-child(3) { bottom: 36%; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
-.af-topblur i:nth-child(4) { background: linear-gradient(#000000a6, #00000073 34%, #0000002e 68%, transparent); }
+.af-topblur i:first-child { -webkit-backdrop-filter: blur(9px); backdrop-filter: blur(9px); -webkit-mask-image: linear-gradient(#000 35%, #000000a6 60%, transparent); mask-image: linear-gradient(#000 35%, #000000a6 60%, transparent); }
+.af-topblur i:last-child { background: linear-gradient(#000000a6, #00000073 34%, #0000002e 68%, transparent); }
 .af-header__inner { display: grid; height: 72px; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 var(--edge); }
 .af-header__inner > * { pointer-events: auto; }
 .af-home { justify-self: start; }
@@ -141,15 +139,21 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 32px 20px; transition: opacity 180ms ease; }
 .af-grid.is-refreshing { opacity: 0.45; }
 .af-card { position: relative; min-width: 0; }
+/* Posters off the screen cost nothing, however long the wall gets. The margin
+   leaves room for the glow, so browsers without it draw everything. */
+@supports (overflow-clip-margin: 80px) {
+  .af-grid .af-card { content-visibility: auto; contain-intrinsic-size: auto 190px auto 372px; overflow-clip-margin: 80px; }
+  @media (max-width: 760px) { .af-grid .af-card { contain-intrinsic-size: auto 120px auto 246px; } }
+}
 /* The poster's light sits behind every card in the row, so it can fade both ways. */
 .af-grid, .af-rail__track { isolation: isolate; }
 .af-card__frame { position: relative; transition: transform 420ms var(--out); }
 .af-card__open { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-card); background: #111; }
 .af-card__open::after, .af-resume__open::after, .af-episode__art::after { position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09); pointer-events: none; content: ""; }
-.af-card__play { position: absolute; top: 50%; left: 50%; display: grid; width: 52px; height: 52px; place-items: center; border-radius: 50%; background: #fff; color: #000; opacity: 0; transform: translate(-50%, -50%) scale(0.86); transition: opacity 180ms ease, transform 260ms var(--out); }
+.af-card__play { position: absolute; top: 50%; left: 50%; display: grid; width: 52px; height: 52px; place-items: center; border-radius: 50%; background: #fff; color: #000; opacity: 0; visibility: hidden; transform: translate(-50%, -50%) scale(0.86); transition: opacity 180ms ease, transform 260ms var(--out), visibility 260ms; }
 .af-card__play svg { transform: translateX(1px); }
 .af-card .af-icon-button { position: absolute; top: 8px; right: 8px; background: rgba(0, 0, 0, 0.72); }
-.af-card .af-icon-button:not(.is-on) { opacity: 0; }
+.af-card .af-icon-button:not(.is-on) { opacity: 0; visibility: hidden; transition: background-color 160ms ease, opacity 160ms ease, visibility 160ms, transform 160ms var(--out); }
 .af-card__copy { position: relative; z-index: 1; padding-top: 12px; }
 .af-card__copy h3 { overflow: hidden; font-size: 15px; font-weight: 500; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .af-card__copy p { margin-top: 2px; color: var(--quiet); font-size: 13px; white-space: nowrap; }
@@ -191,7 +195,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-episode [aria-current="true"] .af-episode__art { box-shadow: 0 0 0 2px #000, 0 0 0 4px #fff; }
 
 /* Filters */
-.af-filters { position: sticky; z-index: 20; top: 72px; display: flex; align-items: center; gap: 16px; margin: 0 calc(var(--edge) * -1) 24px; padding: 4px var(--edge); }
+.af-filters { position: sticky; z-index: 36; top: 72px; display: flex; align-items: center; gap: 16px; margin: 0 calc(var(--edge) * -1) 24px; padding: 4px var(--edge); }
 .af-chips { display: flex; min-width: 0; gap: 8px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
 .af-filters .af-chips { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); padding-right: 36px; }
 .af-chips::-webkit-scrollbar { display: none; }
@@ -407,7 +411,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
 .af-about__facts dt { color: var(--quiet); }
 .af-trailer__frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: #111; }
 .af-trailer__frame button, .af-trailer__frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.af-trailer .af-card__play { opacity: 1; transform: translate(-50%, -50%); }
+.af-trailer .af-card__play { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
 .af-trailer p { overflow: hidden; margin-top: 12px; color: var(--soft); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .af-rail:is(.af-rail--trailers, .af-rail--stills) .af-rail__track { grid-auto-columns: min(380px, 78vw); }
 .af-still button { display: block; width: 100%; overflow: hidden; border-radius: 16px; background: #111; }
@@ -445,11 +449,12 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
   .af-stage[data-phase="poster"]:hover .af-stage__play, .af-stage__play:hover { scale: 1.06; }
   .af-rail:hover .af-rail__arrow { opacity: 1; }
   .af-scores > a:hover { opacity: 0.7; }
-  .af-card:hover .af-card__frame { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: 120ms; }
-  .af-card::before { position: absolute; z-index: -1; inset: 4% 0 14%; border-radius: 30px; background: var(--poster) center / cover; filter: blur(30px) saturate(1.4); opacity: 0; transition: opacity 900ms cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; content: ""; }
-  .af-card:hover::before { opacity: 0.5; transition-duration: 650ms; }
-  .af-card:hover .af-card__play, .af-resume:hover .af-card__play, .af-episode:hover .af-card__play { opacity: 1; transform: translate(-50%, -50%); }
-  .af-card:hover .af-icon-button { opacity: 1; }
+  /* Nothing answers while the page moves (.is-moving), so scrolling only scrolls. */
+  .af:not(.is-moving) .af-card:hover .af-card__frame { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition-duration: 120ms; }
+  .af-card::before { position: absolute; z-index: -1; inset: 4% 0 14%; border-radius: 30px; background: var(--poster) center / cover; filter: blur(30px) saturate(1.4); opacity: 0; visibility: hidden; transition: opacity 900ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s 900ms; pointer-events: none; content: ""; }
+  .af:not(.is-moving) .af-card:hover::before { opacity: 0.5; visibility: visible; transition: opacity 650ms cubic-bezier(0.4, 0, 0.2, 1); }
+  .af:not(.is-moving) :is(.af-card, .af-resume, .af-episode):hover .af-card__play { opacity: 1; visibility: visible; transform: translate(-50%, -50%); }
+  .af:not(.is-moving) .af-card:hover .af-icon-button { opacity: 1; visibility: visible; }
   .af-trailer button:hover .af-card__play { transform: translate(-50%, -50%) scale(1.06); }
   .af-still button:hover .af-frame { transform: scale(1.04); }
   .af-chrome__row [data-tip]:hover::after { opacity: 1; transform: translate(-50%, 0); }
@@ -460,7 +465,7 @@ img.af-art:not([data-loaded]) { object-position: -300vw 0 !important; }
   :is(.af-card, .af-resume, .af-episode):hover :is(.af-card__play, .af-icon-button) { transition-duration: 140ms, 260ms; }
   .af-rail:hover .af-rail__arrow { transition-duration: 70ms; }
 }
-.af-card__open:focus-visible .af-card__play, .af-card:focus-within .af-icon-button { opacity: 1; }
+.af-card__open:focus-visible .af-card__play, .af-card:focus-within .af-icon-button { opacity: 1 !important; visibility: visible !important; }
 .af-rail__arrow:focus-visible { opacity: 1; }
 
 @media (max-width: 1080px) {

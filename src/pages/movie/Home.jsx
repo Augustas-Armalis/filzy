@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownUp, Bookmark, CalendarDays, Camera, Compass, Drama, Eye, Fingerprint, Flame, Ghost, Heart, Landmark, Laugh, LayoutGrid,
   Download, LoaderCircle, Palette, Play, RefreshCw, Rocket, Siren, Sun, Swords, Trophy, Users, WandSparkles, X,
@@ -189,12 +189,13 @@ export function Browse({ view, seed, active, cardProps }) {
     try {
       const result = await fetchFeed({ view, sort, genre, year, page });
       if (ticket !== request.current) return;
-      setFeed((current) => ({
+      // More posters arrive in the background, never in the way of a scroll.
+      startTransition(() => setFeed((current) => ({
         items: page ? uniqueMedia([...current.items, ...result.items]) : result.items,
         page,
         hasMore: result.hasMore,
         status: "ready",
-      }));
+      })));
     } catch {
       if (ticket === request.current) setFeed((current) => ({ ...current, status: "error" }));
     }

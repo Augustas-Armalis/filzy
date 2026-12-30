@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countVisit, startPresence } from "@/lib/movieAnalytics";
 import { buildMovieShareUrl, FEATURED_MEDIA, loadMovieHistory, MOVIE_HISTORY_KEY, parseMovieLocation, saveMovieHistory } from "@/lib/movie";
-import { jumpTo, startSmoothScroll } from "@/lib/smoothScroll";
 import { fetchHome, loadCachedHome, mediaKey, uniqueMedia } from "@/lib/movieCatalog";
 import { useWatchlist } from "@/lib/movieLibrary";
 import { AFILM_ABOUT, AFILM_AUTHOR, AFILM_IMAGE, COPYRIGHT } from "@/content/seoCatalog";
@@ -55,6 +54,7 @@ export default function Movie() {
   const watchlist = useWatchlist();
   // Letterboxd replaced saving. The old list stays reachable where it has films.
   const [views] = useState(() => VIEWS.filter((item) => item.id !== "list" || watchlist.items.length > 0));
+  const page = useRef(null);
   const catalogScroll = useRef(0);
   const pressed = useRef(null);
   const pressedTop = useRef(0);
@@ -73,15 +73,20 @@ export default function Movie() {
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 24);
+    // While the page moves, cards passing under the mouse stay calm.
+    let still = 0;
+    const move = () => {
+      update();
+      page.current?.classList.add("is-moving");
+      window.clearTimeout(still);
+      still = window.setTimeout(() => page.current?.classList.remove("is-moving"), 120);
+    };
     update();
-    window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    window.addEventListener("scroll", move, { passive: true });
+    return () => { window.clearTimeout(still); window.removeEventListener("scroll", move); };
   }, []);
 
-  useEffect(startSmoothScroll, []);
-  const land = useCallback((top) => {
-    jumpTo(top);
-  }, []);
+  const land = useCallback((top) => window.scrollTo({ top, behavior: "instant" }), []);
   // The page height changes with the view, so wait for layout before moving.
   const jump = useCallback((top) => { window.requestAnimationFrame(() => land(top)); }, [land]);
 
@@ -215,7 +220,7 @@ export default function Movie() {
   }, [known]);
 
   return (
-    <div className="af" data-mode={active ? "watch" : "browse"}>
+    <div ref={page} className="af" data-mode={active ? "watch" : "browse"}>
       <Header views={views} view={active ? "" : view} onView={changeView} onSearch={openSearch} onHome={() => changeView("all")} scrolled={scrolled} />
       <div hidden={Boolean(active)}>
         {view === "list" ? (

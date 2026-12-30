@@ -96,6 +96,9 @@ export function useReveal(existing) {
     if (!node || !("IntersectionObserver" in window)) return undefined;
     const row = node.closest(".af-rail__track");
     if (row && rows.get(row) === null) return undefined;
+    // Posters further down the wall are simply there. Fifty of them rising at
+    // once is what made scrolling stutter.
+    if (node.closest(".af-grid") && node.getBoundingClientRect().top > window.innerHeight) return undefined;
     node.style.opacity = "0";
     if (!row) { watcher().observe(node); return () => observer.unobserve(node); }
     if (!rows.has(row)) rows.set(row, new Set());

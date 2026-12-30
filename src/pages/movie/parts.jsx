@@ -228,6 +228,15 @@ export function SaveButton({ saved, onToggle, title, compact = false }) {
   );
 }
 
+// Cards slide under the mouse while the page scrolls. Only one it stays on
+// loads the film's details.
+const REST = 140;
+let resting = 0;
+function rest(run) {
+  window.clearTimeout(resting);
+  resting = window.setTimeout(run, REST);
+}
+
 function tilt(event) {
   if (event.pointerType !== "mouse") return;
   const node = event.currentTarget;
@@ -237,6 +246,7 @@ function tilt(event) {
 }
 
 function settle(event) {
+  window.clearTimeout(resting);
   event.currentTarget.style.removeProperty("--rx");
   event.currentTarget.style.removeProperty("--ry");
 }
@@ -246,7 +256,7 @@ export const PosterCard = memo(function PosterCard({ media, progress, saved, onS
   const kind = media.mediaType === "tv" ? "Series" : "Film";
   const ref = useReveal();
   return (
-    <article ref={ref} className="af-card" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }} onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => onPreview?.(media)}>
+    <article ref={ref} className="af-card" style={{ "--poster": `url("${posterUrl(media.image, "small")}")` }} onPointerMove={tilt} onPointerLeave={settle} onPointerEnter={() => rest(() => onPreview?.(media))}>
       <div className="af-card__frame">
         <button type="button" className="af-card__open" onClick={() => onSelect(media)} aria-label={`Play ${media.title}`}>
           <Poster media={media} eager={eager} />
@@ -302,7 +312,7 @@ export function Wordmark() {
 export function Header({ views, view, onView, onSearch, onHome, scrolled }) {
   return (
     <>
-    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true"><i /><i /><i /><i /></div>
+    <div className={cn("af-topblur", scrolled && "is-on")} aria-hidden="true"><i /><i /></div>
     <header className="af-header">
       <div className="af-header__inner">
         <button type="button" onClick={onHome} className="af-home" aria-label="AFilm home"><Wordmark /></button>
